@@ -1,21 +1,22 @@
-import net.thebugmc.gradle.sonatypepublisher.PublishingType
+import com.vanniktech.maven.publish.JavaLibrary
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
     alias libs.plugins.spotless
     id "jacoco"
     id "java-library"
     alias libs.plugins.errorprone
-    alias(libs.plugins.sonatype.central.portal.publisher) apply false
+    alias(libs.plugins.nmcp.aggregation)
+    alias(libs.plugins.vanniktech.publish.base) apply false
     alias libs.plugins.coordinatekit.aggregate.javadoc
     alias libs.plugins.coordinatekit.changelog
-    id "signing"
     alias(libs.plugins.coordinatekit.concordance) apply false
     alias(libs.plugins.pitest) apply false
 }
 
 allprojects {
     group = "org.coordinatekit.crf"
-    version = "0.3.0-SNAPSHOT"
 
     repositories {
         mavenCentral()
@@ -26,8 +27,6 @@ foundationChangelog {
     fromRevision = "v0.1.0"
     initialRelease = file(".infra/changelog_initial_release.md")
 }
-
-def isPublishingToCentral = { gradle.taskGraph.allTasks.any { it.name == "publishToCentralPortal" } }
 
 // Capture the version-catalog accessor in the root script context. Referencing `libs` directly inside
 // the `subprojects {}` closure below would resolve it from the root project via the implicit
@@ -51,21 +50,6 @@ def eclipseFormatterProfile = resources.text.fromArchiveEntry(
         configurations.conventions.singleFile,
         "org/coordinatekit/foundation/conventions/eclipse_java_coordinatekit.xml").asString()
 
-signing {
-    String signingKey = findProperty("signingKey")
-    String signingPassword = findProperty("signingPassword")
-    if (signingKey) {
-        useInMemoryPgpKeys(signingKey, signingPassword)
-    } else {
-        useGpgCmd()
-    }
-    required = isPublishingToCentral
-}
-
-tasks.withType(Sign).configureEach {
-    onlyIf isPublishingToCentral
-}
-
 // Modules that publish nowhere. verification is the native-image stand-in for a downstream, so it gets no
 // publishing plugins, no sources or Javadoc jars, and no place in the aggregate reports. Every exclusion
 // below derives from this list.
@@ -79,22 +63,21 @@ subprojects {
     apply plugin: "org.coordinatekit.foundation.concordance"
 
     // Publishing plugins are applied per module: cli goes to GitHub Packages, the libraries to Maven
-    // Central. Apply them before the java {} block below because the central-portal plugin registers its
-    // own sourcesJar/javadocJar tasks and would collide with withSourcesJar()/withJavadocJar() otherwise.
-    // Unpublished modules get neither.
+    // Central. Unpublished modules get neither.
     def isPublished = !(project.name in unpublishedProjectNames)
+    def isLibrary = isPublished && project.name != "cli"
     if (project.name == "cli") {
         apply plugin: "maven-publish"
-    } else if (isPublished) {
-        apply plugin: "net.thebugmc.gradle.sonatype-central-portal-publisher"
-        apply plugin: "signing"
+    } else if (isLibrary) {
+        apply plugin: "com.vanniktech.maven.publish.base"
+        apply plugin: "com.gradleup.nmcp"
     }
 
     // The jars only feed the publications. The per-module javadoc task stays so doc comments are still linted.
+    // A library's sources jar is vanniktech's, configured below.
     if (isPublished) {
         java {
             withJavadocJar()
-            withSourcesJar()
         }
     }
 
@@ -128,6 +111,10 @@ subprojects {
     // The libraries (core, mallet, annotator) publish to Maven Central, signed. cli is the runnable
     // application that publishes to the private GitHub Packages registry.
     if (project.name == "cli") {
+        java {
+            withSourcesJar()
+        }
+
         publishing {
             repositories {
                 maven {
@@ -145,73 +132,38 @@ subprojects {
                 }
             }
         }
-    } else if (isPublished) {
-        centralPortal {
-            username = findProperty("centralPortalUsername")
-            password = findProperty("centralPortalPassword")
-            publishingType = PublishingType.AUTOMATIC
-            name = project.name
+    } else if (isLibrary) {
+        // The javadoc jar comes from Gradle's withJavadocJar() above rather than from vanniktech, so
+        // `None` tells vanniktech to add no jar of its own. Vanniktech attaches its jar to the
+        // publication as a bare artifact, which leaves the `javadocElements` variant out of the
+        // published `.module` file. `withJavadocJar()` and `None` go together: `None` alone
+        // publishes no javadoc jar, and Central requires one.
+        //
+        // The base plugin creates each module's publications, but uploads nothing: nmcp is the only
+        // uploader, so the build never calls `publishToMavenCentral()`. Everything in the POM that
+        // every library shares comes from the `POM_*` properties in gradle.properties.
+        mavenPublishing {
+            configure(new JavaLibrary(new JavadocJar.None(), new SourcesJar.Sources()))
+
+            pomFromGradleProperties()
 
             pom {
                 name = "CoordinateKit CRF ${project.name}"
                 description = "Conditional Random Fields library - ${project.name} module"
-                url = "https://crf.coordinatekit.org"
-
-                licenses {
-                    license {
-                        name = "The Apache License, Version 2.0"
-                        url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
-                    }
-                }
-
-                developers {
-                    developer {
-                        id = "andymarek"
-                        name = "Andy Marek"
-                        email = "andy@andymarek.com"
-                    }
-                }
-
-                scm {
-                    connection = "scm:git:git://github.com/coordinatekit/crf.git"
-                    developerConnection = "scm:git:ssh://github.com/coordinatekit/crf.git"
-                    url = "https://github.com/coordinatekit/crf"
-                }
             }
+
+            // A signature is required for any version that is not a `-SNAPSHOT`, and the in-memory
+            // key is used when `signingInMemoryKey` is present.
+            signAllPublications()
         }
 
-        // publishToCentralPortal is release-only, so publish snapshots by pointing a plain maven-publish
-        // repository at the Central Portal snapshots endpoint, reusing the plugin's `centralPortal`
-        // publication. Snapshots upload unsigned: the isPublishingToCentral onlyIf below skips signing.
-        if (version.endsWith("-SNAPSHOT")) {
-            publishing {
-                repositories {
-                    maven {
-                        name = "CentralSnapshots"
-                        url = "https://central.sonatype.com/repository/maven-snapshots/"
-                        credentials {
-                            username = findProperty("centralPortalUsername")
-                            password = findProperty("centralPortalPassword")
-                        }
-                    }
-                }
-            }
-        }
-
+        // Without an in-memory key, a release signs with the local gpg installation. Snapshots are
+        // left without a signatory: `signAllPublications()` does not require their signatures, but a
+        // gpg signatory would still try to sign them, and snapshot.yml has no gpg key to sign with.
         signing {
-            String signingKey = findProperty("signingKey")
-            String signingPassword = findProperty("signingPassword")
-            if (signingKey) {
-                useInMemoryPgpKeys(signingKey, signingPassword)
-            } else {
+            if (!providers.gradleProperty("signingInMemoryKey").present && !version.toString().endsWith("-SNAPSHOT")) {
                 useGpgCmd()
             }
-            sign publishing.publications.centralPortal
-            required = isPublishingToCentral
-        }
-
-        tasks.withType(Sign).configureEach {
-            onlyIf isPublishingToCentral
         }
     }
 
@@ -329,4 +281,24 @@ aggregateJavadoc {
             "https://jspecify.dev/docs/api/"
     ]
     wordForms = ["cli": "CLI"]
+}
+
+def libraryProjects = publishedProjects.findAll { it.name != "cli" }
+
+// One deployment, not one per module: nmcp collects every library's publication into a single
+// bundle and uploads it once, so Central validates and publishes the libraries as a unit. The upload
+// stops at `VALIDATED`, so Central checks the whole bundle before the release workflow pushes
+// anything, and `nmcpPublishDeployment` makes the deployment live only after the push.
+nmcpAggregation {
+    centralPortal {
+        username = findProperty("centralPortalUsername")
+        password = findProperty("centralPortalPassword")
+        publishingType = "USER_MANAGED"
+    }
+}
+
+dependencies {
+    libraryProjects.each {
+        nmcpAggregation project(it.path)
+    }
 }

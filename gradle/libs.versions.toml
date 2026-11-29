@@ -23,9 +23,10 @@ pitest-junit5 = "1.2.3"
 # plugins
 errorprone-plugin = "5.2.0"
 graalvm-native = "1.1.19"
+nmcp = "1.6.2"
 pitest-plugin = "1.19.0"
-sonatype-central-portal-publisher = "1.2.4"
 spotless = "8.11.0"
+vanniktech-publish = "0.37.0"
 
 [libraries]
 coordinatekit-architecture = { module = "org.coordinatekit.foundation:architecture", version.ref = "coordinatekit-foundation" }
@@ -55,6 +56,7 @@ coordinatekit-concordance = { id = "org.coordinatekit.foundation.concordance", v
 coordinatekit-third-party-licenses = { id = "org.coordinatekit.foundation.third-party-licenses", version.ref = "coordinatekit-foundation" }
 errorprone = { id = "net.ltgt.errorprone", version.ref = "errorprone-plugin" }
 graalvm-native = { id = "org.graalvm.buildtools.native", version.ref = "graalvm-native" }
+nmcp-aggregation = { id = "com.gradleup.nmcp.aggregation", version.ref = "nmcp" }
 pitest = { id = "info.solidsoft.pitest", version.ref = "pitest-plugin" }
-sonatype-central-portal-publisher = { id = "net.thebugmc.gradle.sonatype-central-portal-publisher", version.ref = "sonatype-central-portal-publisher" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+vanniktech-publish-base = { id = "com.vanniktech.maven.publish.base", version.ref = "vanniktech-publish" }
