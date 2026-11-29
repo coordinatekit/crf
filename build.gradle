@@ -8,10 +8,12 @@ plugins {
     id "java-library"
     alias libs.plugins.errorprone
     alias(libs.plugins.nmcp.aggregation)
+    alias(libs.plugins.release)
     alias(libs.plugins.vanniktech.publish.base) apply false
     alias libs.plugins.coordinatekit.aggregate.javadoc
     alias libs.plugins.coordinatekit.changelog
     alias(libs.plugins.coordinatekit.concordance) apply false
+    alias libs.plugins.coordinatekit.version.references
     alias(libs.plugins.pitest) apply false
 }
 
@@ -26,6 +28,9 @@ allprojects {
 foundationChangelog {
     fromRevision = "v0.1.0"
     initialRelease = file(".infra/changelog_initial_release.md")
+    // gradle-release passes the version being released into its nested builds, so the commits above the
+    // last tag render under it before its tag exists.
+    releaseVersion = providers.gradleProperty("release.releaseVersion")
 }
 
 // Capture the version-catalog accessor in the root script context. Referencing `libs` directly inside
@@ -301,4 +306,21 @@ dependencies {
     libraryProjects.each {
         nmcpAggregation project(it.path)
     }
+}
+
+release {
+    tagTemplate = 'v$version'
+    preTagCommitMessage = "chore: release"
+    tagCommitMessage = "release"
+    newVersionCommitMessage = "chore: start"
+    buildTasks = ["check", "aggregateJavadoc", "gitChangelog"]
+    git {
+        pushToRemote = false
+    }
+}
+
+// The documents are rewritten ahead of the build that checks and publishes them, so the commit that
+// gradle-release makes carries them along with gradle.properties and CHANGELOG.md.
+tasks.named("beforeReleaseBuild") {
+    dependsOn tasks.named("rewriteVersionReferences")
 }
