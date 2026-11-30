@@ -1,40 +1,65 @@
 name: Release
-on:
-  push:
-    tags: ["v*"]
 
-permissions:
-  contents: write
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Version to release (e.g., 0.4.0)"
+        type: string
+        required: true
+      next:
+        description: "Next development version, without -SNAPSHOT (e.g., 0.5.0)"
+        type: string
+        required: true
+      dry_run:
+        description: "Run the release through the upload without pushing or publishing; uploads and validates the bundle on Central, then drops the deployment"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Java
-        uses: actions/setup-java@v6.3.0
-        with:
-          java-version: "21"
-          distribution: "temurin"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Build
-        run: ./gradlew build
-
-  publish-maven-central:
-    needs: build
+  release:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      deployment-id: ${{ steps.upload.outputs.id }}
+      sha: ${{ steps.tag.outputs.sha }}
+
     steps:
+      - name: Validate inputs
+        env:
+          RELEASE: ${{ inputs.release }}
+          NEXT: ${{ inputs.next }}
+        run: |
+          shape='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+          if [[ ! "$RELEASE" =~ $shape ]]; then
+            echo "::error::release must look like 1.0.0, without a leading v: '$RELEASE'"
+            exit 1
+          fi
+          if [[ ! "$NEXT" =~ $shape || "$NEXT" == *-SNAPSHOT ]]; then
+            echo "::error::next must look like 1.1.0, and the workflow appends -SNAPSHOT itself: '$NEXT'"
+            exit 1
+          fi
+
+        # The release app bypasses branch protection rules and permits the release commits and tag
+      - name: Create App token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
 
-      - name: Setup Java
+      - name: Set up JDK 21
         uses: actions/setup-java@v6.3.0
         with:
           java-version: "21"
@@ -43,25 +68,169 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Publish libraries to Maven Central
-        run: ./gradlew publishToCentralPortal
+      - name: Configure git identity
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          BOT_ID=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+      - name: Release
+        env:
+          RELEASE: ${{ inputs.release }}
+          NEXT: ${{ inputs.next }}
+        run: |
+          ./gradlew release --no-configuration-cache \
+            -Prelease.useAutomaticVersion=true \
+            -Prelease.releaseVersion="$RELEASE" \
+            -Prelease.newVersion="${NEXT}-SNAPSHOT"
+
+      - name: Extract release notes
+        env:
+          VERSION: ${{ inputs.release }}
+        run: |
+          ESCAPED=$(echo "$VERSION" | sed 's/\./\\./g')
+          awk "/^## \[${ESCAPED}\]/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md \
+            | grep -v '^\[[^]]*\]: ' > release-notes.md || true
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no notes under '## [$VERSION]'"
+            exit 1
+          fi
+          cat release-notes.md
+
+      - name: Check out release tag
+        id: tag
+        env:
+          RELEASE: ${{ inputs.release }}
+        # gradle-release creates an annotated tag, so `^{commit}` is what yields the commit's hash
+        # rather than the tag object's.
+        run: |
+          git checkout "v$RELEASE"
+          sha=$(git rev-parse "v$RELEASE^{commit}")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Build CLI distribution
+        run: ./gradlew :cli:distZip :cli:distTar
+
+      - name: Upload to Maven Central
+        id: upload
         env:
           ORG_GRADLE_PROJECT_centralPortalUsername: ${{ secrets.SONATYPE_USERNAME }}
           ORG_GRADLE_PROJECT_centralPortalPassword: ${{ secrets.SONATYPE_PASSWORD }}
-          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.GPG_PRIVATE_KEY }}
-          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.GPG_PASSPHRASE }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -o pipefail   # without it, tee's exit status hides a Gradle failure
+          status=0
+          ./gradlew publishAggregationToCentralPortal | tee upload.log || status=$?
+          # A failed or timed-out validation still leaves a deployment, so the id is read regardless
+          id=$(sed -n "s/^Nmcp: deployment bundle '\(.*\)' uploaded\.$/\1/p" upload.log)
+          if [[ -n "$id" ]]; then
+            echo "Deployment id: $id"
+            echo "id=$id" >> "$GITHUB_OUTPUT"
+          fi
+          if (( status != 0 )); then exit "$status"; fi
+          if [[ -z "$id" ]]; then echo "::error::no deployment id in the upload log"; exit 1; fi
 
-  publish-github-packages:
-    needs: build
+        # Stays ahead of the push, because this job cannot be re-run once the tag is on origin
+      - name: Upload release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          if-no-files-found: error
+          path: |
+            release-notes.md
+            cli/build/distributions/crf-*.zip
+            cli/build/distributions/crf-*.tar
+
+        # A push can land and still report a failure. Finding this job's own tag object on origin means it
+        # landed, and since the push is atomic, so did `main`. `tag-absent` means this job's tag is not on
+        # origin, so nothing landed.
+      - name: Push
+        id: push
+        if: ${{ !inputs.dry_run }}
+        env:
+          RELEASE: ${{ inputs.release }}
+          DEPLOYMENT_ID: ${{ steps.upload.outputs.id }}
+        run: |
+          if git push --atomic origin main "v$RELEASE"; then exit 0; fi
+          status=0
+          remote=$(git ls-remote --exit-code origin "refs/tags/v$RELEASE") || status=$?
+          if (( status == 0 )) && [[ ${remote%%$'\t'*} == "$(git rev-parse "refs/tags/v$RELEASE")" ]]; then
+            echo "::warning::the push reported a failure, but v$RELEASE is on origin"
+            exit 0
+          fi
+          if (( status == 2 )); then
+            echo "tag-absent=true" >> "$GITHUB_OUTPUT"
+          elif (( status == 0 )); then
+            echo "::error::origin has a different v$RELEASE tag, so nothing was pushed"
+            echo "tag-absent=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::v$RELEASE may be on origin, so deployment $DEPLOYMENT_ID is kept"
+          fi
+          exit 1
+
+        # Drops when the push never ran (a dry run, an earlier failure, or a cancellation) or found its tag
+        # absent. A push cancelled mid-step keeps the deployment.
+      - name: Drop unpublished deployment
+        if: ${{ always() && steps.upload.outputs.id != '' && (steps.push.outcome == 'skipped' || steps.push.outputs.tag-absent == 'true') }}
+        env:
+          CREDENTIALS: ${{ secrets.SONATYPE_USERNAME }}:${{ secrets.SONATYPE_PASSWORD }}
+          DEPLOYMENT_ID: ${{ steps.upload.outputs.id }}
+        run: |
+          token=$(printf %s "$CREDENTIALS" | base64 -w0) && echo "::add-mask::$token"
+          if ! curl -sS --fail-with-body -X DELETE --oauth2-bearer "$token" \
+              "https://central.sonatype.com/api/v1/publisher/deployment/$DEPLOYMENT_ID"; then
+            echo "::error::could not drop deployment $DEPLOYMENT_ID; drop it in the Portal once validation finishes"
+            exit 1
+          fi
+
+  central:
+    needs: release
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.release }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Publish deployment
+        env:
+          ORG_GRADLE_PROJECT_centralPortalUsername: ${{ secrets.SONATYPE_USERNAME }}
+          ORG_GRADLE_PROJECT_centralPortalPassword: ${{ secrets.SONATYPE_PASSWORD }}
+          DEPLOYMENT_ID: ${{ needs.release.outputs.deployment-id }}
+        run: ./gradlew nmcpPublishDeployment -PnmcpDeploymentId="$DEPLOYMENT_ID"
+
+  github-packages:
+    needs: release
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.release }}
 
-      - name: Setup Java
+      - name: Set up JDK 21
         uses: actions/setup-java@v6.3.0
         with:
           java-version: "21"
@@ -71,54 +240,54 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Publish CLI to GitHub Packages
-        run: ./gradlew :cli:publishGitHubPackagesPublicationToGitHubPackagesRepository
         env:
           ORG_GRADLE_PROJECT_githubActor: ${{ github.actor }}
           ORG_GRADLE_PROJECT_githubToken: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :cli:publishGitHubPackagesPublicationToGitHubPackagesRepository
 
   github-release:
-    needs: [publish-maven-central, publish-github-packages]
+    needs: [central, github-packages]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Java
-        uses: actions/setup-java@v6.3.0
+      - name: Create App token
+        id: app
+        uses: actions/create-github-app-token@v3
         with:
-          java-version: "21"
-          distribution: "temurin"
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Build CLI distribution
-        run: ./gradlew :cli:distZip :cli:distTar
-
-      - name: Extract release notes
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          VERSION="${TAG#v}"
-          ESCAPED_VERSION=$(echo "$VERSION" | sed 's/\./\\./g')
-          awk "/^## \[${ESCAPED_VERSION}\]/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md > release-notes.md
+      - name: Download release files
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: v${{ inputs.release }}
           body_path: release-notes.md
+          token: ${{ steps.app.outputs.token }}
           files: |
             cli/build/distributions/crf-*.zip
             cli/build/distributions/crf-*.tar
 
-  trigger-site:
-    needs: [publish-maven-central, publish-github-packages]
+  site:
+    needs:
+      - release # Lists `release` because a job only reads outputs from jobs it `needs`
+      - github-release
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
     steps:
-      - name: Trigger site release workflow
+      - name: Trigger site
         uses: peter-evans/repository-dispatch@v4
         with:
           token: ${{ secrets.SITE_REPO_TOKEN }}
           repository: ${{ secrets.SITE_REPO_NAME }}
           event-type: library-release
-          client-payload: '{"version": ${{ toJSON(github.ref_name) }}, "sha": ${{ toJSON(github.sha) }}}'
+          client-payload: >-
+            {"version": ${{ toJSON(format('v{0}', inputs.release)) }}, "sha": ${{ toJSON(needs.release.outputs.sha) }}}

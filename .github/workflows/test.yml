@@ -5,6 +5,7 @@ on:
     paths:
       - "**/src/**"
       - "**/*.gradle"
+      - "gradle.properties"
       - "gradle/**"
       - "gradlew*"
       - ".github/workflows/test.yml"
