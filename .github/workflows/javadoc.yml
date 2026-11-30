@@ -6,6 +6,7 @@ on:
     paths:
       - "**/src/main/**"
       - "**/*.gradle"
+      - "gradle.properties"
       - "gradle/**"
       - "gradlew*"
       - ".github/workflows/javadoc.yml"
