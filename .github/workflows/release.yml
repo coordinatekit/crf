@@ -123,11 +123,16 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           set -o pipefail   # without it, tee's exit status hides a Gradle failure
-          ./gradlew publishAggregationToCentralPortal | tee upload.log
+          status=0
+          ./gradlew publishAggregationToCentralPortal | tee upload.log || status=$?
+          # A failed or timed-out validation still leaves a deployment, so the id is read regardless
           id=$(sed -n "s/^Nmcp: deployment bundle '\(.*\)' uploaded\.$/\1/p" upload.log)
+          if [[ -n "$id" ]]; then
+            echo "Deployment id: $id"
+            echo "id=$id" >> "$GITHUB_OUTPUT"
+          fi
+          if (( status != 0 )); then exit "$status"; fi
           if [[ -z "$id" ]]; then echo "::error::no deployment id in the upload log"; exit 1; fi
-          echo "Deployment id: $id"
-          echo "id=$id" >> "$GITHUB_OUTPUT"
 
         # Stays ahead of the push, because this job cannot be re-run once the tag is on origin
       - name: Upload release files
@@ -141,7 +146,8 @@ jobs:
             cli/build/distributions/crf-*.tar
 
         # A push can land and still report a failure. Finding this job's own tag object on origin means it
-        # landed, and since the push is atomic, so did `main`.
+        # landed, and since the push is atomic, so did `main`. `tag-absent` means this job's tag is not on
+        # origin, so nothing landed.
       - name: Push
         id: push
         if: ${{ !inputs.dry_run }}
@@ -158,20 +164,28 @@ jobs:
           fi
           if (( status == 2 )); then
             echo "tag-absent=true" >> "$GITHUB_OUTPUT"
+          elif (( status == 0 )); then
+            echo "::error::origin has a different v$RELEASE tag, so nothing was pushed"
+            echo "tag-absent=true" >> "$GITHUB_OUTPUT"
           else
             echo "::error::v$RELEASE may be on origin, so deployment $DEPLOYMENT_ID is kept"
           fi
           exit 1
 
+        # Drops when the push never ran (a dry run, an earlier failure, or a cancellation) or found its tag
+        # absent. A push cancelled mid-step keeps the deployment.
       - name: Drop unpublished deployment
-        if: ${{ always() && steps.upload.outputs.id != '' && (inputs.dry_run || steps.push.outputs.tag-absent == 'true') }}
+        if: ${{ always() && steps.upload.outputs.id != '' && (steps.push.outcome == 'skipped' || steps.push.outputs.tag-absent == 'true') }}
         env:
           CREDENTIALS: ${{ secrets.SONATYPE_USERNAME }}:${{ secrets.SONATYPE_PASSWORD }}
           DEPLOYMENT_ID: ${{ steps.upload.outputs.id }}
         run: |
           token=$(printf %s "$CREDENTIALS" | base64 -w0) && echo "::add-mask::$token"
-          curl -sS --fail-with-body -X DELETE --oauth2-bearer "$token" \
-            "https://central.sonatype.com/api/v1/publisher/deployment/$DEPLOYMENT_ID"
+          if ! curl -sS --fail-with-body -X DELETE --oauth2-bearer "$token" \
+              "https://central.sonatype.com/api/v1/publisher/deployment/$DEPLOYMENT_ID"; then
+            echo "::error::could not drop deployment $DEPLOYMENT_ID; drop it in the Portal once validation finishes"
+            exit 1
+          fi
 
   central:
     needs: release
