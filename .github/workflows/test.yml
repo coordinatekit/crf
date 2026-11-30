@@ -9,6 +9,10 @@ on:
       - "gradlew*"
       - ".github/workflows/test.yml"
 
+concurrency:
+  group: test-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: write
@@ -93,7 +97,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/mutation-baseline
           key: mutation-baseline-${{ github.base_ref }}-
-          restore-keys: mutation-baseline-${{ github.base_ref }}-
 
       - name: Find base commit
         id: base
@@ -125,5 +128,6 @@ jobs:
 
       - name: Add mutation results to PR
         uses: coordinatekit/mutation-report@main
+        continue-on-error: ${{ github.event.pull_request.head.repo.fork }} # Fork tokens are read-only
         with:
           reference-reports: ${{ runner.temp }}/mutation-baseline/**/mutations.xml

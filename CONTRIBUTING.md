@@ -161,8 +161,10 @@ Each module writes its own HTML report to `<module>/build/reports/pitest/index.h
 Gradle skips a module's run when none of its inputs have changed. The task then reports `UP-TO-DATE` (or `FROM-CACHE`
 with the build cache enabled) and prints no terminal summary. To run the analysis anyway, add `--rerun` to either command.
 
-On a pull request, CI mutates only the classes whose main source or test changed. To narrow a local run, pass fully
-qualified class names, separated by commas:
+On a pull request, CI mutates a class only when its main source changed, or when the test named `{Class}Test.java` in
+the same module and package changed. A change to a shared fixture, a helper, or any other test does not select the
+classes it exercises. To see results for those, run PITest locally. To narrow a local run, pass fully qualified class
+names, separated by commas:
 
 ```bash
 ./gradlew :core:pitest -Ppitest.targetClasses=org.coordinatekit.crf.core.InputSequence
@@ -172,9 +174,10 @@ CI posts the results as a pull request comment, with an overall table and one ro
 a baseline from the base branch: the latest full PITest run that `mutation-baseline.yml` saved to the Actions cache, or,
 when none is cached, a PITest run over the same classes on the commit the pull request merges onto. Each ratio then
 shows the baseline's value, the pull request's value, and the change between them, and a file the baseline lacks shows
-as `new`. A push that leaves nothing to report updates an existing comment to say so, and posts no new one. The score is
-informational and fails no check. The [action's README](https://github.com/coordinatekit/mutation-report#readme)
-defines each column.
+as `new`. A push that leaves nothing to report updates an existing comment to say so, and posts no new one. A pull
+request from a fork gets a read-only token, so CI cannot comment on it. Its results appear only in the job summary on
+the workflow run page. The score is informational and fails no check. The [action's
+README](https://github.com/coordinatekit/mutation-report#readme) defines each column.
 
 A `SURVIVED` mutant means a test ran the line but no assertion caught the change. A `NO_COVERAGE` mutant means that no
 test PITest ran reached the line. To judge how well the assertions catch changes, read "Test strength" in the terminal
