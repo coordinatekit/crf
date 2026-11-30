@@ -10,6 +10,7 @@ plugins {
     alias libs.plugins.coordinatekit.changelog
     id "signing"
     alias(libs.plugins.coordinatekit.concordance) apply false
+    alias(libs.plugins.pitest) apply false
 }
 
 allprojects {
@@ -269,6 +270,24 @@ subprojects {
 
 // Unpublished modules stay out of the aggregate coverage and API documentation.
 def publishedProjects = subprojects.findAll { !(it.name in unpublishedProjectNames) }
+
+configure(publishedProjects) {
+    apply plugin: "info.solidsoft.pitest"
+
+    pitest {
+        def processors = Runtime.runtime.availableProcessors()
+
+        failWhenNoMutations = !providers.gradleProperty("pitest.targetClasses").present
+        junit5PluginVersion = catalog.pitest.junit5.plugin.get().version
+        outputFormats = ["HTML", "XML"]
+        pitestVersion = catalog.pitest.command.line.get().version
+        timestampedReports = false
+        targetClasses = providers.gradleProperty("pitest.targetClasses")
+                .map { it.split(",").collectMany { fqn -> [fqn, "${fqn}\$*" as String] } }
+        targetTests = ["${project.group}.*" as String]
+        threads = providers.environmentVariable("CI").isPresent() ? processors : Math.max(1, processors.intdiv(2))
+    }
+}
 
 tasks.register('aggregateJacocoReport', JacocoReport) {
     description = "Generate aggregated JaCoCo coverage report for all modules"

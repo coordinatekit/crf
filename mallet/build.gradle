@@ -9,17 +9,21 @@ dependencies {
     testImplementation libs.logback.classic
 }
 
+// Point the serialization metadata test at the committed file, not a copy on the classpath.
+def serializationConfigPath =
+        file("src/main/resources/META-INF/native-image/org.coordinatekit.crf/mallet/serialization-config.json").absolutePath
+
 tasks.named("test") {
-    // Point the serialization metadata test at the committed file, not a copy on the classpath.
-    systemProperty(
-            "crf.serializationConfigPath",
-            file("src/main/resources/META-INF/native-image/org.coordinatekit.crf/mallet/serialization-config.json").absolutePath
-    )
+    systemProperty("crf.serializationConfigPath", serializationConfigPath)
     // A changed system property is a changed task input, so a regeneration run is never up to date.
     // A bare -P (empty value) enables it; an explicit false does not.
     if (providers.gradleProperty("regenerateSerializationConfig").map { it.isEmpty() || it.toBoolean() }.getOrElse(false)) {
         systemProperty("crf.regenerateSerializationConfig", "true")
     }
+}
+
+pitest {
+    jvmArgs.add("-Dcrf.serializationConfigPath=${serializationConfigPath}" as String)
 }
 
 def nativeFixtureModelsDirectory = layout.buildDirectory.dir("native-fixture-models")

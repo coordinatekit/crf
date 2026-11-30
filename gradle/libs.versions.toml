@@ -17,10 +17,13 @@ logback = "1.6.7"
 # build — keep current
 errorprone = "2.53.0"
 nullaway = "0.14.4"
+pitest = "1.30.2"
+pitest-junit5 = "1.2.3"
 
 # plugins
 errorprone-plugin = "5.2.0"
 graalvm-native = "1.1.19"
+pitest-plugin = "1.19.0"
 sonatype-central-portal-publisher = "1.2.4"
 spotless = "8.11.0"
 
@@ -40,6 +43,8 @@ mallet = { module = "cc.mallet:mallet", version.ref = "mallet" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
 picocli = { module = "info.picocli:picocli", version.ref = "picocli" }
 picocli-codegen = { module = "info.picocli:picocli-codegen", version.ref = "picocli" }
+pitest-command-line = { module = "org.pitest:pitest-command-line", version.ref = "pitest" }
+pitest-junit5-plugin = { module = "org.pitest:pitest-junit5-plugin", version.ref = "pitest-junit5" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 
 [plugins]
@@ -49,5 +54,6 @@ coordinatekit-concordance = { id = "org.coordinatekit.foundation.concordance", v
 coordinatekit-third-party-licenses = { id = "org.coordinatekit.foundation.third-party-licenses", version.ref = "coordinatekit-foundation" }
 errorprone = { id = "net.ltgt.errorprone", version.ref = "errorprone-plugin" }
 graalvm-native = { id = "org.graalvm.buildtools.native", version.ref = "graalvm-native" }
+pitest = { id = "info.solidsoft.pitest", version.ref = "pitest-plugin" }
 sonatype-central-portal-publisher = { id = "net.thebugmc.gradle.sonatype-central-portal-publisher", version.ref = "sonatype-central-portal-publisher" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

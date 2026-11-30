@@ -3,6 +3,8 @@
 .*
 *.log
 build/
+/mallet/*.ser
+/mallet/*.conll
 /output
 !/.devcontainer
 !/.gitattributes
