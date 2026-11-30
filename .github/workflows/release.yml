@@ -25,7 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
+    outputs:
+      deployment-id: ${{ steps.upload.outputs.id }}
+      sha: ${{ steps.tag.outputs.sha }}
 
     steps:
       - name: Validate inputs
@@ -127,6 +129,19 @@ jobs:
           echo "Deployment id: $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
+        # Stays ahead of the push, because this job cannot be re-run once the tag is on origin
+      - name: Upload release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          if-no-files-found: error
+          path: |
+            release-notes.md
+            cli/build/distributions/crf-*.zip
+            cli/build/distributions/crf-*.tar
+
+        # A push can land and still report a failure. Finding this job's own tag object on origin means it
+        # landed, and since the push is atomic, so did `main`.
       - name: Push
         id: push
         if: ${{ !inputs.dry_run }}
@@ -136,7 +151,11 @@ jobs:
         run: |
           if git push --atomic origin main "v$RELEASE"; then exit 0; fi
           status=0
-          git ls-remote --exit-code origin "refs/tags/v$RELEASE" > /dev/null || status=$?
+          remote=$(git ls-remote --exit-code origin "refs/tags/v$RELEASE") || status=$?
+          if (( status == 0 )) && [[ ${remote%%$'\t'*} == "$(git rev-parse "refs/tags/v$RELEASE")" ]]; then
+            echo "::warning::the push reported a failure, but v$RELEASE is on origin"
+            exit 0
+          fi
           if (( status == 2 )); then
             echo "tag-absent=true" >> "$GITHUB_OUTPUT"
           else
@@ -154,23 +173,84 @@ jobs:
           curl -sS --fail-with-body -X DELETE --oauth2-bearer "$token" \
             "https://central.sonatype.com/api/v1/publisher/deployment/$DEPLOYMENT_ID"
 
+  central:
+    needs: release
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.release }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Publish deployment
-        if: ${{ !inputs.dry_run }}
         env:
           ORG_GRADLE_PROJECT_centralPortalUsername: ${{ secrets.SONATYPE_USERNAME }}
           ORG_GRADLE_PROJECT_centralPortalPassword: ${{ secrets.SONATYPE_PASSWORD }}
-          DEPLOYMENT_ID: ${{ steps.upload.outputs.id }}
+          DEPLOYMENT_ID: ${{ needs.release.outputs.deployment-id }}
         run: ./gradlew nmcpPublishDeployment -PnmcpDeploymentId="$DEPLOYMENT_ID"
 
+  github-packages:
+    needs: release
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.release }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
       - name: Publish CLI to GitHub Packages
-        if: ${{ !inputs.dry_run }}
         env:
           ORG_GRADLE_PROJECT_githubActor: ${{ github.actor }}
           ORG_GRADLE_PROJECT_githubToken: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :cli:publishGitHubPackagesPublicationToGitHubPackagesRepository
 
+  github-release:
+    needs: [central, github-packages]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Create App token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Download release files
+        uses: actions/download-artifact@v8
+        with:
+          name: release-files
+
       - name: Create GitHub Release
-        if: ${{ !inputs.dry_run }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ inputs.release }}
@@ -180,12 +260,20 @@ jobs:
             cli/build/distributions/crf-*.zip
             cli/build/distributions/crf-*.tar
 
+  site:
+    needs:
+      - release # Lists `release` because a job only reads outputs from jobs it `needs`
+      - github-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
       - name: Trigger site
-        if: ${{ !inputs.dry_run }}
         uses: peter-evans/repository-dispatch@v4
         with:
           token: ${{ secrets.SITE_REPO_TOKEN }}
           repository: ${{ secrets.SITE_REPO_NAME }}
           event-type: library-release
           client-payload: >-
-            {"version": ${{ toJSON(format('v{0}', inputs.release)) }}, "sha": ${{ toJSON(steps.tag.outputs.sha) }}}
+            {"version": ${{ toJSON(format('v{0}', inputs.release)) }}, "sha": ${{ toJSON(needs.release.outputs.sha) }}}

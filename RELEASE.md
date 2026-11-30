@@ -10,59 +10,35 @@ Dispatch the Release workflow with three inputs:
 - `next`, the version development moves to, without `-SNAPSHOT`, such as `0.4.0`.
 - `dry_run`, which defaults to false.
 
-The workflow builds and checks the release, commits it, tags it `v<release>`, and uploads the libraries to Central, which validates them. Only then does it push the commits and the tag to `main`, make the libraries live on Central, publish `cli`, create the GitHub release, and notify the site repository. The release notes come from the matching section of `CHANGELOG.md`, which the build regenerates as part of the release commit.
+The workflow runs as five jobs. The `release` job builds and checks the release, commits it, tags it `v<release>`, and uploads the libraries to Central, which validates them. Only then does it push the commits and the tag to `main`. After the push, `central` makes the libraries live on Central while `github-packages` publishes `cli`. Once both succeed, `github-release` creates the GitHub release, and `site` then notifies the site repository. The release notes come from the matching section of `CHANGELOG.md`, which the build regenerates as part of the release commit.
 
-Run a dry run first after any change to the release flow and after any bump of `nmcp`, because the workflow reads the deployment id from `nmcp`'s log output. A dry run goes as far as the upload, signing with the real key and validating on Central, then drops the deployment and pushes nothing. It does not exercise the push, the `cli` publish, or the site dispatch.
+Run a dry run first after any change to the release flow and after any bump of `nmcp`, because the workflow reads the deployment id from `nmcp`'s log output. A dry run goes as far as the upload, signing with the real key and validating on Central, then drops the deployment and pushes nothing. It also uploads the release notes and `cli` archives that `release` hands to `github-release` as run artifacts, which tests that half of the hand-off. It skips every job after `release`, so it does not exercise the push, the artifact download, or any publishing step.
 
 ## When a release fails
 
-"Re-run failed jobs" does not work for this workflow. Either dispatch it again or finish the remaining steps by hand, depending on how far it got:
+When a job after the push fails, "Re-run failed jobs" reruns that job and the jobs that depend on it. A job that already succeeded keeps its result, so no publish runs twice, and the rerun reuses the outputs and run artifacts from `release`. When `release` fails, dispatch the workflow again instead.
 
-| Failed at                                                       | `origin`               | Central               | Next step                                                                         |
-| --------------------------------------------------------------- | ---------------------- | --------------------- | --------------------------------------------------------------------------------- |
-| The build, the release notes, the `cli` archives, or the upload | Untouched              | Possibly a deployment | Drop any deployment in the Portal, fix the cause, and dispatch again.             |
-| The push                                                        | Untouched              | Dropped by the job    | Fix the cause, usually a merge to `main` during the run, and dispatch again.      |
-| Publishing the deployment                                       | Commits and tag pushed | `VALIDATED`           | Publish the deployment from the Portal, then finish all three post-publish steps. |
-| A post-publish step                                             | Commits and tag pushed | Live                  | Finish that step and the ones after it.                                           |
+| Failed at                                                                                         | `origin`               | Central               | Next step                                                                                        |
+| ------------------------------------------------------------------------------------------------- | ---------------------- | --------------------- | ------------------------------------------------------------------------------------------------ |
+| The build, the release notes, the `cli` archives, the Central upload, or the release files upload | Untouched              | Possibly a deployment | Drop any deployment in the Portal, fix the cause, and dispatch again.                            |
+| The push                                                                                          | Untouched              | Dropped by the job    | Fix the cause, usually a merge to `main` during the run, and dispatch again.                     |
+| Any job after `release`                                                                           | Commits and tag pushed | `VALIDATED` or later  | Fix any cause outside the workflow, such as credentials or an outage, then "Re-run failed jobs". |
 
-If the push fails and the job cannot confirm that the tag is absent from `origin`, it keeps the deployment and names it in the error.
+A push can reach `origin` and still report a failure. When the job finds the tag it created there, it treats the push as successful and the release continues. If the push fails and the job can neither find that tag nor confirm that `v<release>` is absent from `origin`, it keeps the deployment and names it in the error. When `v<release>` turns out to be absent, drop the deployment in the Portal and dispatch again.
 
-### Finishing the post-publish steps
+If `github-packages` fails partway through its upload, delete the partial `cli` version from GitHub Packages before re-running, because GitHub Packages does not overwrite a release version.
 
-The post-publish steps run in order, and a failure skips the rest. Finish them by hand in the same order, from a clone checked out at the release tag:
+A publish can also land and still report a failure. A rerun of that job then fails every time, because Central does not publish a deployment twice and GitHub Packages refuses the existing version, so `github-release` and `site` never run. Confirm in the Portal that the deployment is `PUBLISHING` or `PUBLISHED` and in GitHub Packages that `cli` `<release>` is complete, then finish the release by hand from a clone with the tags fetched, where `RUN_ID` is the failed run's id:
 
 ```bash
 RELEASE=0.3.0
-git fetch origin --tags
-git checkout "v$RELEASE"
-```
-
-Publish `cli` with the credentials described under [Publishing locally](#publishing-locally). GitHub Packages does not overwrite a release version, so delete any `cli` version a failed run left behind first.
-
-```bash
-./gradlew :cli:publishGitHubPackagesPublicationToGitHubPackagesRepository
-```
-
-Create the GitHub release from rebuilt archives and notes:
-
-```bash
-./gradlew :cli:distZip :cli:distTar
-ESCAPED=$(echo "$RELEASE" | sed 's/\./\\./g')
-awk "/^## \[${ESCAPED}\]/{flag=1;next}/^## /{flag=0}flag" CHANGELOG.md \
-  | grep -v '^\[[^]]*\]: ' > release-notes.md
+RUN_ID=1234567890
+gh run download "$RUN_ID" --name release-files
 gh release create "v$RELEASE" --verify-tag --title "v$RELEASE" --notes-file release-notes.md \
   "cli/build/distributions/crf-$RELEASE.zip" "cli/build/distributions/crf-$RELEASE.tar"
 ```
 
-If the failed run already created the release, edit it instead:
-
-```bash
-gh release edit "v$RELEASE" --draft=false --notes-file release-notes.md
-gh release upload "v$RELEASE" --clobber \
-  "cli/build/distributions/crf-$RELEASE.zip" "cli/build/distributions/crf-$RELEASE.tar"
-```
-
-Notify the site repository, where `SITE_REPOSITORY` is the value of the `SITE_REPO_NAME` secret:
+If the GitHub release already exists, skip that step. Then notify the site repository, where `SITE_REPOSITORY` is the value of the `SITE_REPO_NAME` secret:
 
 ```bash
 SITE_REPOSITORY=owner/repository
