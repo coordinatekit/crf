@@ -274,18 +274,25 @@ def publishedProjects = subprojects.findAll { !(it.name in unpublishedProjectNam
 configure(publishedProjects) {
     apply plugin: "info.solidsoft.pitest"
 
+    def requestedClasses = providers.gradleProperty("pitest.targetClasses").map { it.split(",")*.trim().findAll() }
+
     pitest {
         def processors = Runtime.runtime.availableProcessors()
 
-        failWhenNoMutations = !providers.gradleProperty("pitest.targetClasses").present
+        failWhenNoMutations = !requestedClasses.present
         junit5PluginVersion = catalog.pitest.junit5.plugin.get().version
         outputFormats = ["HTML", "XML"]
         pitestVersion = catalog.pitest.command.line.get().version
         timestampedReports = false
-        targetClasses = providers.gradleProperty("pitest.targetClasses")
-                .map { it.split(",").collectMany { fqn -> [fqn, "${fqn}\$*" as String] } }
+        targetClasses = requestedClasses.map { it.collectMany { fqn -> [fqn, "${fqn}\$*" as String] } }
         targetTests = ["${project.group}.*" as String]
         threads = providers.environmentVariable("CI").isPresent() ? processors : Math.max(1, processors.intdiv(2))
+    }
+
+    tasks.named("pitest") {
+        onlyIf("pitest.targetClasses names at least one class, or is not set") {
+            requestedClasses.map { !it.empty }.getOrElse(true)
+        }
     }
 }
 

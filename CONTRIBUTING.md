@@ -158,8 +158,8 @@ not as part of `check` or `build`, and by default it analyzes the whole module.
 
 Each module writes its own HTML report to `<module>/build/reports/pitest/index.html`, and there is no combined report.
 
-Gradle skips a module's run when none of its inputs have changed. The task then reports `UP-TO-DATE` or `FROM-CACHE`
-and prints no terminal summary. To run the analysis anyway, add `--rerun` to either command.
+Gradle skips a module's run when none of its inputs have changed. The task then reports `UP-TO-DATE` (or `FROM-CACHE`
+with the build cache enabled) and prints no terminal summary. To run the analysis anyway, add `--rerun` to either command.
 
 On a pull request, CI mutates only the classes whose main source or test changed. To narrow a local run, pass fully
 qualified class names, separated by commas:
