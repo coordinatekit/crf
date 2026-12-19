@@ -92,7 +92,8 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/) format:
 ```
 
 - **Types**: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-- **Scopes** (optional): `core`, `mallet`, `annotator`, `cli`
+- **Scopes** (optional): the Gradle modules included in `settings.gradle`
+- The header and each body line are limited to 100 characters
 - Description must start with a lowercase letter
 - Use imperative mood ("add feature" not "added feature")
 
