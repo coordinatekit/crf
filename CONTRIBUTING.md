@@ -81,7 +81,9 @@ We use a fork and pull request workflow:
    ```
 
    **Allowed types**: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-   **Allowed scopes**: `core`, `mallet`
+   **Allowed scopes**: the Gradle modules included in `settings.gradle`
+
+   The header and each body line are limited to 100 characters.
 
    Examples:
 

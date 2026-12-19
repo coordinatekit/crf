@@ -16,6 +16,7 @@ build/
 !/build.gradle
 !/CHANGELOG.md
 !/CLAUDE.md
+!/commitlint.config.mjs
 !/CONTRIBUTING.md
 !/gradlew
 !/gradle.properties
