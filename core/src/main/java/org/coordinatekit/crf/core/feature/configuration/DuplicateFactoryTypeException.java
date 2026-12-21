@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.core.feature.configuration;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 
 import java.util.List;
@@ -30,7 +31,9 @@ import java.util.List;
  * class knowing about classpaths or any particular entry point, mirroring
  * {@link org.coordinatekit.crf.core.spi.AmbiguousServiceException}.
  */
-public final class DuplicateFactoryTypeException extends UncheckedCrfException {
+public final class DuplicateFactoryTypeException extends UncheckedCrfException implements CrfConfigurationException {
+    private static final long serialVersionUID = 1L;
+
     /**
      * The fully qualified class names of the conflicting factories, sorted.
      */

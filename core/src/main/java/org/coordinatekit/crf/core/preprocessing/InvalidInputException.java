@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.core.preprocessing;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -26,7 +27,9 @@ import org.jspecify.annotations.Nullable;
  * rejected, which can be useful for error reporting and debugging.
  */
 @NullMarked
-public class InvalidInputException extends IllegalArgumentException {
+public final class InvalidInputException extends IllegalArgumentException implements CrfInputException {
+    private static final long serialVersionUID = 1L;
+
     /** The invalid input string that caused this exception. */
     private final String input;
 

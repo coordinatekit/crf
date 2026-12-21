@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.core.spi;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.NullMarked;
 
@@ -29,7 +30,9 @@ import java.util.List;
  * knowing about classpaths or any particular entry point.
  */
 @NullMarked
-public final class AmbiguousServiceException extends UncheckedCrfException {
+public final class AmbiguousServiceException extends UncheckedCrfException implements CrfConfigurationException {
+    private static final long serialVersionUID = 1L;
+
     /**
      * The fully qualified class names of the registered implementations, sorted.
      */

@@ -24,6 +24,14 @@ import org.junit.jupiter.api.Test;
 class ArchitectureTest {
     @Test
     void architecture__followsConventions() {
-        FoundationArchitecture.builder(ArchitectureTest.class).enable(Rule.PACKAGE_CYCLES).build().check();
+        FoundationArchitecture.builder(ArchitectureTest.class)
+                .enable(Rule.PACKAGE_CYCLES)
+                .exceptionMarkerBase("org.coordinatekit.crf.core.CrfException")
+                .exceptionMarkers(
+                        "org.coordinatekit.crf.core.CrfConfigurationException",
+                        "org.coordinatekit.crf.core.CrfInputException"
+                )
+                .build()
+                .check();
     }
 }

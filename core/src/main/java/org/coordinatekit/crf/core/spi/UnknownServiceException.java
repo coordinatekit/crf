@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.core.spi;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.NullMarked;
 
@@ -31,7 +32,9 @@ import java.util.List;
  * more than one provider is registered.
  */
 @NullMarked
-public final class UnknownServiceException extends UncheckedCrfException {
+public final class UnknownServiceException extends UncheckedCrfException implements CrfConfigurationException {
+    private static final long serialVersionUID = 1L;
+
     /**
      * The names of the registered providers of the service type, sorted.
      */
