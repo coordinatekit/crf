@@ -28,6 +28,11 @@ class ArchitectureTest {
                 .enable(Rule.PACKAGE_CYCLES)
                 .exclude(Rule.SYSTEM_STREAMS, CrfLauncher.class)
                 .commandVersionProvider("org.coordinatekit.crf.cli.CrfVersionProvider")
+                .exceptionMarkerBase("org.coordinatekit.crf.core.CrfException")
+                .exceptionMarkers(
+                        "org.coordinatekit.crf.core.CrfConfigurationException",
+                        "org.coordinatekit.crf.core.CrfInputException"
+                )
                 .build()
                 .check();
     }

@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.core.feature.configuration;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 
 /**
@@ -31,7 +32,10 @@ import org.coordinatekit.crf.core.UncheckedCrfException;
  *
  * @see FeatureConfigurationException
  */
-public final class FeatureConfigurationParseException extends UncheckedCrfException {
+public final class FeatureConfigurationParseException extends UncheckedCrfException
+        implements CrfConfigurationException {
+    private static final long serialVersionUID = 1L;
+
     /**
      * Where in the source the problem was found.
      */

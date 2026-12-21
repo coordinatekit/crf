@@ -31,6 +31,12 @@
  * original input
  * </ul>
  *
+ * <p>
+ * An exception reports its kind of failure by implementing {@link CrfInputException} or
+ * {@link CrfConfigurationException}, both of which extend {@link CrfException}. A catch site that
+ * reports expected failures tests for {@code CrfException}. An I/O failure or a defect carries no
+ * marker.
+ *
  * @see org.coordinatekit.crf.core.preprocessing
  * @see org.coordinatekit.crf.core.tag
  * @see org.coordinatekit.crf.core.train

@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator;
 
 import java.nio.file.Path;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -30,7 +31,9 @@ import org.jspecify.annotations.NullMarked;
  * CLI can report a bad invocation while letting genuine bugs propagate loudly.
  */
 @NullMarked
-public final class ReviewPreconditionException extends RuntimeException {
+public final class ReviewPreconditionException extends RuntimeException implements CrfInputException {
+    private static final long serialVersionUID = 1L;
+
     /**
      * Constructs the exception with a message describing the violated precondition.
      *

@@ -27,6 +27,11 @@ class ArchitectureTest {
         FoundationArchitecture.builder(ArchitectureTest.class)
                 .enable(Rule.PACKAGE_CYCLES)
                 .exclude(Rule.SYSTEM_STREAMS, AnnotatorRunner.class, RetokenizeRunner.class)
+                .exceptionMarkerBase("org.coordinatekit.crf.core.CrfException")
+                .exceptionMarkers(
+                        "org.coordinatekit.crf.core.CrfConfigurationException",
+                        "org.coordinatekit.crf.core.CrfInputException"
+                )
                 .build()
                 .check();
     }

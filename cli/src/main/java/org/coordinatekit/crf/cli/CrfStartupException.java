@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.cli;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -28,7 +29,9 @@ import org.jspecify.annotations.Nullable;
  * corrupting output.
  */
 @NullMarked
-final class CrfStartupException extends RuntimeException {
+final class CrfStartupException extends RuntimeException implements CrfConfigurationException {
+    private static final long serialVersionUID = 1L;
+
     CrfStartupException(String message) {
         super(message);
     }

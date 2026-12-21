@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.core.feature.configuration;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 
 /**
@@ -30,7 +31,10 @@ import org.coordinatekit.crf.core.UncheckedCrfException;
  * class knowing about classpaths or any particular entry point, mirroring
  * {@link DuplicateFactoryTypeException}.
  */
-public final class InvalidFactoryDeclarationException extends UncheckedCrfException {
+public final class InvalidFactoryDeclarationException extends UncheckedCrfException
+        implements CrfConfigurationException {
+    private static final long serialVersionUID = 1L;
+
     /**
      * The fully qualified class name of the offending factory.
      */
