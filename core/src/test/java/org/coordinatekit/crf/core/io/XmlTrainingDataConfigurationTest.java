@@ -54,13 +54,19 @@ class XmlTrainingDataConfigurationTest {
                         "reserved_sequence",
                         () -> XmlTrainingDataConfiguration.builder().rootElementName("Sequence"),
                         IllegalArgumentException.class,
-                        "rootElementName may not be a reserved structural element name (Sequence, Excluded)"
+                        "rootElementName may not be a reserved structural element name (Sequence, Excluded, Provenance)"
                 ),
                 new RootElementNameExceptionParameters(
                         "reserved_excluded",
                         () -> XmlTrainingDataConfiguration.builder().rootElementName("Excluded"),
                         IllegalArgumentException.class,
-                        "rootElementName may not be a reserved structural element name (Sequence, Excluded)"
+                        "rootElementName may not be a reserved structural element name (Sequence, Excluded, Provenance)"
+                ),
+                new RootElementNameExceptionParameters(
+                        "reserved_provenance",
+                        () -> XmlTrainingDataConfiguration.builder().rootElementName("Provenance"),
+                        IllegalArgumentException.class,
+                        "rootElementName may not be a reserved structural element name (Sequence, Excluded, Provenance)"
                 ),
                 new RootElementNameExceptionParameters(
                         "blank",

@@ -22,6 +22,7 @@ import org.coordinatekit.crf.core.align.AlignmentDetector;
 import org.coordinatekit.crf.core.align.AlignmentStatus;
 import org.coordinatekit.crf.core.align.AlignmentStrategy;
 import org.coordinatekit.crf.core.align.SequenceAlignment;
+import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.Feature;
@@ -44,6 +45,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -458,12 +460,18 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * flushed immediately. A one-line summary is written to the configured {@link Terminal} when the
      * pass completes.
      *
+     * <p>
+     * A {@code <crf:Provenance>} header in the input is carried over to the output. It is carried over
+     * by value, so comments and formatting inside it are not.
+     *
      * @param inputFile the XML training-data file to review
      * @param outputFile the XML training-data file to write the corrected dataset to; must be absent or
      *        empty and must differ from {@code inputFile}
      * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
      *         path, or {@code outputFile} already exists and is non-empty
      * @throws IOException if reading the input or writing the output fails
+     * @throws org.coordinatekit.crf.core.UncheckedCrfException if the input or its provenance header is
+     *         malformed
      */
     public void review(Path inputFile, Path outputFile) throws IOException {
         Objects.requireNonNull(inputFile, "inputFile must not be null");
@@ -471,11 +479,14 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         validateFreshPass(inputFile, outputFile);
 
         XmlTrainingData<T> xml = new XmlTrainingData<>(tagProvider);
+        // Read ahead of creating the output, so a malformed header fails before anything is written.
+        Optional<Provenance> provenance = xml.readProvenance(inputFile);
         AlignmentDetector<T> detector = new AlignmentDetector<>(tokenizer, xml, alignmentStrategy);
         ReviewSummary summary = new ReviewSummary(countSequences(xml, inputFile));
 
-        try (TrainingSequenceWriter<T> writer = xml.appendingWriter(outputFile);
-                Stream<TrainingSequence<T>> stream = xml.read(inputFile)) {
+        try (TrainingSequenceWriter<T> writer = provenance.isPresent()
+                ? xml.appendingWriter(outputFile, provenance.get())
+                : xml.appendingWriter(outputFile); Stream<TrainingSequence<T>> stream = xml.read(inputFile)) {
             int index = 0;
             boolean exited = false;
             for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); index++) {

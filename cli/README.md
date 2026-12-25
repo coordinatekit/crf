@@ -135,7 +135,8 @@ currently registered tokenizer, and re-tags only the sequences whose tokenizatio
 changed — the rest pass through untouched. Use it after you change tokenizers so
 old training data stays aligned with how new input is split. The output file must
 be absent or empty: the command writes a fresh corrected file rather than editing
-in place.
+in place. A `crf:Provenance` header in the input is carried over to the output,
+though comments and formatting inside it are not.
 
 ```bash
 crf retokenize --input labeled.xml --output retokenized.xml

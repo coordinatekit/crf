@@ -293,6 +293,40 @@ wrong, or keeps flagging at low confidence, point to parts of the label set that
 need more examples. Over the rounds the loop tightens, and you correct less and
 accept more.
 
+## Recording provenance
+
+A training file can say where its data came from in a `<crf:Provenance>` header.
+The header is for people reading the file, and training ignores it.
+
+`crf` does not write one, so add it by hand after a session. It goes directly
+after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`. A
+header anywhere else is not read, and `retokenize` drops it:
+
+```xml
+<crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+    <crf:Provenance>
+        <crf:Source>
+            <crf:Name>County open data portal, street addresses</crf:Name>
+            <crf:Location>https://data.example.gov/addresses</crf:Location>
+            <crf:License>CC-BY-4.0</crf:License>
+            <crf:Retrieved>2026-11-02</crf:Retrieved>
+        </crf:Source>
+        <crf:Notes>Tagged by hand; units normalized before tagging.</crf:Notes>
+    </crf:Provenance>
+    <crf:Sequence>…</crf:Sequence>
+</crf:Collection>
+```
+
+A file holds at most one header. It can list any number of `<crf:Source>`
+elements, followed by an optional `<crf:Notes>`. Each source needs a
+`<crf:Name>`. `<crf:Location>`, `<crf:License>`, and `<crf:Retrieved>` are
+optional, keep that order, and `<crf:Retrieved>` is a date written as
+`YYYY-MM-DD`. Escape `&` as `&amp;` and `<` as `&lt;`.
+
+Both `annotate` and `retokenize` keep the header. `annotate` appends after what
+the file already holds. `retokenize` copies the header's values into the new
+file, so comments and formatting inside the header are not carried over.
+
 ## When things go wrong
 
 Adding a model is where most problems start. Before that, the one thing to know is

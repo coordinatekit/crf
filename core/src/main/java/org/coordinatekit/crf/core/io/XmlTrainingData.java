@@ -54,6 +54,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -67,6 +70,7 @@ import java.util.stream.StreamSupport;
  * <li>Reading training sequences from XML input streams</li>
  * <li>Writing training sequences to output streams or files, with optional append to existing
  * files</li>
+ * <li>Reading and writing the optional provenance header of a training data file</li>
  * <li>Generating XSD schemas that define valid tag elements</li>
  * <li>Validating documents against the fixed structural grammar and the generated tag
  * vocabulary</li>
@@ -75,14 +79,15 @@ import java.util.stream.StreamSupport;
  * <p>
  * Two namespaces are in play. The <em>structural grammar</em>
  * ({@code https://coordinatekit.org/schema/crf/training-data}) is fixed and library-owned: it
- * defines the {@code <crf:Collection>} / {@code <crf:Sequence>} / {@code <crf:Excluded>} shape and
- * lives in the static {@code training-data.xsd} resource. The <em>tag vocabulary</em> is dynamic
- * and per- {@link TagProvider}: {@link #generateSchema(OutputStream)} emits one element declaration
- * per tag. The {@link XmlTrainingDataConfiguration#targetNamespace() target namespace} is optional:
- * with one configured, the tags are declared in it and the writer declares it as the document's
- * default namespace; with none (the default), the tags are declared in no namespace, matching the
- * bare tag elements the writer emits. Either way the library's own output validates against the
- * schema it generates.
+ * defines the {@code <crf:Collection>} / {@code <crf:Provenance>} / {@code <crf:Sequence>} /
+ * {@code <crf:Excluded>} shape and lives in the static {@code training-data.xsd} resource. The
+ * <em>tag vocabulary</em> is dynamic and per- {@link TagProvider}:
+ * {@link #generateSchema(OutputStream)} emits one element declaration per tag. The
+ * {@link XmlTrainingDataConfiguration#targetNamespace() target namespace} is optional: with one
+ * configured, the tags are declared in it and the writer declares it as the document's default
+ * namespace; with none (the default), the tags are declared in no namespace, matching the bare tag
+ * elements the writer emits. Either way the library's own output validates against the schema it
+ * generates.
  *
  * <p>
  * When reading XML, {@code <crf:Excluded>} runs in the CRF schema namespace
@@ -96,6 +101,24 @@ import java.util.stream.StreamSupport;
  * {@link XmlTrainingDataConfiguration#rootElementName()} in the CRF schema namespace (defaulting to
  * {@code <crf:Collection>}). Each training sequence is serialized as a single-line
  * {@code <crf:Sequence>} element with its tag elements inline.
+ *
+ * <p>
+ * A file may carry one {@code <crf:Provenance>} header, the first child of the root, recording
+ * where its data came from. {@link #readProvenance(InputStream)} reads it,
+ * {@link #writer(OutputStream, Provenance)} and {@link #appendingWriter(Path, Provenance)} write it
+ * into a new document, and {@link #read(InputStream)} ignores it:
+ *
+ * <pre>
+ * {@code
+ * <crf:Provenance>
+ *     <crf:Source>
+ *         <crf:Name>County open data portal, street addresses</crf:Name>
+ *         <crf:Retrieved>2026-11-02</crf:Retrieved>
+ *     </crf:Source>
+ *     <crf:Notes>Tagged by hand.</crf:Notes>
+ * </crf:Provenance>
+ * }
+ * </pre>
  *
  * <p>
  * {@code XmlTrainingData} instances hold no mutable observable state (the compiled validation
@@ -336,10 +359,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 while (reader.hasNext()) {
                     int event = reader.next();
                     if (event == XMLStreamConstants.DTD) {
-                        throw new UncheckedCrfException(
-                                "Training data must not contain a DOCTYPE declaration; DTDs are disabled to "
-                                        + "prevent XXE and entity-expansion attacks."
-                        );
+                        throw new UncheckedCrfException(DOCTYPE_REJECTED_MESSAGE);
                     }
                     if (event == XMLStreamConstants.START_ELEMENT
                             && SEQUENCE_ELEMENT_NAME.equals(reader.getLocalName())) {
@@ -494,6 +514,9 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      */
     public static final String CRF_SCHEMA_NAMESPACE_URI = "https://coordinatekit.org/schema/crf/training-data";
 
+    private static final String DOCTYPE_REJECTED_MESSAGE = "Training data must not contain a DOCTYPE declaration; "
+            + "DTDs are disabled to prevent XXE and entity-expansion attacks.";
+
     /**
      * The local name of the element that wraps a run of excluded characters dropped by a tokenizer.
      *
@@ -503,7 +526,26 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      */
     public static final String EXCLUDED_ELEMENT_NAME = "Excluded";
 
+    private static final String LICENSE_ELEMENT_NAME = "License";
+
+    private static final String LOCATION_ELEMENT_NAME = "Location";
+
     private static final Logger LOG = LoggerFactory.getLogger(XmlTrainingData.class);
+
+    private static final String NAME_ELEMENT_NAME = "Name";
+
+    private static final String NOTES_ELEMENT_NAME = "Notes";
+
+    /**
+     * The local name of the element that records where the data in a file came from.
+     *
+     * <p>
+     * A {@code <crf:Provenance>} element in the CRF namespace is optional, and when present it is the
+     * first child of the root.
+     */
+    public static final String PROVENANCE_ELEMENT_NAME = "Provenance";
+
+    private static final String RETRIEVED_ELEMENT_NAME = "Retrieved";
 
     /**
      * The local name of the element that contains a training sequence.
@@ -513,6 +555,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * child elements representing tagged tokens.
      */
     public static final String SEQUENCE_ELEMENT_NAME = "Sequence";
+
+    private static final String SOURCE_ELEMENT_NAME = "Source";
 
     /**
      * The classpath resource name of the fixed structural grammar, resolved relative to this class.
@@ -601,15 +645,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      */
     @Override
     public TrainingSequenceWriter<T> appendingWriter(Path output) throws IOException {
-        boolean fresh = !Files.exists(output) || Files.size(output) == 0;
-        if (fresh) {
-            OutputStream stream = Files.newOutputStream(
-                    output,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.WRITE,
-                    StandardOpenOption.TRUNCATE_EXISTING
-            );
-            return openWriterClosingOnFailure(stream, openDocumentBytes);
+        if (isAbsentOrEmpty(output)) {
+            return openNewFile(output, openDocumentBytes);
         }
 
         validateAppendable(output, configuration.rootElementName());
@@ -621,6 +658,27 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         }
         OutputStream stream = Files.newOutputStream(output, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
         return openWriterClosingOnFailure(stream, null);
+    }
+
+    /**
+     * Opens a training sequence writer on a new file that starts with a provenance header.
+     *
+     * <p>
+     * The file must be missing or empty, because this method never changes an existing header. To add
+     * sequences to a file that already has content, keeping whatever header it holds, use
+     * {@link #appendingWriter(Path)}.
+     *
+     * @param output the path of the training data file to create
+     * @param provenance the header to write
+     * @return a writer positioned after the header
+     * @throws IOException if the file already has content, which leaves it unmodified, or if it cannot
+     *         be opened or written
+     */
+    public TrainingSequenceWriter<T> appendingWriter(Path output, Provenance provenance) throws IOException {
+        if (!isAbsentOrEmpty(output)) {
+            throw new IOException("Cannot add a provenance header to '" + output + "': the file already has content.");
+        }
+        return openNewFile(output, openDocumentWithHeader(provenance));
     }
 
     /**
@@ -842,6 +900,10 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         }
     }
 
+    private static boolean isAbsentOrEmpty(Path path) throws IOException {
+        return !Files.exists(path) || Files.size(path) == 0;
+    }
+
     /**
      * Loads the fixed structural grammar from the classpath, substituting the root element name when a
      * non-default root is configured.
@@ -956,6 +1018,72 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
     }
 
     /**
+     * Advances to the next child of the element the reader is inside.
+     *
+     * <p>
+     * Each child must be consumed through its end tag before the next call, so that the first end tag
+     * seen here is the parent's.
+     *
+     * @param reader the reader to advance
+     * @return {@code true} if the reader is on a child's start tag, {@code false} if it reached the
+     *         parent's end tag
+     * @throws XMLStreamException if the document is malformed or ends inside the element
+     */
+    private static boolean nextChildElement(XMLStreamReader reader) throws XMLStreamException {
+        while (true) {
+            int event = reader.next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                return true;
+            }
+            if (event == XMLStreamConstants.END_ELEMENT) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Returns the start of a document followed by its provenance header.
+     *
+     * <p>
+     * The header is rendered in memory, so a failure happens before any output is touched.
+     *
+     * @param provenance the header to render
+     * @return the UTF-8 bytes of the prolog, root opening tag, and header
+     * @throws IOException if the header cannot be rendered
+     */
+    private byte[] openDocumentWithHeader(Provenance provenance) throws IOException {
+        ByteArrayOutputStream document = new ByteArrayOutputStream();
+        document.write(openDocumentBytes);
+        try {
+            XMLStreamWriter writer = XMLOutputFactory.newInstance().createXMLStreamWriter(document, "UTF-8");
+            writer.setPrefix("crf", CRF_SCHEMA_NAMESPACE_URI);
+            writeProvenance(writer, provenance);
+            writer.close();
+        } catch (XMLStreamException e) {
+            throw new IOException("Failed to write the provenance header.", e);
+        }
+        return document.toByteArray();
+    }
+
+    /**
+     * Creates or truncates a file and opens a writer that starts it with the given bytes.
+     *
+     * @param output the path of the file
+     * @param prolog the bytes that start the document
+     * @return a writer that owns the file's stream
+     * @throws IOException if the file cannot be opened or written
+     */
+    private TrainingSequenceWriter<T> openNewFile(Path output, byte[] prolog) throws IOException {
+        OutputStream stream = Files.newOutputStream(
+                output,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE,
+                StandardOpenOption.TRUNCATE_EXISTING
+        );
+        return openWriterClosingOnFailure(stream, prolog);
+    }
+
+    /**
      * Wraps a freshly opened stream in a {@link StreamSequenceWriter}, optionally writing a prolog
      * first, and closes the stream if either step fails.
      *
@@ -988,6 +1116,90 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
     }
 
     /**
+     * Parses a {@code Provenance} element, matching its descendants by local name in any namespace.
+     *
+     * <p>
+     * Child order is not enforced, which is left to {@link #validate(InputStream)}.
+     *
+     * @param reader the reader, positioned on the element's start tag
+     * @return the parsed provenance, with the reader left on the element's end tag
+     * @throws XMLStreamException if the document is malformed
+     * @throws UncheckedCrfException if the header is malformed
+     */
+    private static Provenance parseProvenance(XMLStreamReader reader) throws XMLStreamException {
+        Provenance.Builder provenance = Provenance.builder();
+        boolean hasNotes = false;
+        while (nextChildElement(reader)) {
+            String childName = reader.getLocalName();
+            switch (childName) {
+                case NOTES_ELEMENT_NAME -> {
+                    if (hasNotes) {
+                        throw provenanceFailure("duplicate element '" + childName + "'");
+                    }
+                    hasNotes = true;
+                    provenance.notes(readProvenanceText(reader));
+                }
+                case SOURCE_ELEMENT_NAME -> provenance.addSource(parseProvenanceSource(reader));
+                default -> throw provenanceFailure("unknown element '" + childName + "'");
+            }
+        }
+        return provenance.build();
+    }
+
+    /**
+     * Parses a {@code Source} element of a provenance header.
+     *
+     * @param reader the reader, positioned on the element's start tag
+     * @return the parsed source, with the reader left on the element's end tag
+     * @throws XMLStreamException if the document is malformed
+     * @throws UncheckedCrfException if a child is unknown, duplicated, or not plain text, the name is
+     *         missing or blank, or the retrieval date cannot be parsed
+     */
+    private static ProvenanceSource parseProvenanceSource(XMLStreamReader reader) throws XMLStreamException {
+        Map<String, String> values = new HashMap<>();
+        while (nextChildElement(reader)) {
+            String childName = reader.getLocalName();
+            switch (childName) {
+                case LICENSE_ELEMENT_NAME, LOCATION_ELEMENT_NAME, NAME_ELEMENT_NAME, RETRIEVED_ELEMENT_NAME -> {
+                    if (values.put(childName, readProvenanceText(reader)) != null) {
+                        throw provenanceFailure("duplicate element '" + childName + "'");
+                    }
+                }
+                default -> throw provenanceFailure("unknown element '" + childName + "'");
+            }
+        }
+
+        String name = values.get(NAME_ELEMENT_NAME);
+        if (name == null || name.isBlank()) {
+            throw provenanceFailure(
+                    "element '" + SOURCE_ELEMENT_NAME + "' has a missing or blank '" + NAME_ELEMENT_NAME + "'"
+            );
+        }
+        ProvenanceSource.Builder source = ProvenanceSource.builder(name)
+                .license(values.get(LICENSE_ELEMENT_NAME))
+                .location(values.get(LOCATION_ELEMENT_NAME));
+
+        String retrieved = values.get(RETRIEVED_ELEMENT_NAME);
+        if (retrieved != null && !retrieved.isBlank()) {
+            try {
+                // ISO_DATE accepts the offset that xs:date allows; LocalDate drops it.
+                source.retrieved(LocalDate.parse(retrieved.strip(), DateTimeFormatter.ISO_DATE));
+            } catch (DateTimeParseException e) {
+                throw new UncheckedCrfException(
+                        "Invalid provenance header: element '" + RETRIEVED_ELEMENT_NAME + "' is not a date: '"
+                                + retrieved.strip() + "'.",
+                        e
+                );
+            }
+        }
+        return source.build();
+    }
+
+    private static UncheckedCrfException provenanceFailure(String problem) {
+        return new UncheckedCrfException("Invalid provenance header: " + problem + ".");
+    }
+
+    /**
      * {@inheritDoc}
      *
      * <p>
@@ -1008,6 +1220,103 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         } catch (XMLStreamException e) {
             throw new UncheckedCrfException(e);
         }
+    }
+
+    /**
+     * Reads the provenance header of a training data document.
+     *
+     * <p>
+     * Only the root's first child element is examined, and parsing stops once the header closes. A
+     * large file is therefore cheap to query, and a file that lacks its root close tag is still
+     * readable. The header's elements are matched by local name in any namespace. The order of its
+     * children is left to {@link #validate(InputStream)} to check.
+     *
+     * <p>
+     * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
+     * declaration is rejected.
+     *
+     * <p>
+     * The input stream is left open for the caller to close. The parser reads ahead, so the position it
+     * is left at is unspecified.
+     *
+     * @param input the input stream to read the document from
+     * @return the header, or an empty optional if the root's first child is not a {@code Provenance}
+     *         element
+     * @throws UncheckedCrfException if the document cannot be parsed up to the end of the header,
+     *         carries a DOCTYPE declaration, or has a header with an unknown or duplicate element, a
+     *         source without a name, an element nested in a text value, or an unparseable date
+     */
+    public Optional<Provenance> readProvenance(InputStream input) {
+        try {
+            XMLStreamReader reader = newHardenedInputFactory().createXMLStreamReader(input);
+            try {
+                int event = reader.next();
+                while (event != XMLStreamConstants.START_ELEMENT) {
+                    if (event == XMLStreamConstants.DTD) {
+                        throw new UncheckedCrfException(DOCTYPE_REJECTED_MESSAGE);
+                    }
+                    event = reader.next();
+                }
+                if (nextChildElement(reader) && PROVENANCE_ELEMENT_NAME.equals(reader.getLocalName())) {
+                    return Optional.of(parseProvenance(reader));
+                }
+                return Optional.empty();
+            } finally {
+                closeReader(reader);
+            }
+        } catch (XMLStreamException e) {
+            throw new UncheckedCrfException(e);
+        }
+    }
+
+    /**
+     * Reads the provenance header of a training data file.
+     *
+     * <p>
+     * This reads as {@link #readProvenance(InputStream)} does and closes the file before returning.
+     *
+     * @param path the path to the training data file
+     * @return the header, or an empty optional if the file has none
+     * @throws IOException if the file cannot be opened or closed
+     * @throws UncheckedCrfException if the file or its header is malformed
+     */
+    public Optional<Provenance> readProvenance(Path path) throws IOException {
+        try (InputStream input = Files.newInputStream(path)) {
+            return readProvenance(input);
+        }
+    }
+
+    /**
+     * Reads the text of a header element, which may not contain child elements.
+     *
+     * @param reader the reader, positioned on the element's start tag
+     * @return the verbatim text, with the reader left on the element's end tag
+     * @throws XMLStreamException if the document is malformed
+     * @throws UncheckedCrfException if the element contains a child element
+     */
+    private static String readProvenanceText(XMLStreamReader reader) throws XMLStreamException {
+        String elementName = reader.getLocalName();
+        StringBuilder text = new StringBuilder();
+        while (true) {
+            switch (reader.next()) {
+                case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA -> text.append(reader.getText());
+                case XMLStreamConstants.END_ELEMENT -> {
+                    return text.toString();
+                }
+                case XMLStreamConstants.START_ELEMENT -> throw provenanceFailure(
+                        "element '" + elementName + "' must contain only text but contains '" + reader.getLocalName()
+                                + "'"
+                );
+                default -> {
+                    // Ignore comments, processing instructions, and other event types.
+                }
+            }
+        }
+    }
+
+    private TrainingSequenceWriter<T> startDocument(OutputStream output, byte[] prolog) throws IOException {
+        output.write(prolog);
+        return new StreamSequenceWriter<>(tagProvider, output, closeTagBytes);
     }
 
     /**
@@ -1139,6 +1448,49 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         return schema;
     }
 
+    private static void writeProvenance(XMLStreamWriter writer, Provenance provenance) throws XMLStreamException {
+        writer.writeCharacters("    ");
+        writer.writeStartElement(CRF_SCHEMA_NAMESPACE_URI, PROVENANCE_ELEMENT_NAME);
+        writer.writeCharacters("\n");
+        for (ProvenanceSource source : provenance.sources()) {
+            writer.writeCharacters("        ");
+            writer.writeStartElement(CRF_SCHEMA_NAMESPACE_URI, SOURCE_ELEMENT_NAME);
+            writer.writeCharacters("\n");
+            writeProvenanceText(writer, "            ", NAME_ELEMENT_NAME, source.name());
+            writeProvenanceText(writer, "            ", LOCATION_ELEMENT_NAME, source.location());
+            writeProvenanceText(writer, "            ", LICENSE_ELEMENT_NAME, source.license());
+            writeProvenanceText(
+                    writer,
+                    "            ",
+                    RETRIEVED_ELEMENT_NAME,
+                    Objects.toString(source.retrieved(), null)
+            );
+            writer.writeCharacters("        ");
+            writer.writeEndElement();
+            writer.writeCharacters("\n");
+        }
+        writeProvenanceText(writer, "        ", NOTES_ELEMENT_NAME, provenance.notes());
+        writer.writeCharacters("    ");
+        writer.writeEndElement();
+        writer.writeCharacters("\n");
+    }
+
+    private static void writeProvenanceText(
+            XMLStreamWriter writer,
+            String indentation,
+            String elementName,
+            @Nullable String value
+    ) throws XMLStreamException {
+        if (value == null) {
+            return;
+        }
+        writer.writeCharacters(indentation);
+        writer.writeStartElement(CRF_SCHEMA_NAMESPACE_URI, elementName);
+        writer.writeCharacters(value);
+        writer.writeEndElement();
+        writer.writeCharacters("\n");
+    }
+
     /**
      * Opens a single-pass training sequence writer to the given output stream.
      *
@@ -1157,7 +1509,22 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      */
     @Override
     public TrainingSequenceWriter<T> writer(OutputStream output) throws IOException {
-        output.write(openDocumentBytes);
-        return new StreamSequenceWriter<>(tagProvider, output, closeTagBytes);
+        return startDocument(output, openDocumentBytes);
+    }
+
+    /**
+     * Opens a single-pass training sequence writer whose document starts with a provenance header.
+     *
+     * <p>
+     * This writes as {@link #writer(OutputStream)} does, with the {@code <crf:Provenance>} element
+     * ahead of the first sequence. Values that are {@code null} are omitted from the header.
+     *
+     * @param output the output stream to write training data to
+     * @param provenance the header to write
+     * @return a single-pass training sequence writer
+     * @throws IOException if writing the document prolog, root element, or header fails
+     */
+    public TrainingSequenceWriter<T> writer(OutputStream output, Provenance provenance) throws IOException {
+        return startDocument(output, openDocumentWithHeader(provenance));
     }
 }

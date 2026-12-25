@@ -75,8 +75,9 @@ public final class XmlTrainingDataConfiguration {
          * @return this builder
          * @throws NullPointerException if rootElementName is null
          * @throws IllegalArgumentException if rootElementName is blank or collides with a reserved
-         *         structural element name ({@link XmlTrainingData#SEQUENCE_ELEMENT_NAME} or
-         *         {@link XmlTrainingData#EXCLUDED_ELEMENT_NAME})
+         *         structural element name ({@link XmlTrainingData#SEQUENCE_ELEMENT_NAME},
+         *         {@link XmlTrainingData#EXCLUDED_ELEMENT_NAME}, or
+         *         {@link XmlTrainingData#PROVENANCE_ELEMENT_NAME})
          */
         public Builder rootElementName(String rootElementName) {
             Objects.requireNonNull(rootElementName, "rootElementName may not be null");
@@ -84,11 +85,12 @@ public final class XmlTrainingDataConfiguration {
                 throw new IllegalArgumentException("rootElementName may not be blank");
             }
             if (XmlTrainingData.SEQUENCE_ELEMENT_NAME.equals(rootElementName)
-                    || XmlTrainingData.EXCLUDED_ELEMENT_NAME.equals(rootElementName)) {
+                    || XmlTrainingData.EXCLUDED_ELEMENT_NAME.equals(rootElementName)
+                    || XmlTrainingData.PROVENANCE_ELEMENT_NAME.equals(rootElementName)) {
                 throw new IllegalArgumentException(
                         "rootElementName may not be a reserved structural element name ("
                                 + XmlTrainingData.SEQUENCE_ELEMENT_NAME + ", " + XmlTrainingData.EXCLUDED_ELEMENT_NAME
-                                + ")"
+                                + ", " + XmlTrainingData.PROVENANCE_ELEMENT_NAME + ")"
                 );
             }
 

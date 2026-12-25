@@ -68,14 +68,49 @@
         </xs:complexType>
     </xs:element>
 
+    <!-- The header elements are declared locally, not globally, so none of them can serve as a
+         document root or collide with a custom root element name. -->
+    <xs:complexType name="ProvenanceType">
+        <xs:annotation>
+            <xs:documentation>Where the data in the file came from: its sources and free-form notes.
+                It is written for people and ignored by training.</xs:documentation>
+        </xs:annotation>
+        <xs:sequence>
+            <xs:element name="Source" type="crf:SourceType" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="Notes" type="xs:string" minOccurs="0"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SourceType">
+        <xs:annotation>
+            <xs:documentation>One source of the data: its name and, optionally, its location, license,
+                and retrieval date.</xs:documentation>
+        </xs:annotation>
+        <xs:sequence>
+            <xs:element name="Name">
+                <xs:simpleType>
+                    <!-- xs:token collapses whitespace first, so a blank name has length zero. -->
+                    <xs:restriction base="xs:token">
+                        <xs:minLength value="1"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:element name="Location" type="xs:string" minOccurs="0"/>
+            <xs:element name="License" type="xs:string" minOccurs="0"/>
+            <xs:element name="Retrieved" type="xs:date" minOccurs="0"/>
+        </xs:sequence>
+    </xs:complexType>
+
     <!-- The element name is substituted in memory during validation when a custom root element name
          is configured. -->
     <xs:element name="Collection">
         <xs:annotation>
-            <xs:documentation>The document root: a collection of sequences.</xs:documentation>
+            <xs:documentation>The document root: an optional provenance header followed by a collection
+                of sequences.</xs:documentation>
         </xs:annotation>
         <xs:complexType>
             <xs:sequence>
+                <xs:element name="Provenance" type="crf:ProvenanceType" minOccurs="0"/>
                 <xs:element ref="crf:Sequence" minOccurs="0" maxOccurs="unbounded"/>
             </xs:sequence>
         </xs:complexType>
