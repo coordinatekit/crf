@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.LocalDate;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,6 +31,28 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ProvenanceSourceTest {
+    record BuilderAcceptedParameters(String name, int codePoint) {}
+
+    static Stream<BuilderAcceptedParameters> builder__acceptsAllowedCharacters() {
+        return IntStream.of(0x9, 0x20, 0xD7FF, 0xE000, 0xFFFD, 0x10000, 0x10FFFF)
+                .mapToObj(codePoint -> new BuilderAcceptedParameters(String.format("U+%04X", codePoint), codePoint));
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void builder__acceptsAllowedCharacters(BuilderAcceptedParameters parameters) {
+        // ARRANGE //
+        String input = "a" + Character.toString(parameters.codePoint()) + "b";
+
+        // ACT //
+        ProvenanceSource source = ProvenanceSource.builder(input).license(input).location(input).build();
+
+        // ASSERT //
+        assertEquals(input, source.name());
+        assertEquals(input, source.license());
+        assertEquals(input, source.location());
+    }
+
     record BuilderExceptionParameters(
             String name,
             Executable action,
@@ -39,7 +62,31 @@ class ProvenanceSourceTest {
 
     @SuppressWarnings({"DataFlowIssue", "NullAway"})
     static Stream<BuilderExceptionParameters> builder__exception() {
-        return Stream.of(
+        Stream<BuilderExceptionParameters> forbidden = IntStream.of(0x0, 0x1, 0x1F, 0xD800, 0xDFFF, 0xFFFE, 0xFFFF)
+                .boxed()
+                .flatMap(codePoint -> {
+                    String value = "a" + Character.toString(codePoint) + "b";
+                    String label = String.format("U+%04X", codePoint);
+                    String where = label + " at index 1";
+                    return Stream.of(
+                            rejected("name_" + label, () -> ProvenanceSource.builder(value), "name", where),
+                            rejected("license_" + label, () -> fullSource().license(value), "license", where),
+                            rejected("location_" + label, () -> fullSource().location(value), "location", where)
+                    );
+                });
+        Stream<BuilderExceptionParameters> others = Stream.of(
+                rejected(
+                        "index_counts_into_input",
+                        () -> ProvenanceSource.builder("  a\r\nb" + (char) 0x1),
+                        "name",
+                        "U+0001 at index 6"
+                ),
+                new BuilderExceptionParameters(
+                        "only_form_feed_name",
+                        () -> ProvenanceSource.builder("\f"),
+                        IllegalArgumentException.class,
+                        "name may not be blank"
+                ),
                 new BuilderExceptionParameters(
                         "blank_name",
                         () -> ProvenanceSource.builder("  \t\n "),
@@ -59,6 +106,7 @@ class ProvenanceSourceTest {
                         "name may not be null"
                 )
         );
+        return Stream.concat(forbidden, others);
     }
 
     @MethodSource
@@ -100,7 +148,10 @@ class ProvenanceSourceTest {
     static Stream<BuilderStringsParameters> builder__stripsEnds() {
         return Stream.of(
                 new BuilderStringsParameters("surrounding_whitespace", "  Portal \n", "Portal", "Portal"),
-                new BuilderStringsParameters("interior_whitespace_kept", " a  b\nc ", "a  b\nc", "a  b\nc")
+                new BuilderStringsParameters("interior_whitespace_kept", " a  b\nc ", "a  b\nc", "a  b\nc"),
+                new BuilderStringsParameters("crlf_normalized", "a\r\nb", "a\nb", "a\nb"),
+                new BuilderStringsParameters("cr_normalized", "a\rb", "a\nb", "a\nb"),
+                new BuilderStringsParameters("cr_before_crlf_normalized", "a\r\r\nb", "a\n\nb", "a\n\nb")
         );
     }
 
@@ -175,6 +226,15 @@ class ProvenanceSourceTest {
                 .license("CC-BY-4.0")
                 .location("https://example.org/data")
                 .retrieved(LocalDate.of(2026, 11, 2));
+    }
+
+    private static BuilderExceptionParameters rejected(String name, Executable action, String field, String where) {
+        return new BuilderExceptionParameters(
+                name,
+                action,
+                IllegalArgumentException.class,
+                field + " may not contain " + where + ", which XML does not allow"
+        );
     }
 
     @Test

@@ -28,18 +28,18 @@ import java.util.Objects;
  * <p>
  * A source has a name and, optionally, the location it was obtained from, the license it is under,
  * and the date it was retrieved. Every string is stripped of leading and trailing whitespace, and a
- * blank optional value is held as {@code null}. Interior whitespace is kept. Instances are
- * immutable and constructed through {@link #builder(String)}:
+ * blank optional value is held as {@code null}. Interior whitespace is kept, except that each
+ * {@code \r\n} or {@code \r} becomes {@code \n}. Instances are immutable and constructed through
+ * {@link #builder(String)}:
  *
  * <pre>
- * {
- *     &#64;code
- *     ProvenanceSource source = ProvenanceSource.builder("County open data portal, street addresses")
- *             .license("CC-BY-4.0")
- *             .location("https://data.example.gov/addresses")
- *             .retrieved(LocalDate.of(2026, 11, 2))
- *             .build();
- * }
+ * <code>
+ * ProvenanceSource source = ProvenanceSource.builder("County open data portal, street addresses")
+ *         .license("CC-BY-4.0")
+ *         .location("https://data.example.gov/addresses")
+ *         .retrieved(LocalDate.of(2026, 11, 2))
+ *         .build();
+ * </code>
  * </pre>
  *
  * @see Provenance
@@ -68,14 +68,23 @@ public final class ProvenanceSource {
             return new ProvenanceSource(this);
         }
 
+        private static @Nullable String cleanToNull(String field, @Nullable String value) {
+            if (value == null || value.isBlank()) {
+                return null;
+            }
+            return XmlProvenance.cleanValue(field, value);
+        }
+
         /**
          * Sets the license the data is under.
          *
          * @param license the license, such as {@code CC-BY-4.0}, or {@code null} if unrecorded
          * @return this builder
+         * @throws IllegalArgumentException if the stripped license contains a character that XML does not
+         *         allow
          */
         public Builder license(@Nullable String license) {
-            this.license = stripToNull(license);
+            this.license = cleanToNull("license", license);
             return this;
         }
 
@@ -84,9 +93,11 @@ public final class ProvenanceSource {
          *
          * @param location the location, such as a URL or a path, or {@code null} if unrecorded
          * @return this builder
+         * @throws IllegalArgumentException if the stripped location contains a character that XML does not
+         *         allow
          */
         public Builder location(@Nullable String location) {
-            this.location = stripToNull(location);
+            this.location = cleanToNull("location", location);
             return this;
         }
 
@@ -99,13 +110,6 @@ public final class ProvenanceSource {
         public Builder retrieved(@Nullable LocalDate retrieved) {
             this.retrieved = retrieved;
             return this;
-        }
-
-        private static @Nullable String stripToNull(@Nullable String value) {
-            if (value == null || value.isBlank()) {
-                return null;
-            }
-            return value.strip();
         }
     }
 
@@ -127,14 +131,15 @@ public final class ProvenanceSource {
      * @param name the name of the source
      * @return a new builder with no optional values set
      * @throws NullPointerException if name is null
-     * @throws IllegalArgumentException if name is blank
+     * @throws IllegalArgumentException if name is blank, or contains a character that XML does not
+     *         allow once stripped
      */
     public static Builder builder(String name) {
         Objects.requireNonNull(name, "name may not be null");
         if (name.isBlank()) {
             throw new IllegalArgumentException("name may not be blank");
         }
-        return new Builder(name.strip());
+        return new Builder(XmlProvenance.cleanValue("name", name));
     }
 
     @Override

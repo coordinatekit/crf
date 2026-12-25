@@ -321,7 +321,9 @@ A file holds at most one header. It can list any number of `<crf:Source>`
 elements, followed by an optional `<crf:Notes>`. Each source needs a
 `<crf:Name>`. `<crf:Location>`, `<crf:License>`, and `<crf:Retrieved>` are
 optional, keep that order, and `<crf:Retrieved>` is a date written as
-`YYYY-MM-DD`. Escape `&` as `&amp;` and `<` as `&lt;`.
+`YYYY-MM-DD`. Escape `&` as `&amp;` and `<` as `&lt;`. Text between the header's
+elements and attributes on them are errors, and `retokenize` reports the line and
+column.
 
 Both `annotate` and `retokenize` keep the header. `annotate` appends after what
 the file already holds. `retokenize` copies the header's values into the new

@@ -22,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,6 +58,38 @@ class ProvenanceTest {
         assertNull(provenance.notes());
     }
 
+    record BuilderExceptionParameters(
+            String name,
+            Executable action,
+            Class<? extends Exception> expectedClass,
+            String expectedMessage
+    ) {}
+
+    static Stream<BuilderExceptionParameters> builder__exception() {
+        Stream<BuilderExceptionParameters> forbidden = IntStream.of(0x0, 0x1, 0x1F, 0xD800, 0xDFFF, 0xFFFE, 0xFFFF)
+                .mapToObj(
+                        codePoint -> rejectedNotes(
+                                String.format("notes_U+%04X", codePoint),
+                                "a" + Character.toString(codePoint) + "b",
+                                String.format("U+%04X at index 1", codePoint)
+                        )
+                );
+        return Stream.concat(
+                forbidden,
+                Stream.of(rejectedNotes("index_counts_into_input", "  a\r\nb" + (char) 0x1, "U+0001 at index 6"))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void builder__exception(BuilderExceptionParameters parameters) {
+        // ACT //
+        Exception exception = assertThrows(parameters.expectedClass(), parameters.action());
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
     record NotesParameters(String name, @Nullable String input, @Nullable String expected) {}
 
     static Stream<NotesParameters> builder__notes() {
@@ -64,7 +97,12 @@ class ProvenanceTest {
                 new NotesParameters("null_stays_null", null, null),
                 new NotesParameters("blank_becomes_null", " \n\t ", null),
                 new NotesParameters("ends_stripped", "\n  Tagged by hand. \n", "Tagged by hand."),
-                new NotesParameters("interior_kept", "line one\n    line  two", "line one\n    line  two")
+                new NotesParameters("interior_kept", "line one\n    line  two", "line one\n    line  two"),
+                new NotesParameters("crlf_normalized", "a\r\nb", "a\nb"),
+                new NotesParameters("cr_normalized", "a\rb", "a\nb"),
+                new NotesParameters("cr_before_crlf_normalized", "a\r\r\nb", "a\n\nb"),
+                new NotesParameters("stripped_form_feed_accepted", "a\f", "a"),
+                new NotesParameters("only_form_feed_becomes_null", "\f", null)
         );
     }
 
@@ -76,6 +114,26 @@ class ProvenanceTest {
 
         // ASSERT //
         assertEquals(parameters.expected(), provenance.notes());
+    }
+
+    record NotesAcceptedParameters(String name, int codePoint) {}
+
+    static Stream<NotesAcceptedParameters> builder__notesAcceptsAllowedCharacters() {
+        return IntStream.of(0x9, 0x20, 0xD7FF, 0xE000, 0xFFFD, 0x10000, 0x10FFFF)
+                .mapToObj(codePoint -> new NotesAcceptedParameters(String.format("U+%04X", codePoint), codePoint));
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void builder__notesAcceptsAllowedCharacters(NotesAcceptedParameters parameters) {
+        // ARRANGE //
+        String input = "a" + Character.toString(parameters.codePoint()) + "b";
+
+        // ACT //
+        Provenance provenance = Provenance.builder().notes(input).build();
+
+        // ASSERT //
+        assertEquals(input, provenance.notes());
     }
 
     record EqualsParameters(String name, Provenance other) {}
@@ -104,6 +162,15 @@ class ProvenanceTest {
         assertEquals(sample(), sample());
         assertEquals(sample().hashCode(), sample().hashCode());
         assertNotEquals(sample(), new Object());
+    }
+
+    private static BuilderExceptionParameters rejectedNotes(String name, String notes, String where) {
+        return new BuilderExceptionParameters(
+                name,
+                () -> Provenance.builder().notes(notes),
+                IllegalArgumentException.class,
+                "notes may not contain " + where + ", which XML does not allow"
+        );
     }
 
     private static Provenance sample() {

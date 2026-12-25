@@ -24,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import javax.xml.stream.XMLStreamException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
@@ -35,6 +36,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.DOCTYPE_DOCUMENT;
@@ -47,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class XmlTrainingDataProvenanceTest {
@@ -93,6 +96,39 @@ class XmlTrainingDataProvenanceTest {
         // ASSERT //
         assertMessageContains(exception, "already has content", file.toString());
         assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
+    @Test
+    void creatingWriter__nullProvenanceThrows() {
+        // ARRANGE //
+        Path file = temporaryDirectory.resolve("training.xml");
+
+        // ACT //
+        NullPointerException exception = assertThrows(
+                NullPointerException.class,
+                () -> data().creatingWriter(file, null)
+        );
+
+        // ASSERT //
+        assertEquals("provenance may not be null", exception.getMessage());
+        assertFalse(Files.exists(file));
+    }
+
+    @Test
+    void creatingWriter__roundTrips() throws IOException {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+        Path file = temporaryDirectory.resolve("training.xml");
+
+        // ACT //
+        try (var writer = data.creatingWriter(file, specialCharacterProvenance())) {
+            writer.write(brownFox());
+        }
+
+        // ASSERT //
+        assertEquals(Optional.of(specialCharacterProvenance()), data.readProvenance(file));
+        assertDoesNotThrow(() -> data.validate(file));
     }
 
     record CreatingWriterNewFileParameters(String name, boolean createEmptyFile) {}
@@ -149,11 +185,18 @@ class XmlTrainingDataProvenanceTest {
         return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static MalformedParameters malformed(String name, String headerContent, String expectedFragment) {
-        return new MalformedParameters(
+    private static MalformedHeaderParameters malformedHeader(
+            String name,
+            String headerContent,
+            int line,
+            int column,
+            String problem
+    ) {
+        // The header content starts on line 4 of the document.
+        return new MalformedHeaderParameters(
                 name,
-                document("<crf:Provenance>" + headerContent + "</crf:Provenance>"),
-                expectedFragment
+                document("\n<crf:Provenance>\n" + headerContent + "\n</crf:Provenance>"),
+                "Invalid provenance header at line " + line + ", column " + column + ": " + problem + "."
         );
     }
 
@@ -199,61 +242,148 @@ class XmlTrainingDataProvenanceTest {
         assertFalse(closed[0], "the caller owns the input stream");
     }
 
-    record MalformedParameters(String name, String xml, String expectedFragment) {}
+    record MalformedHeaderParameters(String name, String xml, String expectedMessage) {}
 
-    static Stream<MalformedParameters> readProvenance__malformed() {
+    static Stream<MalformedHeaderParameters> readProvenance__malformedHeader() {
         return Stream.of(
-                malformed("unknown_header_element", "<crf:Author>a</crf:Author>", "unknown element 'Author'"),
-                malformed(
+                malformedHeader(
+                        "unknown_header_element",
+                        "<crf:Author>a</crf:Author>",
+                        4,
+                        13,
+                        "unknown element 'Author'"
+                ),
+                malformedHeader(
                         "unknown_source_element",
                         "<crf:Source><crf:Name>a</crf:Name><crf:Url>u</crf:Url></crf:Source>",
+                        4,
+                        44,
                         "unknown element 'Url'"
                 ),
-                malformed(
+                malformedHeader(
                         "duplicate_notes",
                         "<crf:Notes>a</crf:Notes><crf:Notes>b</crf:Notes>",
+                        4,
+                        36,
                         "duplicate element 'Notes'"
                 ),
-                malformed("duplicate_blank_notes", "<crf:Notes/><crf:Notes>b</crf:Notes>", "duplicate element 'Notes'"),
-                malformed(
+                malformedHeader(
+                        "duplicate_blank_notes",
+                        "<crf:Notes/><crf:Notes>b</crf:Notes>",
+                        4,
+                        24,
+                        "duplicate element 'Notes'"
+                ),
+                malformedHeader(
                         "duplicate_name",
-                        "<crf:Source><crf:Name>a</crf:Name><crf:Name>b</crf:Name></crf:Source>",
+                        "<crf:Source><crf:Name>a</crf:Name>\n<crf:Name>b</crf:Name></crf:Source>",
+                        5,
+                        11,
                         "duplicate element 'Name'"
                 ),
-                malformed(
+                malformedHeader(
                         "duplicate_license",
                         "<crf:Source><crf:Name>a</crf:Name><crf:License/><crf:License>b</crf:License></crf:Source>",
+                        4,
+                        62,
                         "duplicate element 'License'"
                 ),
-                malformed("missing_name", "<crf:Source><crf:License>CC0</crf:License></crf:Source>", "'Name'"),
-                malformed("blank_name", "<crf:Source><crf:Name>  </crf:Name></crf:Source>", "'Name'"),
-                malformed(
+                malformedHeader(
+                        "missing_name",
+                        "<crf:Source><crf:License>CC0</crf:License></crf:Source>",
+                        4,
+                        13,
+                        "element 'Source' has a missing or blank 'Name'"
+                ),
+                malformedHeader(
+                        "blank_name",
+                        "<crf:Source><crf:Name>  </crf:Name></crf:Source>",
+                        4,
+                        13,
+                        "element 'Source' has a missing or blank 'Name'"
+                ),
+                malformedHeader(
                         "nested_child_in_name",
                         "<crf:Source><crf:Name>a<b/></crf:Name></crf:Source>",
-                        "element 'Name' must contain only text"
+                        4,
+                        28,
+                        "element 'Name' must contain only text but contains 'b'"
                 ),
-                malformed(
+                malformedHeader(
                         "nested_child_in_notes",
                         "<crf:Notes>a<crf:Excluded>x</crf:Excluded></crf:Notes>",
-                        "element 'Notes' must contain only text"
+                        4,
+                        27,
+                        "element 'Notes' must contain only text but contains 'Excluded'"
                 ),
-                malformed(
+                malformedHeader(
                         "unparseable_date",
                         "<crf:Source><crf:Name>a</crf:Name><crf:Retrieved>2026-13-40</crf:Retrieved></crf:Source>",
+                        4,
+                        50,
                         "element 'Retrieved' is not a date: '2026-13-40'"
                 ),
-                new MalformedParameters(
-                        "truncated_inside_header",
-                        ROOT_OPEN + "<crf:Provenance><crf:Source><crf:Name>a</crf:Name>",
-                        "XML"
+                malformedHeader(
+                        "text_in_provenance",
+                        "stray text<crf:Notes>n</crf:Notes>",
+                        4,
+                        12,
+                        "element 'Provenance' contains unexpected text 'stray text'"
                 ),
-                new MalformedParameters("doctype", DOCTYPE_DOCUMENT, "DOCTYPE")
+                malformedHeader(
+                        "text_in_source",
+                        "<crf:Source><crf:Name>a</crf:Name> stray &amp; text </crf:Source>",
+                        4,
+                        55,
+                        "element 'Source' contains unexpected text 'stray & text'"
+                ),
+                malformedHeader(
+                        "cdata_in_provenance",
+                        "<![CDATA[x]]>",
+                        4,
+                        14,
+                        "element 'Provenance' contains unexpected text 'x'"
+                ),
+                new MalformedHeaderParameters(
+                        "attribute_on_provenance",
+                        document("\n<crf:Provenance url='x'></crf:Provenance>"),
+                        "Invalid provenance header at line 3, column 25: "
+                                + "element 'Provenance' has an unexpected attribute 'url'."
+                ),
+                malformedHeader(
+                        "attribute_on_source",
+                        "<crf:Source url='x'><crf:Name>a</crf:Name></crf:Source>",
+                        4,
+                        21,
+                        "element 'Source' has an unexpected attribute 'url'"
+                ),
+                malformedHeader(
+                        "prefixed_attribute_on_name",
+                        "<crf:Source><crf:Name xml:lang='en'>a</crf:Name></crf:Source>",
+                        4,
+                        37,
+                        "element 'Name' has an unexpected attribute 'xml:lang'"
+                ),
+                malformedHeader(
+                        "attribute_on_notes",
+                        "<crf:Notes id='1'>n</crf:Notes>",
+                        4,
+                        19,
+                        "element 'Notes' has an unexpected attribute 'id'"
+                ),
+                new MalformedHeaderParameters(
+                        "xml_1_1_forbidden_character",
+                        "<?xml version=\"1.1\" encoding=\"UTF-8\"?>\n" + ROOT_OPEN
+                                + "\n<crf:Provenance>\n<crf:Notes>a&#1;</crf:Notes></crf:Provenance></crf:Collection>",
+                        "Invalid provenance header at line 4, column 12: "
+                                + "element 'Notes' contains U+0001, which XML 1.0 does not allow."
+                )
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void readProvenance__malformed(MalformedParameters parameters) {
+    void readProvenance__malformedHeader(MalformedHeaderParameters parameters) {
         // ARRANGE //
         XmlTrainingData<String> data = data();
 
@@ -264,7 +394,7 @@ class XmlTrainingDataProvenanceTest {
         );
 
         // ASSERT //
-        assertMessageContains(exception, parameters.expectedFragment());
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
     }
 
     record ReadProvenanceParameters(String name, String xml, @Nullable Provenance expected) {}
@@ -335,6 +465,23 @@ class XmlTrainingDataProvenanceTest {
                         ),
                         Provenance.builder().notes("a <b> d").build()
                 ),
+                new ReadProvenanceParameters(
+                        "schema_location_attribute",
+                        document(
+                                "<crf:Provenance xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" "
+                                        + "xsi:schemaLocation=\"a b\"><crf:Source><crf:Name>Portal</crf:Name></crf:Source>"
+                                        + "</crf:Provenance>"
+                        ),
+                        minimal
+                ),
+                new ReadProvenanceParameters(
+                        "comments_between_elements",
+                        document(
+                                "<crf:Provenance><!-- a --><crf:Source><?pi x?><crf:Name>Portal</crf:Name><!-- b -->"
+                                        + "</crf:Source><!-- c --></crf:Provenance>"
+                        ),
+                        minimal
+                ),
                 new ReadProvenanceParameters("missing_close_tag", ROOT_OPEN + minimalHeader, minimal),
                 new ReadProvenanceParameters("unread_malformed_tail", ROOT_OPEN + minimalHeader + "<<<", minimal)
         );
@@ -348,6 +495,44 @@ class XmlTrainingDataProvenanceTest {
 
         // ASSERT //
         assertEquals(Optional.ofNullable(parameters.expected()), actual);
+    }
+
+    record UnparseableParameters(String name, String xml, Consumer<UncheckedCrfException> assertion) {}
+
+    static Stream<UnparseableParameters> readProvenance__unparseable() {
+        Consumer<UncheckedCrfException> parserFailure = exception -> assertInstanceOf(
+                XMLStreamException.class,
+                exception.getCause()
+        );
+        return Stream.of(
+                new UnparseableParameters(
+                        "truncated_inside_header",
+                        ROOT_OPEN + "<crf:Provenance><crf:Source><crf:Name>a</crf:Name>",
+                        parserFailure
+                ),
+                new UnparseableParameters("truncated_root_without_children", ROOT_OPEN, parserFailure),
+                new UnparseableParameters(
+                        "doctype",
+                        DOCTYPE_DOCUMENT,
+                        exception -> assertMessageContains(exception, "DOCTYPE")
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readProvenance__unparseable(UnparseableParameters parameters) {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+
+        // ACT //
+        UncheckedCrfException exception = assertThrows(
+                UncheckedCrfException.class,
+                () -> data.readProvenance(inputStream(parameters.xml()))
+        );
+
+        // ASSERT //
+        parameters.assertion().accept(exception);
     }
 
     private static Provenance specialCharacterProvenance() {
@@ -407,6 +592,20 @@ class XmlTrainingDataProvenanceTest {
                 """, output.toString(StandardCharsets.UTF_8));
     }
 
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
+    @Test
+    void writer__nullProvenanceThrows() {
+        // ARRANGE //
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        // ACT //
+        NullPointerException exception = assertThrows(NullPointerException.class, () -> data().writer(output, null));
+
+        // ASSERT //
+        assertEquals("provenance may not be null", exception.getMessage());
+        assertEquals(0, output.size());
+    }
+
     @Test
     void writer__roundTrips() throws IOException {
         // ARRANGE //
@@ -425,18 +624,22 @@ class XmlTrainingDataProvenanceTest {
     }
 
     @Test
-    void writer__roundTripsThroughAppendingWriter() throws IOException {
+    void writer__roundTripsWithTargetNamespace() throws IOException {
         // ARRANGE //
-        XmlTrainingData<String> data = data();
-        Path file = temporaryDirectory.resolve("training.xml");
+        XmlTrainingData<String> data = new XmlTrainingData<>(
+                new StringTagProvider(Set.of("Adjective", "Noun"), "Noun"),
+                XmlTrainingDataConfiguration.builder().targetNamespace("https://example.org/tags").build()
+        );
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
 
         // ACT //
-        try (var writer = data.creatingWriter(file, specialCharacterProvenance())) {
+        try (var writer = data.writer(output, fullProvenance())) {
             writer.write(brownFox());
         }
 
         // ASSERT //
-        assertEquals(Optional.of(specialCharacterProvenance()), data.readProvenance(file));
-        assertDoesNotThrow(() -> data.validate(file));
+        String emitted = output.toString(StandardCharsets.UTF_8);
+        assertEquals(Optional.of(fullProvenance()), data.readProvenance(inputStream(emitted)));
+        assertDoesNotThrow(() -> data.validate(inputStream(emitted)));
     }
 }

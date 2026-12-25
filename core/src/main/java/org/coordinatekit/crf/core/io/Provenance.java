@@ -31,13 +31,12 @@ import java.util.Objects;
  * empty provenance is legal. Instances are immutable and constructed through {@link #builder()}:
  *
  * <pre>
- * {
- *     &#64;code
- *     Provenance provenance = Provenance.builder()
- *             .addSource(ProvenanceSource.builder("County open data portal").build())
- *             .notes("Tagged by hand; units normalized before tagging.")
- *             .build();
- * }
+ * <code>
+ * Provenance provenance = Provenance.builder()
+ *         .addSource(ProvenanceSource.builder("County open data portal").build())
+ *         .notes("Tagged by hand; units normalized before tagging.")
+ *         .build();
+ * </code>
  * </pre>
  *
  * @see ProvenanceSource
@@ -79,13 +78,16 @@ public final class Provenance {
          * Sets the free-form notes, which may span several lines.
          *
          * <p>
-         * Leading and trailing whitespace is stripped, and blank notes are held as {@code null}.
+         * Leading and trailing whitespace is stripped, each {@code \r\n} or {@code \r} becomes {@code \n},
+         * and blank notes are held as {@code null}.
          *
          * @param notes the notes, or {@code null} for none
          * @return this builder
+         * @throws IllegalArgumentException if the stripped notes contain a character that XML does not
+         *         allow
          */
         public Builder notes(@Nullable String notes) {
-            this.notes = notes == null || notes.isBlank() ? null : notes.strip();
+            this.notes = notes == null || notes.isBlank() ? null : XmlProvenance.cleanValue("notes", notes);
             return this;
         }
     }

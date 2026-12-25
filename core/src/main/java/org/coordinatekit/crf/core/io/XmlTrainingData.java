@@ -671,6 +671,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @return a writer positioned after the header
      * @throws IOException if the file already has content, which leaves it unmodified, or if it cannot
      *         be opened or written
+     * @throws NullPointerException if the file is missing or empty and provenance is null
      */
     public TrainingSequenceWriter<T> creatingWriter(Path output, Provenance provenance) throws IOException {
         if (!isAbsentOrEmpty(output)) {
@@ -1013,6 +1014,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @throws IOException if the header cannot be rendered
      */
     private byte[] openDocumentWithHeader(Provenance provenance) throws IOException {
+        Objects.requireNonNull(provenance, "provenance may not be null");
         ByteArrayOutputStream document = new ByteArrayOutputStream();
         document.write(openDocumentBytes);
         try {
@@ -1105,8 +1107,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * <p>
      * Only the root's first child element is examined, and parsing stops once the header closes. A
      * large file is therefore cheap to query, and a file that lacks its root close tag is still
-     * readable. The header's elements are matched by local name in any namespace. The order of its
-     * children is left to {@link #validate(InputStream)} to check.
+     * readable when the root has a child element. The header's elements are matched by local name in
+     * any namespace. The order of its children is left to {@link #validate(InputStream)} to check.
      *
      * <p>
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
@@ -1121,7 +1123,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *         element
      * @throws UncheckedCrfException if the document cannot be parsed up to the end of the header,
      *         carries a DOCTYPE declaration, or has a header with an unknown or duplicate element, a
-     *         source without a name, an element nested in a text value, or an unparseable date
+     *         source without a name, an element nested in a text value, an unparseable date, stray
+     *         text, an unexpected attribute, or a character that XML 1.0 does not allow
      */
     public Optional<Provenance> readProvenance(InputStream input) {
         try {
@@ -1329,6 +1332,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @param provenance the header to write
      * @return a single-pass training sequence writer
      * @throws IOException if writing the document prolog, root element, or header fails
+     * @throws NullPointerException if provenance is null
      */
     public TrainingSequenceWriter<T> writer(OutputStream output, Provenance provenance) throws IOException {
         return startDocument(output, openDocumentWithHeader(provenance));
