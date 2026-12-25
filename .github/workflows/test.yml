@@ -70,4 +70,4 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Run mutation tests
-        uses: coordinatekit/actions/run-mutation-tests@main
+        uses: coordinatekit/actions/run-mutation-tests@v0.1
