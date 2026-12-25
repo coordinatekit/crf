@@ -54,6 +54,7 @@ slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 coordinatekit-aggregate-javadoc = { id = "org.coordinatekit.foundation.aggregate-javadoc", version.ref = "coordinatekit-foundation" }
 coordinatekit-changelog = { id ="org.coordinatekit.foundation.changelog", version.ref = "coordinatekit-foundation" }
 coordinatekit-concordance = { id = "org.coordinatekit.foundation.concordance", version.ref = "coordinatekit-foundation" }
+coordinatekit-mutation-testing = { id = "org.coordinatekit.foundation.mutation-testing", version.ref = "coordinatekit-foundation" }
 coordinatekit-third-party-licenses = { id = "org.coordinatekit.foundation.third-party-licenses", version.ref = "coordinatekit-foundation" }
 coordinatekit-version-references = { id = "org.coordinatekit.foundation.version-references", version.ref = "coordinatekit-foundation" }
 errorprone = { id = "net.ltgt.errorprone", version.ref = "errorprone-plugin" }
