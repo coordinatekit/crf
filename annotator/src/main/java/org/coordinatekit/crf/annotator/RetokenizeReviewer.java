@@ -485,7 +485,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         ReviewSummary summary = new ReviewSummary(countSequences(xml, inputFile));
 
         try (TrainingSequenceWriter<T> writer = provenance.isPresent()
-                ? xml.appendingWriter(outputFile, provenance.get())
+                ? xml.creatingWriter(outputFile, provenance.get())
                 : xml.appendingWriter(outputFile); Stream<TrainingSequence<T>> stream = xml.read(inputFile)) {
             int index = 0;
             boolean exited = false;

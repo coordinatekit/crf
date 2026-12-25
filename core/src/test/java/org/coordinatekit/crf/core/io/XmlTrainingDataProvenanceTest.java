@@ -58,29 +58,11 @@ class XmlTrainingDataProvenanceTest {
     Path temporaryDirectory;
 
     @Test
-    void appendingWriter__fileWithContentThrowsAndIsUnchanged() throws IOException {
-        // ARRANGE //
-        XmlTrainingData<String> data = data();
-        Path file = temporaryDirectory.resolve("training.xml");
-        try (var writer = data.appendingWriter(file)) {
-            writer.write(brownFox());
-        }
-        byte[] before = Files.readAllBytes(file);
-
-        // ACT //
-        IOException exception = assertThrows(IOException.class, () -> data.appendingWriter(file, fullProvenance()));
-
-        // ASSERT //
-        assertMessageContains(exception, "already has content", file.toString());
-        assertArrayEquals(before, Files.readAllBytes(file));
-    }
-
-    @Test
     void appendingWriter__withoutProvenancePreservesHeader() throws IOException {
         // ARRANGE //
         XmlTrainingData<String> data = data();
         Path file = temporaryDirectory.resolve("training.xml");
-        try (var writer = data.appendingWriter(file, fullProvenance())) {
+        try (var writer = data.creatingWriter(file, fullProvenance())) {
             writer.write(brownFox());
         }
 
@@ -95,18 +77,36 @@ class XmlTrainingDataProvenanceTest {
         assertDoesNotThrow(() -> data.validate(file));
     }
 
-    record AppendingWriterNewFileParameters(String name, boolean createEmptyFile) {}
+    @Test
+    void creatingWriter__fileWithContentThrowsAndIsUnchanged() throws IOException {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+        Path file = temporaryDirectory.resolve("training.xml");
+        try (var writer = data.appendingWriter(file)) {
+            writer.write(brownFox());
+        }
+        byte[] before = Files.readAllBytes(file);
 
-    static Stream<AppendingWriterNewFileParameters> appendingWriter__writesHeaderToNewFile() {
+        // ACT //
+        IOException exception = assertThrows(IOException.class, () -> data.creatingWriter(file, fullProvenance()));
+
+        // ASSERT //
+        assertMessageContains(exception, "already has content", file.toString());
+        assertArrayEquals(before, Files.readAllBytes(file));
+    }
+
+    record CreatingWriterNewFileParameters(String name, boolean createEmptyFile) {}
+
+    static Stream<CreatingWriterNewFileParameters> creatingWriter__writesHeaderToNewFile() {
         return Stream.of(
-                new AppendingWriterNewFileParameters("missing_file", false),
-                new AppendingWriterNewFileParameters("empty_file", true)
+                new CreatingWriterNewFileParameters("missing_file", false),
+                new CreatingWriterNewFileParameters("empty_file", true)
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void appendingWriter__writesHeaderToNewFile(AppendingWriterNewFileParameters parameters) throws IOException {
+    void creatingWriter__writesHeaderToNewFile(CreatingWriterNewFileParameters parameters) throws IOException {
         // ARRANGE //
         XmlTrainingData<String> data = data();
         Path file = temporaryDirectory.resolve("training.xml");
@@ -115,7 +115,7 @@ class XmlTrainingDataProvenanceTest {
         }
 
         // ACT //
-        try (var writer = data.appendingWriter(file, fullProvenance())) {
+        try (var writer = data.creatingWriter(file, fullProvenance())) {
             writer.write(brownFox());
         }
 
@@ -431,7 +431,7 @@ class XmlTrainingDataProvenanceTest {
         Path file = temporaryDirectory.resolve("training.xml");
 
         // ACT //
-        try (var writer = data.appendingWriter(file, specialCharacterProvenance())) {
+        try (var writer = data.creatingWriter(file, specialCharacterProvenance())) {
             writer.write(brownFox());
         }
 
