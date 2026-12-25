@@ -15,7 +15,8 @@ This file provides guidance to agents when working with code in this repository.
 ./gradlew jacocoTestReport         # Generate code coverage reports
 ./gradlew pitest                   # Mutation-test every module except verification, on request only
 ./gradlew :core:pitest             # Mutation-test core; report at core/build/reports/pitest/index.html
-./gradlew :core:pitest -Ppitest.targetClasses=org.coordinatekit.crf.core.InputSequence  # Mutation-test one class
+./gradlew :core:pitest -PmutationTesting.targetClasses=org.coordinatekit.crf.core.InputSequence  # Mutation-test one class
+./gradlew mutationTestChanged -PmutationTesting.changedSince=main  # Mutation-test the classes changed since main
 ./gradlew :mallet:test -PregenerateSerializationConfig  # Rewrite the native image serialization config
 ./gradlew :verification:nativeCompile  # Build the GraalVM native image (needs a GraalVM JDK)
 ./gradlew :verification:nativeRun      # Build the image, run the schema, cli, and model checks through it (needs a GraalVM JDK)
@@ -24,8 +25,9 @@ This file provides guidance to agents when working with code in this repository.
 `nativeCompile` needs a GraalVM JDK 21 on `JAVA_HOME` or `GRAALVM_HOME`. `./gradlew build` never reaches it
 and runs on any JDK 21+. The binary lands at `verification/build/native/nativeCompile/verification`.
 
-The test workflow mutation-tests the classes a pull request changes and compares the results against the baseline that
-`mutation-baseline.yml` saves to the Actions cache.
+The test workflow mutation-tests the classes a pull request changes and compares the results against a run on the pull
+request's own base commit, which it caches by base SHA and class list. The shared
+`coordinatekit/actions/run-mutation-tests` action does this. A full run comes from dispatching `test.yml`.
 
 ## Code Style
 

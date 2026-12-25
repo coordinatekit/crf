@@ -165,20 +165,34 @@ with the build cache enabled) and prints no terminal summary. To run the analysi
 
 On a pull request, CI mutates a class only when its main source changed, or when the test named `{Class}Test.java` in
 the same module and package changed. A change to a shared fixture, a helper, or any other test does not select the
-classes it exercises. To see results for those, run PITest locally. To narrow a local run, pass fully qualified class
-names, separated by commas:
+classes it exercises. To see results for those, run PITest locally.
+
+The `mutationTestChanged` task runs the same selection locally. Three properties narrow a run:
+
+- `mutationTesting.changedSince` selects the classes changed since a Git revision.
+- `mutationTesting.classesFile` reads the classes to mutate from a file.
+- `mutationTesting.targetClasses` takes fully qualified class names, separated by commas.
 
 ```bash
-./gradlew :core:pitest -Ppitest.targetClasses=org.coordinatekit.crf.core.InputSequence
+./gradlew mutationTestChanged -PmutationTesting.changedSince=main
+./gradlew :core:pitest -PmutationTesting.targetClasses=org.coordinatekit.crf.core.InputSequence
 ```
 
-CI posts the results as a pull request comment, with an overall table and one row per source file. It compares them with
-a baseline from the base branch: the latest full PITest run that `mutation-baseline.yml` saved to the Actions cache, or,
-when none is cached, a PITest run over the same classes on the commit the pull request merges onto. Each ratio then
-shows the baseline's value, the pull request's value, and the change between them, and a file the baseline lacks shows
-as `new`. A push that leaves nothing to report updates an existing comment to say so, and posts no new one. A pull
-request from a fork gets a read-only token, so CI cannot comment on it. Its results appear only in the job summary on
-the workflow run page. The score is informational and fails no check. The [action's
+A run that selects a class writes the list to `build/mutation-testing/changed-classes.txt`. A run that selects none
+leaves no list.
+
+CI posts the results as a pull request comment, with an overall table and one row per source file. It runs
+`mutationTestChanged` on the pull request, then again on the commit the pull request merges onto (`HEAD^1`), using the
+class list from the first run. The comment compares the two: each ratio shows the base's value, the pull request's value,
+and the change between them, and a file the base lacks shows as `new`. The base's reports are cached by the base SHA and
+a hash of the class list, so a later push to the same pull request reuses them and runs only the change. When the base
+run fails or times out, CI warns and caches nothing, so the comparison uses whatever reports the base produced and the next push tries again. A push
+that selects no class has no list, so it skips the base run and updates an existing comment to say so, and posts no new
+one. The push and Monday baseline runs no longer exist. To run every module in CI, dispatch the `Test` workflow, which
+runs `./gradlew pitest` and reports without a comparison.
+
+A pull request from a fork gets a read-only token, so CI cannot comment on it. Its results appear only in the job
+summary on the workflow run page. The score is informational and fails no check. The [action's
 README](https://github.com/coordinatekit/mutation-report#readme) defines each column.
 
 A `SURVIVED` mutant means a test ran the line but no assertion caught the change. A `NO_COVERAGE` mutant means that no
