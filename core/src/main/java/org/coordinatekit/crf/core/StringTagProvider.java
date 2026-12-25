@@ -66,7 +66,6 @@ public class StringTagProvider implements TagProvider<String> {
 
     @Override
     public String decode(@Nullable String tag) {
-        // An empty tag set places no restriction on tags, so any non-null tag passes through.
         if (tag == null || (!tags().isEmpty() && !tags().contains(tag))) {
             return startingTag();
         }
