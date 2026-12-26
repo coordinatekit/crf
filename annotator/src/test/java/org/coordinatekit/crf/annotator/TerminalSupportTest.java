@@ -22,14 +22,19 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.coordinatekit.crf.core.CrfConfigurationException;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.io.*;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
@@ -41,17 +46,6 @@ import java.util.stream.Stream;
  */
 class TerminalSupportTest {
     record ActionFailureParameters(String name, RuntimeException thrown, String expectedMessage) {}
-
-    /** A configuration failure, which the annotator module has no exception for. */
-    private static final class StubConfigurationException extends RuntimeException
-            implements CrfConfigurationException {
-        @Serial
-        private static final long serialVersionUID = 1L;
-
-        StubConfigurationException(String message) {
-            super(message);
-        }
-    }
 
     @Test
     void runInteractive__closeFailurePropagates() throws IOException {
@@ -169,7 +163,7 @@ class TerminalSupportTest {
                 ),
                 new ActionFailureParameters(
                         "configuration_marker",
-                        new StubConfigurationException("no tag provider"),
+                        new EmptyTagSetException("no tag provider"),
                         "Retokenize failed: no tag provider"
                 )
         );
