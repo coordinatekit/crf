@@ -584,8 +584,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * If the file is missing or empty, a fresh document with the configured root element is written. If
      * the file already exists, its first start element is validated against the configured
      * {@link XmlTrainingDataConfiguration#rootElementName() root local name} in the CRF schema
-     * namespace; an {@link IOException} is thrown without modifying the file if validation fails. A
-     * matching root close tag, if present, is dropped so subsequent writes append in the right
+     * namespace; an {@link UncheckedCrfException} is thrown without modifying the file if validation
+     * fails. A matching root close tag, if present, is dropped so subsequent writes append in the right
      * position. Files that lack a close tag — for example, because a previous session crashed before
      * {@link TrainingSequenceWriter#close()} ran — are tolerated and appended to in place.
      *
@@ -596,7 +596,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new sequences
-     * @throws IOException if the file cannot be opened, validated, or prepared for append
+     * @throws IOException if the file cannot be opened, read, or prepared for append
+     * @throws UncheckedCrfException if the existing file fails validation
      */
     @Override
     public TrainingSequenceWriter<T> appendingWriter(Path output) throws IOException {
@@ -1062,8 +1063,9 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *
      * @param path the file path to validate, also used in error messages
      * @param rootElementName the expected root element local name
-     * @throws IOException if the file is malformed before reaching a start element, carries a DOCTYPE
-     *         declaration, contains no start element, or has an unexpected root element
+     * @throws IOException if the file cannot be read
+     * @throws UncheckedCrfException if the file is malformed before reaching a start element, carries a
+     *         DOCTYPE declaration, contains no start element, or has an unexpected root element
      */
     private static void validateAppendable(Path path, String rootElementName) throws IOException {
         XMLInputFactory factory = newHardenedInputFactory();
@@ -1072,13 +1074,15 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
             try {
                 reader = factory.createXMLStreamReader(input);
             } catch (XMLStreamException e) {
-                throw new IOException("Cannot append to '" + path + "': malformed XML.", e);
+                throw new UncheckedCrfException("Cannot append to '" + path + "': malformed XML.", e);
             }
             try {
                 while (reader.hasNext()) {
                     int event = reader.next();
                     if (event == XMLStreamConstants.DTD) {
-                        throw new IOException("Cannot append to '" + path + "': DOCTYPE declarations are not allowed.");
+                        throw new UncheckedCrfException(
+                                "Cannot append to '" + path + "': DOCTYPE declarations are not allowed."
+                        );
                     }
                     if (event == XMLStreamConstants.START_ELEMENT) {
                         String namespace = reader.getNamespaceURI();
@@ -1086,7 +1090,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                         if (!CRF_SCHEMA_NAMESPACE_URI.equals(namespace) || !rootElementName.equals(localName)) {
                             String namespacePart = (namespace == null || namespace.isEmpty()) ? ""
                                     : "{" + namespace + "}";
-                            throw new IOException(
+                            throw new UncheckedCrfException(
                                     "Cannot append to '" + path + "': expected root <crf:" + rootElementName
                                             + "> in namespace '" + CRF_SCHEMA_NAMESPACE_URI + "' but found <"
                                             + namespacePart + localName + ">."
@@ -1095,9 +1099,9 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                         return;
                     }
                 }
-                throw new IOException("Cannot append to '" + path + "': no root element found.");
+                throw new UncheckedCrfException("Cannot append to '" + path + "': no root element found.");
             } catch (XMLStreamException e) {
-                throw new IOException("Cannot append to '" + path + "': malformed XML.", e);
+                throw new UncheckedCrfException("Cannot append to '" + path + "': malformed XML.", e);
             } finally {
                 try {
                     reader.close();

@@ -22,10 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 
 /**
@@ -48,8 +52,10 @@ class CrfLauncherTest {
     final CapturedStandardStreams streams = new CapturedStandardStreams();
 
     @Test
-    void commandLine__defectPrintsStackTraceAndReturnsOne() {
+    void commandLine__defectPrintsStackTraceAndReturnsOne(@TempDir Path temporaryDirectory) throws IOException {
         // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.txt"));
+        Path model = Files.createFile(temporaryDirectory.resolve("model.bin"));
         ResolvedServices.Builder servicesBuilder = ResolvedServices.builder()
                 .tagProvider(new StringTagProvider(Set.of("NN"), "NN"))
                 .taggerLoader(TestCrfTaggerLoader.throwing(new IllegalStateException("broken loader")));
@@ -58,7 +64,7 @@ class CrfLauncherTest {
         commandLine.setErr(new PrintWriter(sink, true));
 
         // ACT //
-        int exitCode = commandLine.execute("annotate", "-i", "in.txt", "-o", "out.xml", "-m", "model.bin");
+        int exitCode = commandLine.execute("annotate", "-i", input.toString(), "-o", "out.xml", "-m", model.toString());
 
         // ASSERT //
         assertEquals(1, exitCode);
@@ -84,9 +90,12 @@ class CrfLauncherTest {
     }
 
     @Test
-    void run__annotateWithoutTagProviderFailsFast() {
+    void run__annotateWithoutTagProviderFailsFast(@TempDir Path temporaryDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.txt"));
+
         // ACT //
-        int exitCode = CrfLauncher.run(new String[] {"annotate", "-i", "in.txt", "-o", "out.xml"});
+        int exitCode = CrfLauncher.run(new String[] {"annotate", "-i", input.toString(), "-o", "out.xml"});
 
         // ASSERT //
         assertEquals(1, exitCode);
@@ -136,9 +145,12 @@ class CrfLauncherTest {
     }
 
     @Test
-    void run__retokenizeWithoutTagProviderFailsFast() {
+    void run__retokenizeWithoutTagProviderFailsFast(@TempDir Path temporaryDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.xml"));
+
         // ACT //
-        int exitCode = CrfLauncher.run(new String[] {"retokenize", "-i", "in.xml", "-o", "out.xml"});
+        int exitCode = CrfLauncher.run(new String[] {"retokenize", "-i", input.toString(), "-o", "out.xml"});
 
         // ASSERT //
         assertEquals(1, exitCode);

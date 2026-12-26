@@ -18,6 +18,7 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.Feature;
@@ -294,7 +295,9 @@ public final class Annotator<T extends Comparable<T>> {
      * @param inputFile the file to read input lines from, UTF-8 encoded, one sequence per line
      * @param outputFile the XML training-data file to append accepted sequences to
      * @throws IOException if reading the input, reading the existing output, or writing the output
-     *         fails, or if the input is not valid UTF-8
+     *         fails
+     * @throws UncheckedCrfException if the input is not valid UTF-8, or the existing output is not a
+     *         training-data document that can be appended to
      */
     public void annotate(Path inputFile, Path outputFile) throws IOException {
         Set<Long> seenHashes = readSeenHashes(outputFile);
@@ -335,7 +338,8 @@ public final class Annotator<T extends Comparable<T>> {
      *
      * @param inputFile the UTF-8 input file to scan
      * @return the number of lines for which {@link String#isBlank()} returns {@code false}
-     * @throws IOException if reading the file fails or the file is not valid UTF-8
+     * @throws IOException if reading the file fails
+     * @throws UncheckedCrfException if the file is not valid UTF-8
      */
     private int countNonBlankLines(Path inputFile) throws IOException {
         try (BufferedReader reader = Files.newBufferedReader(inputFile, StandardCharsets.UTF_8)) {
@@ -496,20 +500,19 @@ public final class Annotator<T extends Comparable<T>> {
     }
 
     /**
-     * Reads the next line of the input file, naming that file in any read failure.
+     * Reads the next line of the input file.
      *
      * @param reader the reader open on the input file
-     * @param inputFile the file named in the failure message
+     * @param inputFile the file named in the message when it is not valid UTF-8
      * @return the next line, or {@code null} at the end of the file
-     * @throws IOException if reading fails or the file is not valid UTF-8
+     * @throws IOException if reading fails
+     * @throws UncheckedCrfException if the file is not valid UTF-8
      */
     private static @Nullable String readInputLine(BufferedReader reader, Path inputFile) throws IOException {
         try {
             return reader.readLine();
         } catch (CharacterCodingException exception) {
-            throw new IOException(inputFile + " is not valid UTF-8", exception);
-        } catch (IOException exception) {
-            throw new IOException("could not read " + inputFile + ": " + exception.getMessage(), exception);
+            throw new UncheckedCrfException(inputFile + " is not valid UTF-8", exception);
         }
     }
 

@@ -30,6 +30,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.stream.Stream;
@@ -41,9 +42,9 @@ import picocli.CommandLine;
  * codes picocli produces for help, a startup failure, a rejected argument list, and the version
  * flag. These cases never touch the concrete configuration type, so they live here once; each
  * command's configuration parsing is tested in its own subclass. Subclasses supply the command
- * under test via {@link #newCommand}. The input path value is irrelevant to every case here (each
- * fails at parsing or at service resolution, before any file is read), so a neutral literal is
- * used.
+ * under test via {@link #newCommand}. The input content is irrelevant to every case here, so an
+ * empty file stands in where a case must pass the file checks, and a neutral literal where the
+ * arguments are rejected first.
  */
 abstract class CommandExecutionTestSupport {
     private record Execution(int exitCode, String out, String err) {}
@@ -85,11 +86,12 @@ abstract class CommandExecutionTestSupport {
         // the tag provider is resolved, mirroring execute__unknownTaggerLoaderNameFailsFast.
         Path file = tempDirectory.resolve("features.xml");
         Files.writeString(file, "not xml");
+        Path input = Files.createFile(tempDirectory.resolve("input"));
 
         // ACT //
         Execution execution = execute(
                 "--input",
-                "input",
+                input.toString(),
                 "--output",
                 "output.xml",
                 "--feature-configuration",
@@ -105,9 +107,12 @@ abstract class CommandExecutionTestSupport {
     }
 
     @Test
-    void execute__missingComponentsReturnsExitCodeOne() {
+    void execute__missingComponentsReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(tempDirectory.resolve("input"));
+
         // ACT //
-        Execution execution = execute("--input", "input", "--output", "output.xml");
+        Execution execution = execute("--input", input.toString(), "--output", "output.xml");
 
         // ASSERT //
         assertEquals(1, execution.exitCode());
@@ -156,16 +161,61 @@ abstract class CommandExecutionTestSupport {
     }
 
     @Test
-    void execute__unknownTaggerLoaderNameFailsFast() {
+    void execute__unknownTaggerLoaderNameFailsFast(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(tempDirectory.resolve("input"));
+
         // ACT //
         // mallet is the only loader bundled on the CLI classpath, so an unknown --tagger-loader name fails
         // during resolution (before the tag provider is read), proving the flag reaches the services
         // builder.
-        Execution execution = execute("--input", "input", "--output", "output.xml", "--tagger-loader", "nope");
+        Execution execution = execute("--input", input.toString(), "--output", "output.xml", "--tagger-loader", "nope");
 
         // ASSERT //
         assertEquals(1, execution.exitCode());
         assertTrue(execution.err().contains("nope"), "stderr should name the unknown loader; was: " + execution.err());
+    }
+
+    record UnreadableFileParameters(String name, String option, String fileName, String expectedDescription) {}
+
+    static Stream<UnreadableFileParameters> execute__unreadableFileReturnsExitCodeOne() {
+        return Stream.of(
+                new UnreadableFileParameters("input_directory", "--input", "directory", "input file"),
+                new UnreadableFileParameters("input_missing", "--input", "missing", "input file"),
+                new UnreadableFileParameters(
+                        "feature_configuration_missing",
+                        "--feature-configuration",
+                        "missing",
+                        "feature configuration file"
+                ),
+                new UnreadableFileParameters("model_missing", "--model", "missing", "model file")
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void execute__unreadableFileReturnsExitCodeOne(UnreadableFileParameters parameters, @TempDir Path tempDirectory)
+            throws IOException {
+        // ARRANGE //
+        Files.createDirectory(tempDirectory.resolve("directory"));
+        Path input = Files.createFile(tempDirectory.resolve("input"));
+        Path unreadable = tempDirectory.resolve(parameters.fileName());
+        List<String> arguments = new ArrayList<>(List.of("--output", "output.xml"));
+        if (!parameters.option().equals("--input")) {
+            arguments.addAll(List.of("--input", input.toString()));
+        }
+        arguments.addAll(List.of(parameters.option(), unreadable.toString()));
+
+        // ACT //
+        Execution execution = execute(arguments.toArray(String[]::new));
+
+        // ASSERT //
+        assertEquals(1, execution.exitCode());
+        assertEquals(
+                parameters.expectedDescription() + " does not exist or is not readable: " + unreadable
+                        + System.lineSeparator(),
+                execution.err()
+        );
     }
 
     @Test

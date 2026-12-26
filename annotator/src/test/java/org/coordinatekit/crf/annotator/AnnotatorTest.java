@@ -63,7 +63,6 @@ import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -194,26 +193,6 @@ class AnnotatorTest {
                     "Expected one tag per token segment: got 2 tags for 3 token segments.",
                     exception.getMessage()
             );
-        }
-    }
-
-    @Test
-    void annotate__inputReadFailureNamesInputFile(@TempDir Path tempDirectory) throws Exception {
-        // ARRANGE //
-        Path inputDirectory = Files.createDirectory(tempDirectory.resolve("input"));
-        Path outputFile = tempDirectory.resolve("output.xml");
-
-        // ACT //
-        try (Terminal terminal = quietTerminal()) {
-            Annotator<String> annotator = annotatorWith(new ScriptedTaggingInterface<>(), terminal);
-            IOException exception = assertThrows(
-                    IOException.class,
-                    () -> annotator.annotate(inputDirectory, outputFile)
-            );
-
-            // ASSERT //
-            assertEquals("could not read " + inputDirectory + ": Is a directory", exception.getMessage());
-            assertInstanceOf(IOException.class, exception.getCause());
         }
     }
 

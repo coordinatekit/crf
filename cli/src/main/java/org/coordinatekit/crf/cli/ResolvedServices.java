@@ -31,7 +31,6 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Set;
 
@@ -310,11 +309,11 @@ final class ResolvedServices {
      * @param modelPath the serialized model to load, or {@code null} to run without tag suggestions
      * @return the loaded tagger, or {@code null} if {@code modelPath} is {@code null}
      * @throws CrfStartupException if a model was supplied but no {@link CrfTaggerLoader} is available,
-     *         or loading fails with an {@link IOException}, an {@link UncheckedIOException}, a
-     *         {@link ClassCastException}, a {@link CrfException}, or an {@link UncheckedCrfException}
+     *         or loading fails with a {@link CrfException} or an {@link UncheckedCrfException}
+     * @throws IOException if reading the model fails
      */
     @Nullable
-    CrfTagger<?> loadTagger(@Nullable Path modelPath) {
+    CrfTagger<?> loadTagger(@Nullable Path modelPath) throws IOException {
         if (modelPath == null) {
             return null;
         }
@@ -330,21 +329,12 @@ final class ResolvedServices {
                 : emptyFeatureExtractor();
         try {
             return taggerLoader.load(modelPath, resolvedFeatureExtractor, featureFormat, tagProvider, tokenizer);
-        } catch (IOException | UncheckedIOException | ClassCastException | UncheckedCrfException exception) {
-            throw modelStartupException(modelPath, exception);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException)) {
+            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
                 throw exception;
             }
-            throw modelStartupException(modelPath, exception);
+            throw CrfStartupException.loadFailure("the model from " + modelPath, exception);
         }
-    }
-
-    private static CrfStartupException modelStartupException(Path modelPath, Exception exception) {
-        return new CrfStartupException(
-                "failed to load the model from " + modelPath + ": " + exception.getMessage(),
-                exception
-        );
     }
 
     /**

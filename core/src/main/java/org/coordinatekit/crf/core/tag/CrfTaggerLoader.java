@@ -25,7 +25,6 @@ import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.jspecify.annotations.NullMarked;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 
 /**
@@ -60,11 +59,10 @@ public interface CrfTaggerLoader {
      * feature format, tag provider, and tokenizer it was trained against.
      *
      * <p>
-     * An implementation signals an expected failure, such as an unreadable or incompatible model, with
-     * an {@link IOException}, an {@link UncheckedIOException}, a {@link ClassCastException}, an
-     * {@link UncheckedCrfException}, or an unchecked exception implementing {@link CrfInputException}
-     * or {@link CrfConfigurationException}. A caller may report any of these to a user without a stack
-     * trace and treat every other exception as a defect.
+     * An implementation signals an expected failure, such as a file that is not a valid model, with an
+     * {@link UncheckedCrfException} or an unchecked exception implementing {@link CrfInputException} or
+     * {@link CrfConfigurationException}. A caller may report either to a user without a stack trace. It
+     * lets every other exception propagate, including an {@link IOException}.
      *
      * @param <T> the tag type, bound by {@code tagProvider}
      * @param modelPath the path to the serialized model file
@@ -74,7 +72,7 @@ public interface CrfTaggerLoader {
      * @param tagProvider the provider that decodes the model's tag names into typed tag values
      * @param tokenizer the tokenizer that splits input text into tokens
      * @return a tagger backed by the loaded model
-     * @throws IOException if the model file cannot be read or deserialized
+     * @throws IOException if the model file cannot be read
      */
     <T extends Comparable<T>> CrfTagger<T> load(
             Path modelPath,

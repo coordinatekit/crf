@@ -20,6 +20,7 @@ import org.coordinatekit.crf.annotator.AnnotatorRunner;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -99,10 +100,13 @@ final class AnnotatorCommand implements Callable<Integer> {
     }
 
     @Override
-    public Integer call() {
+    public Integer call() throws IOException {
         AnnotatorConfiguration configuration = configuration();
         AnnotatorRunner.AnnotatorFactory factory;
         try {
+            ResolvedServicesFactory.requireReadableFile("input file", input);
+            ResolvedServicesFactory.requireReadableFile("feature configuration file", featureConfiguration);
+            ResolvedServicesFactory.requireReadableFile("model file", model);
             ResolvedServicesFactory.applyFeatureConfiguration(servicesBuilder, featureConfiguration);
             servicesBuilder.taggerLoaderName(taggerLoader);
             factory = ResolvedServicesFactory.annotatorFactory(servicesBuilder, model);

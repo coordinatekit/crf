@@ -20,6 +20,7 @@ import org.coordinatekit.crf.annotator.RetokenizeRunner;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.Callable;
@@ -97,10 +98,13 @@ final class RetokenizeCommand implements Callable<Integer> {
     }
 
     @Override
-    public Integer call() {
+    public Integer call() throws IOException {
         RetokenizeConfiguration configuration = configuration();
         RetokenizeRunner.ReviewerFactory factory;
         try {
+            ResolvedServicesFactory.requireReadableFile("input file", input);
+            ResolvedServicesFactory.requireReadableFile("feature configuration file", featureConfiguration);
+            ResolvedServicesFactory.requireReadableFile("model file", model);
             ResolvedServicesFactory.applyFeatureConfiguration(servicesBuilder, featureConfiguration);
             servicesBuilder.taggerLoaderName(taggerLoader);
             factory = ResolvedServicesFactory.reviewerFactory(servicesBuilder, model);

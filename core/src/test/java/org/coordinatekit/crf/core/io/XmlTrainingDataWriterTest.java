@@ -16,6 +16,7 @@
 package org.coordinatekit.crf.core.io;
 
 import org.coordinatekit.crf.core.StringTagProvider;
+import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.preprocessing.TrainingSegment;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -198,7 +199,7 @@ class XmlTrainingDataWriterTest {
         String originalContent = Files.readString(file);
 
         // ACT //
-        IOException exception = assertThrows(IOException.class, () -> {
+        UncheckedCrfException exception = assertThrows(UncheckedCrfException.class, () -> {
             try (var writer = DATA.appendingWriter(file)) {
                 assertNotNull(writer);
                 fail();

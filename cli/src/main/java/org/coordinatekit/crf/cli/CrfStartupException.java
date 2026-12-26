@@ -39,4 +39,15 @@ final class CrfStartupException extends RuntimeException implements CrfConfigura
     CrfStartupException(String message, @Nullable Throwable cause) {
         super(message, cause);
     }
+
+    /**
+     * Returns the exception for something that could not be loaded.
+     *
+     * @param subject what was being loaded, including where it was loaded from
+     * @param cause the failure, which supplies the reason in the message
+     * @return a startup exception that keeps {@code cause}
+     */
+    static CrfStartupException loadFailure(String subject, Exception cause) {
+        return new CrfStartupException("failed to load " + subject + ": " + cause.getMessage(), cause);
+    }
 }

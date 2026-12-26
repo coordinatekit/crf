@@ -196,35 +196,17 @@ class ResolvedServicesFactoryTest {
         );
     }
 
-    @Test
-    void applyFeatureConfiguration__defectPropagates() {
-        // ARRANGE //
-        ResolvedServices.Builder builder = ResolvedServices.builder();
-        IllegalStateException defect = new IllegalStateException("broken invariant");
-
-        // ACT //
-        IllegalStateException propagated = assertThrows(
-                IllegalStateException.class,
-                () -> ResolvedServicesFactory.applyFeatureConfiguration(builder, Path.of("features.xml"), ignored -> {
-                    throw defect;
-                })
-        );
-
-        // ASSERT //
-        assertSame(defect, propagated);
-    }
-
-    record LoadFailureParameters(String name, RuntimeException thrown) {}
+    record LoadFailureParameters(String name, RuntimeException thrown, String expectedReason) {}
 
     static Stream<LoadFailureParameters> applyFeatureConfiguration__loadFailuresWrappedAsStartupException() {
         return Stream.of(
-                new LoadFailureParameters("input_marker", new ReviewPreconditionException("bad input")),
-                new LoadFailureParameters("configuration_marker", new CrfStartupException("bad setup")),
+                new LoadFailureParameters("input_marker", new ReviewPreconditionException("bad input"), "bad input"),
+                new LoadFailureParameters("configuration_marker", new CrfStartupException("bad setup"), "bad setup"),
                 new LoadFailureParameters(
-                        "unchecked_io_exception",
-                        new UncheckedIOException(new IOException("disk gone"))
-                ),
-                new LoadFailureParameters("unchecked_crf_exception", new UncheckedCrfException("malformed XML"))
+                        "unchecked_crf_exception",
+                        new UncheckedCrfException("malformed XML"),
+                        "malformed XML"
+                )
         );
     }
 
@@ -245,7 +227,7 @@ class ResolvedServicesFactoryTest {
 
         // ASSERT //
         assertEquals(
-                "failed to load feature configuration from " + file + ": " + parameters.thrown().getMessage(),
+                "failed to load feature configuration from " + file + ": " + parameters.expectedReason(),
                 exception.getMessage()
         );
         assertSame(parameters.thrown(), exception.getCause(), "the boundary should preserve the cause");
@@ -290,6 +272,36 @@ class ResolvedServicesFactoryTest {
 
         // ASSERT //
         assertSame(FEATURE_EXTRACTOR, builder.resolve().fullFeatureExtractor());
+    }
+
+    record UnrecognizedFailureParameters(String name, RuntimeException thrown) {}
+
+    static Stream<UnrecognizedFailureParameters> applyFeatureConfiguration__unrecognizedFailurePropagates() {
+        return Stream.of(
+                new UnrecognizedFailureParameters("defect", new IllegalStateException("broken invariant")),
+                new UnrecognizedFailureParameters(
+                        "unchecked_io_exception",
+                        new UncheckedIOException(new IOException("disk gone"))
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void applyFeatureConfiguration__unrecognizedFailurePropagates(UnrecognizedFailureParameters parameters) {
+        // ARRANGE //
+        ResolvedServices.Builder builder = ResolvedServices.builder();
+
+        // ACT //
+        RuntimeException propagated = assertThrows(
+                RuntimeException.class,
+                () -> ResolvedServicesFactory.applyFeatureConfiguration(builder, Path.of("features.xml"), ignored -> {
+                    throw parameters.thrown();
+                })
+        );
+
+        // ASSERT //
+        assertSame(parameters.thrown(), propagated);
     }
 
     @Test

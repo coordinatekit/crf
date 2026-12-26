@@ -31,7 +31,8 @@ import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-import java.io.UncheckedIOException;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Function;
 
@@ -125,12 +126,13 @@ final class ResolvedServicesFactory {
      *        supplies the services
      * @param modelPath the model to load, or {@code null} to run without tag suggestions
      * @return a factory for {@link AnnotatorRunner}
-     * @throws CrfStartupException if the services cannot be resolved or the model cannot be loaded
+     * @throws CrfStartupException if the services cannot be resolved or the model is not valid
+     * @throws IOException if reading the model fails
      */
     static AnnotatorRunner.AnnotatorFactory annotatorFactory(
             ResolvedServices.Builder servicesBuilder,
             @Nullable Path modelPath
-    ) {
+    ) throws IOException {
         ResolvedServices resolvedServices = servicesBuilder.resolve();
         CrfTagger<?> tagger = resolvedServices.loadTagger(modelPath);
         return (configuration, terminal) -> annotator(resolvedServices, tagger, terminal, configuration.threshold());
@@ -144,7 +146,7 @@ final class ResolvedServicesFactory {
      * @param builder the services builder to wire the assembled extractors onto
      * @param file the feature-configuration file to load, or {@code null} to leave the builder
      *        untouched
-     * @throws CrfStartupException if {@code file} cannot be read or parsed, or its content is invalid
+     * @throws CrfStartupException if {@code file} cannot be parsed or its content is invalid
      */
     static void applyFeatureConfiguration(ResolvedServices.Builder builder, @Nullable Path file) {
         applyFeatureConfiguration(builder, file, FeatureConfiguration::load);
@@ -158,8 +160,8 @@ final class ResolvedServicesFactory {
      * @param file the feature-configuration file to load, or {@code null} to leave the builder
      *        untouched
      * @param loader reads and assembles the extractors declared in {@code file}
-     * @throws CrfStartupException if {@code loader} throws an {@link UncheckedIOException}, a
-     *         {@link CrfException}, or an {@link UncheckedCrfException}
+     * @throws CrfStartupException if {@code loader} throws a {@link CrfException} or an
+     *         {@link UncheckedCrfException}
      */
     static void applyFeatureConfiguration(
             ResolvedServices.Builder builder,
@@ -173,21 +175,26 @@ final class ResolvedServicesFactory {
             AssembledFeatureExtractors extractors = loader.apply(file);
             builder.fullFeatureExtractor(extractors.fullFeatureExtractor());
             extractors.keyFeatureExtractor().ifPresent(builder::keyFeatureExtractor);
-        } catch (UncheckedIOException | UncheckedCrfException exception) {
-            throw featureConfigurationStartupException(file, exception);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException)) {
+            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
                 throw exception;
             }
-            throw featureConfigurationStartupException(file, exception);
+            throw CrfStartupException.loadFailure("feature configuration from " + file, exception);
         }
     }
 
-    private static CrfStartupException featureConfigurationStartupException(Path file, Exception exception) {
-        return new CrfStartupException(
-                "failed to load feature configuration from " + file + ": " + exception.getMessage(),
-                exception
-        );
+    /**
+     * Rejects a file named on the command line that is missing, unreadable, or a directory, so a
+     * mistyped path fails before anything is loaded.
+     *
+     * @param description what the file is, such as {@code "input file"}
+     * @param file the file to check, or {@code null} when the option was not given
+     * @throws CrfStartupException if {@code file} cannot be read as a file
+     */
+    static void requireReadableFile(String description, @Nullable Path file) {
+        if (file != null && (!Files.isReadable(file) || Files.isDirectory(file))) {
+            throw new CrfStartupException(description + " does not exist or is not readable: " + file);
+        }
     }
 
     // See annotator(...): the production path builds the tagging interface, then delegates the
@@ -247,12 +254,13 @@ final class ResolvedServicesFactory {
      *        supplies the services
      * @param modelPath the model to load, or {@code null} to re-tag without tag suggestions
      * @return a factory for {@link RetokenizeRunner}
-     * @throws CrfStartupException if the services cannot be resolved or the model cannot be loaded
+     * @throws CrfStartupException if the services cannot be resolved or the model is not valid
+     * @throws IOException if reading the model fails
      */
     static RetokenizeRunner.ReviewerFactory reviewerFactory(
             ResolvedServices.Builder servicesBuilder,
             @Nullable Path modelPath
-    ) {
+    ) throws IOException {
         ResolvedServices resolvedServices = servicesBuilder.resolve();
         CrfTagger<?> tagger = resolvedServices.loadTagger(modelPath);
         return (configuration, terminal) -> reviewer(resolvedServices, tagger, terminal, configuration.threshold());
