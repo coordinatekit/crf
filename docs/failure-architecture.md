@@ -17,6 +17,8 @@ The same setup succeeds with different input after an input failure. After a con
 
 `CrfInputException` and `CrfConfigurationException` are marker interfaces that extend `CrfException`. An exception that implements either one is an expected failure. When the library throws an exception that implements neither, it is an I/O failure or a defect. Test for the marker rather than the JDK superclass, which can mislead: `EmptyTagSetException` extends `IllegalStateException` and is a configuration failure.
 
+One setup mistake falls outside these kinds. A provider that is registered incorrectly, such as a class that does not implement the interface it is registered under, makes `ServiceLoader` throw `ServiceConfigurationError`. It is an `Error` with no marker, so `catch (RuntimeException)` never sees it, although the setup is at fault.
+
 ### Files that cannot be read
 
 A missing file can be a marked failure or an I/O failure, depending on when it is discovered. A check that runs before the work and finds a named file unusable throws a marked exception. A read or write that fails during the work throws `IOException` or `UncheckedIOException`.

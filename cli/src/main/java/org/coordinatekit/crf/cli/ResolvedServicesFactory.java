@@ -31,6 +31,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Function;
@@ -145,7 +146,10 @@ final class ResolvedServicesFactory {
      * @param builder the services builder to wire the assembled extractors onto
      * @param file the feature-configuration file to load, or {@code null} to leave the builder
      *        untouched
-     * @throws CrfStartupException if {@code file} cannot be parsed or its content is invalid
+     * @throws CrfStartupException if more than one feature configuration parser is registered, a
+     *         feature extractor factory is duplicated or invalidly declared, {@code file} cannot be
+     *         parsed, or its content is invalid
+     * @throws UncheckedIOException if reading {@code file}, or a resource it names, fails
      */
     static void applyFeatureConfiguration(ResolvedServices.Builder builder, @Nullable Path file) {
         applyFeatureConfiguration(builder, file, FeatureConfiguration::load);

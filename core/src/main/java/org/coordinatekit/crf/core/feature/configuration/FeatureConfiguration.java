@@ -81,6 +81,8 @@ public final class FeatureConfiguration {
      * @throws FeatureConfigurationParseException if the URL's content is not well-formed in the
      *         resolved parser's format
      * @throws FeatureConfigurationException if the parsed tree's content is invalid
+     * @throws IllegalArgumentException if {@code url} is not a valid URI, such as one with an unescaped
+     *         space
      * @throws InvalidFactoryDeclarationException if a registered factory's declaration is inconsistent
      * @throws UncheckedIOException if reading the configuration, or a resource it names, fails
      */
@@ -101,6 +103,8 @@ public final class FeatureConfiguration {
      * @throws FeatureConfigurationParseException if the URL's content is not well-formed in the
      *         resolved parser's format
      * @throws FeatureConfigurationException if the parsed tree's content is invalid
+     * @throws IllegalArgumentException if {@code url} is not a valid URI, such as one with an unescaped
+     *         space
      * @throws InvalidFactoryDeclarationException if a registered factory's declaration is inconsistent
      * @throws UncheckedIOException if reading the configuration, or a resource it names, fails
      */

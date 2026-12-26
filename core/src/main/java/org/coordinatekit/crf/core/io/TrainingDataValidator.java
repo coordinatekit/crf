@@ -49,10 +49,10 @@ public interface TrainingDataValidator {
      * The stream is read but not closed; the caller retains ownership.
      *
      * @param input the input stream to read the training data document from
+     * @throws EmptyTagSetException if the tag set is empty
      * @throws InvalidTrainingDataException if the document is invalid
+     * @throws SchemaCompilationException if the schema cannot be compiled
      * @throws UncheckedIOException if the document cannot be read
-     * @throws IllegalStateException if the validator is not properly configured (e.g., an empty tag
-     *         set)
      */
     void validate(InputStream input);
 
@@ -64,10 +64,10 @@ public interface TrainingDataValidator {
      * {@link #validate(InputStream)}.
      *
      * @param file the path of the training data document to validate
+     * @throws EmptyTagSetException if the tag set is empty
      * @throws InvalidTrainingDataException if the document is invalid
+     * @throws SchemaCompilationException if the schema cannot be compiled
      * @throws UncheckedIOException if the document cannot be read
-     * @throws IllegalStateException if the validator is not properly configured (e.g., an empty tag
-     *         set)
      */
     default void validate(Path file) {
         try (InputStream input = Files.newInputStream(file)) {
