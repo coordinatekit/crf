@@ -18,10 +18,10 @@ package org.coordinatekit.crf.core.align;
 import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrategy;
 import static org.coordinatekit.crf.core.align.AlignmentModels.sequenceAlignment;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.TrainingDataSequencer;
-import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
@@ -88,9 +88,10 @@ public final class AlignmentDetector<T extends Comparable<T>> {
      *
      * <p>
      * The sequence's {@link TrainingSequence#surface() surface} is reconstructed and re-tokenized, then
-     * the result is compared against its stored tokens. If the tokenizer rejects the surface with an
-     * {@link InvalidInputException}, the alignment is reported as {@link AlignmentStatus#UNTOKENIZABLE}
-     * rather than propagating; any other tokenizer exception propagates.
+     * the result is compared against its stored tokens. If the tokenizer throws an exception that
+     * implements {@link CrfInputException}, the alignment is reported as
+     * {@link AlignmentStatus#UNTOKENIZABLE} rather than propagating. Any other tokenizer exception
+     * propagates.
      *
      * @param sequenceIndex the zero-based index of the sequence within its source file
      * @param sequence the stored training sequence
@@ -103,14 +104,19 @@ public final class AlignmentDetector<T extends Comparable<T>> {
         List<String> retokenizedTokens;
         try {
             retokenizedTokens = tokenizer.tokenize(surface).sequence().stream().map(PositionedToken::token).toList();
-        } catch (InvalidInputException exception) {
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfInputException)) {
+                throw exception;
+            }
+            String message = exception.getMessage();
+            String failureReason = message != null ? message : exception.toString();
             return sequenceAlignment(
                     sequenceIndex,
                     AlignmentStatus.UNTOKENIZABLE,
                     sequence,
                     List.of(),
                     null,
-                    exception.getMessage()
+                    failureReason
             );
         }
 

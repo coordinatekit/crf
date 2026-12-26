@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
@@ -35,10 +36,12 @@ import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStyle;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -57,6 +60,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Shared fixtures and helpers for the annotator unit and integration tests. */
 public final class AnnotatorTestSupport {
+    /** An input failure that a component declares itself, rather than one of the library's. */
+    public static final class ComponentInputException extends RuntimeException implements CrfInputException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        public ComponentInputException(@Nullable String message) {
+            super(message);
+        }
+    }
+
     /**
      * A whitespace tokenizer that additionally peels each chunk's trailing run of {@code ','} and
      * {@code '.'} characters into separate single-character tokens, and rejects any surface containing

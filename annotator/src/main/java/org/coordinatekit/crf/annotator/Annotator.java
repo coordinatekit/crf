@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.TagProvider;
@@ -24,7 +25,6 @@ import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
-import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -449,12 +449,14 @@ public final class Annotator<T extends Comparable<T>> {
             tagged = tagger != null ? tagger.tag(line) : null;
             tokenized = tagged != null ? tagged.tokenization()
                     : Objects.requireNonNull(tokenizer, "tokenizer must be set when tagger is null").tokenize(line);
-        } catch (InvalidInputException exception) {
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfInputException)) {
+                throw exception;
+            }
+            String message = exception.getMessage();
+            String failureReason = message != null ? message : exception.toString();
             ++state.untokenizable;
-            emitUntokenizableWarning(
-                    state.skipped + state.untokenizable + state.presentationNumber,
-                    Objects.requireNonNull(exception.getMessage(), "an untokenizable input carries a failure reason")
-            );
+            emitUntokenizableWarning(state.skipped + state.untokenizable + state.presentationNumber, failureReason);
             return true; // skip this line, continue the session
         }
         List<String> tokens = tokenized.sequence().stream().map(PositionedToken::token).toList();

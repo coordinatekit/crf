@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.TagProvider;
@@ -28,7 +29,6 @@ import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
-import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
@@ -544,14 +544,13 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                         Presentation<T> presentation;
                         try {
                             presentation = present(sequence, index + 1, summary.total);
-                        } catch (InvalidInputException exception) {
-                            emitUntokenizableWarning(
-                                    index,
-                                    Objects.requireNonNull(
-                                            exception.getMessage(),
-                                            "an untokenizable input carries a failure reason"
-                                    )
-                            );
+                        } catch (RuntimeException exception) {
+                            if (!(exception instanceof CrfInputException)) {
+                                throw exception;
+                            }
+                            String message = exception.getMessage();
+                            String failureReason = message != null ? message : exception.toString();
+                            emitUntokenizableWarning(index, failureReason);
                             writeThrough(writer, sequence);
                             summary.untokenizable++;
                             continue; // advances index via the for-update; copies the sequence through unchanged

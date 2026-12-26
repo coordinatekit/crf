@@ -79,6 +79,8 @@ The `AnnotatorRunner.run` and `RetokenizeRunner.run` methods print an expected f
 
 Components supplied by the application, such as a `Tokenizer` or a `FeatureExtractor`, can throw exceptions of their own. The library does not translate them, except for an `IllegalArgumentException` from a `FeatureExtractorFactory`, which becomes a `FeatureConfigurationException` that names the feature extractor's type. A component can implement `CrfInputException` or `CrfConfigurationException` on its own unchecked exceptions, and code that tests for the markers, including the runners, then reports them as expected failures.
 
+An input failure from a `Tokenizer` or a `CrfTagger` does not end the run. The `annotate` command warns and skips the line, and the `retokenize` command warns and copies the sequence through unchanged. A configuration failure ends the run.
+
 The Javadoc for each method lists the exceptions it throws.
 
 ## Rules for contributors

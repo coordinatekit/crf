@@ -25,11 +25,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.align.AlignmentTestSupport.ExceptionCase;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
@@ -42,6 +45,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -67,6 +71,16 @@ class AlignmentDetectorTest {
             List<String> expectedRetokenizedTokens,
             List<TokenDifference> expectedDifferences
     ) {}
+
+    /** An input failure that a component declares itself, rather than one of the library's. */
+    private static final class ComponentInputException extends RuntimeException implements CrfInputException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        ComponentInputException(@Nullable String message) {
+            super(message);
+        }
+    }
 
     // language=XML
     private static final String ALIGNED_XML = """
@@ -201,6 +215,84 @@ class AlignmentDetectorTest {
         }
     }
 
+    record AlignInputFailureReportsUntokenizableParameters(
+            String name,
+            @Nullable String message,
+            String expectedFailureReason
+    ) {}
+
+    static Stream<AlignInputFailureReportsUntokenizableParameters> align__inputFailureReportsUntokenizable() {
+        return Stream.of(
+                new AlignInputFailureReportsUntokenizableParameters(
+                        "with_message",
+                        "the component rejected the surface",
+                        "the component rejected the surface"
+                ),
+                new AlignInputFailureReportsUntokenizableParameters(
+                        "without_message",
+                        null,
+                        ComponentInputException.class.getName()
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void align__inputFailureReportsUntokenizable(AlignInputFailureReportsUntokenizableParameters parameters)
+            throws IOException {
+        // ARRANGE //
+        Tokenizer delegate = new WhitespaceTokenizer();
+        Tokenizer tokenizer = input -> {
+            if (input.startsWith("Brown")) {
+                throw new ComponentInputException(parameters.message());
+            }
+            return delegate.tokenize(input);
+        };
+        AlignmentDetector<String> failingDetector = detectorWith(tokenizer);
+        Path file = write("mixed.xml", MIXED_XML);
+
+        // ACT //
+        List<SequenceAlignment<String>> sequences;
+        try (Stream<SequenceAlignment<String>> stream = failingDetector.detectStreaming(file).sequences()) {
+            sequences = stream.toList();
+        }
+
+        // ASSERT //
+        assertEquals(
+                List.of(AlignmentStatus.UNTOKENIZABLE, AlignmentStatus.MISALIGNED),
+                sequences.stream().map(SequenceAlignment::status).toList(),
+                "the sequence after the failing one is still aligned"
+        );
+        assertEquals(parameters.expectedFailureReason(), sequences.getFirst().failureReason());
+    }
+
+    record AlignOtherFailurePropagatesParameters(String name, RuntimeException failure) {}
+
+    static Stream<AlignOtherFailurePropagatesParameters> align__otherFailurePropagates() {
+        return Stream.of(
+                new AlignOtherFailurePropagatesParameters("unmarked", new IllegalStateException("a defect")),
+                new AlignOtherFailurePropagatesParameters("configuration_failure", new EmptyTagSetException("no tags"))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void align__otherFailurePropagates(AlignOtherFailurePropagatesParameters parameters) {
+        // ARRANGE //
+        AlignmentDetector<String> failingDetector = detectorWith(input -> {
+            throw parameters.failure();
+        });
+
+        // ACT //
+        RuntimeException thrown = assertThrows(
+                RuntimeException.class,
+                () -> failingDetector.align(0, sequenceOf("Salt"))
+        );
+
+        // ASSERT //
+        assertSame(parameters.failure(), thrown);
+    }
+
     @SuppressWarnings({"DataFlowIssue", "NullAway"})
     static Stream<ExceptionCase> constructor__exception() {
         return Stream.of(
@@ -266,6 +358,10 @@ class AlignmentDetectorTest {
         assertEquals(2, report.summary().total());
         assertEquals(2, report.sequences().count());
         assertEquals(List.of(1), report.misaligned().map(SequenceAlignment::sequenceIndex).toList());
+    }
+
+    private static AlignmentDetector<String> detectorWith(Tokenizer tokenizer) {
+        return new AlignmentDetector<>(tokenizer, new XmlTrainingData<>(new StringTagProvider("0")));
     }
 
     @Test
@@ -365,7 +461,7 @@ class AlignmentDetectorTest {
         Tokenizer rejecting = input -> {
             throw new InvalidInputException(input, "blank");
         };
-        return new AlignmentDetector<>(rejecting, new XmlTrainingData<>(new StringTagProvider("0")));
+        return detectorWith(rejecting);
     }
 
     static Stream<DetectParameters> sequences() {
