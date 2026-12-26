@@ -15,22 +15,12 @@
  */
 package org.coordinatekit.crf.core.io;
 
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
-import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
-import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
-import java.util.TreeSet;
-import java.util.SortedSet;
-import java.nio.file.NoSuchFileException;
-import java.io.UncheckedIOException;
-import java.io.InputStream;
-import org.junit.jupiter.api.function.Executable;
-import org.jspecify.annotations.Nullable;
-import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.StringTagProvider;
+import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -38,12 +28,17 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -53,11 +48,16 @@ import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertMessa
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.brownFox;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.brownFoxWithExcluded;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.emptyTagProviderMessage;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.lazySleepingDog;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -368,28 +368,6 @@ class XmlTrainingDataValidationTest {
         assertEquals(emptyTagProviderMessage(StringTagProvider.class), exception.getMessage());
     }
 
-    record ValidateEncodingExceptionParameters(String name, Executable action) {}
-
-    static Stream<ValidateEncodingExceptionParameters> validate__encodingException() {
-        return Stream.of(
-                new ValidateEncodingExceptionParameters(
-                        "invalid_utf_8",
-                        () -> noNamespaceData().validate(invalidUtf8Document())
-                ),
-                new ValidateEncodingExceptionParameters(
-                        "unsupported_encoding",
-                        () -> noNamespaceData().validate(unsupportedEncodingDocument())
-                )
-        );
-    }
-
-    @MethodSource
-    @ParameterizedTest
-    void validate__encodingException(ValidateEncodingExceptionParameters parameters) {
-        // ACT & ASSERT //
-        assertThrows(InvalidTrainingDataException.class, parameters.action());
-    }
-
     record ValidateInputFailureParameters(String name, String prefix) {}
 
     static Stream<ValidateInputFailureParameters> validate__inputFailure() {
@@ -505,6 +483,12 @@ class XmlTrainingDataValidationTest {
 
         // ASSERT //
         assertMessageContains(exception, parameters.expectedElement());
+    }
+
+    @Test
+    void validate__invalidUtf8() {
+        // ACT & ASSERT //
+        assertThrows(InvalidTrainingDataException.class, () -> noNamespaceData().validate(invalidUtf8Document()));
     }
 
     @Test
@@ -624,6 +608,18 @@ class XmlTrainingDataValidationTest {
                 "The training data schema could not be compiled: ",
                 parameters.expectedValue()
         );
+    }
+
+    @Test
+    void validate__unsupportedEncoding() {
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> noNamespaceData().validate(unsupportedEncodingDocument())
+        );
+
+        // ASSERT //
+        assertEquals("The training data declares an unsupported encoding: bogus", exception.getMessage());
     }
 
     record ValidDocumentParameters(String name, Supplier<XmlTrainingData<String>> data, String xml) {}

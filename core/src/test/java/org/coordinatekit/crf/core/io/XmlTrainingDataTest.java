@@ -15,21 +15,13 @@
  */
 package org.coordinatekit.crf.core.io;
 
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
-import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
-import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
-import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertMessageContains;
-import org.junit.jupiter.api.function.Executable;
-import java.io.UncheckedIOException;
-import java.io.OutputStream;
-import java.io.InputStream;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
 import org.coordinatekit.crf.core.preprocessing.TrainingSegment;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -41,6 +33,9 @@ import javax.xml.validation.SchemaFactory;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,12 +48,17 @@ import java.util.stream.Stream;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.DOCTYPE_DOCUMENT;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertBrownFox;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertLazySleepingDog;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertMessageContains;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.emptyTagProviderMessage;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -368,10 +368,11 @@ class XmlTrainingDataTest {
     @Test
     void generateSchema__failingOutputStream() {
         // ARRANGE //
+        IOException failure = new IOException("disk full");
         OutputStream output = new OutputStream() {
             @Override
             public void write(int value) throws IOException {
-                throw new IOException("disk full");
+                throw failure;
             }
         };
 
@@ -382,6 +383,7 @@ class XmlTrainingDataTest {
 
         // ASSERT //
         assertMessageContains(exception, "Could not write the training data schema: ");
+        assertSame(failure, exception.getCause());
     }
 
     @Test

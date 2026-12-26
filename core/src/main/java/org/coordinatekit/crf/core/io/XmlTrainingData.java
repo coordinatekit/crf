@@ -612,6 +612,23 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
     }
 
     /**
+     * Translates a reader's failure while checking a file for appending.
+     *
+     * @param path the file being checked, used in the error message
+     * @param exception the reader's failure
+     * @return the exception to throw when the file is malformed
+     * @throws IOException if the file could not be read
+     */
+    private static InvalidTrainingDataException appendFailure(Path path, XMLStreamException exception)
+            throws IOException {
+        IOException inputFailure = nestedInputFailure(exception);
+        if (inputFailure != null) {
+            throw inputFailure;
+        }
+        return new InvalidTrainingDataException("Cannot append to '" + path + "': malformed XML.", exception);
+    }
+
+    /**
      * Opens a training sequence writer that appends to the given file.
      *
      * <p>
@@ -768,10 +785,9 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 writer.close();
             }
         } catch (XMLStreamException e) {
-            throw new UncheckedIOException(
-                    "Could not write the training data schema: " + e.getMessage(),
-                    new IOException(e)
-            );
+            Throwable nested = e.getNestedException();
+            IOException cause = nested instanceof IOException failure ? failure : new IOException(e);
+            throw new UncheckedIOException("Could not write the training data schema: " + e.getMessage(), cause);
         }
     }
 
@@ -1348,7 +1364,13 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
             validator.validate(hardenedSource(input));
         } catch (SAXException e) {
             errorHandler.recordFatal(e);
-        } catch (CharConversionException | UnsupportedEncodingException e) {
+        } catch (UnsupportedEncodingException e) {
+            // The message of an UnsupportedEncodingException is only the encoding name.
+            throw new InvalidTrainingDataException(
+                    "The training data declares an unsupported encoding: " + e.getMessage(),
+                    e
+            );
+        } catch (CharConversionException e) {
             throw new InvalidTrainingDataException("The training data is not well-formed XML: " + e.getMessage(), e);
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read the training data: " + e.getMessage(), e);
@@ -1383,11 +1405,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
             try {
                 reader = factory.createXMLStreamReader(input);
             } catch (XMLStreamException e) {
-                IOException inputFailure = nestedInputFailure(e);
-                if (inputFailure != null) {
-                    throw inputFailure;
-                }
-                throw new InvalidTrainingDataException("Cannot append to '" + path + "': malformed XML.", e);
+                throw appendFailure(path, e);
             }
             try {
                 while (reader.hasNext()) {
@@ -1414,11 +1432,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 }
                 throw new InvalidTrainingDataException("Cannot append to '" + path + "': no root element found.");
             } catch (XMLStreamException e) {
-                IOException inputFailure = nestedInputFailure(e);
-                if (inputFailure != null) {
-                    throw inputFailure;
-                }
-                throw new InvalidTrainingDataException("Cannot append to '" + path + "': malformed XML.", e);
+                throw appendFailure(path, e);
             } finally {
                 try {
                     reader.close();

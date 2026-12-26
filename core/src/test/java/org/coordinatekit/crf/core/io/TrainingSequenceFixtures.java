@@ -15,13 +15,13 @@
  */
 package org.coordinatekit.crf.core.io;
 
-import java.nio.charset.StandardCharsets;
-import java.io.SequenceInputStream;
-import java.io.InputStream;
-import java.io.ByteArrayInputStream;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 
