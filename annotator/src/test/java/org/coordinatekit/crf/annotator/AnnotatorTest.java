@@ -199,6 +199,26 @@ class AnnotatorTest {
         }
     }
 
+    @Test
+    void annotate__invalidUtf8InputThrows(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("input.txt");
+        Files.write(inputFile, new byte[] {'t', 'h', 'e', ' ', (byte) 0xFF, '\n'});
+        Path outputFile = tempDirectory.resolve("output.xml");
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            Annotator<String> annotator = annotatorWith(new ScriptedTaggingInterface<>(), terminal);
+            InvalidInputFileException exception = assertThrows(
+                    InvalidInputFileException.class,
+                    () -> annotator.annotate(inputFile, outputFile)
+            );
+
+            // ASSERT //
+            assertEquals(inputFile + " is not valid UTF-8", exception.getMessage());
+        }
+    }
+
     private static Annotator<String> annotatorWith(TaggingInterface<String> tagging, Terminal terminal) {
         return Annotator.<String>builder()
                 .tagProvider(TAG_PROVIDER)

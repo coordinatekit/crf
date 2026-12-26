@@ -191,6 +191,12 @@ class XmlFeatureConfigurationParserTest {
                         "extractor"
                 ),
                 new ParseExceptionParameters(
+                        "unsupported_encoding",
+                        () -> parse("<?xml version=\"1.0\" encoding=\"bogus\"?><featureExtractors/>"),
+                        FeatureConfigurationParseException.class,
+                        "the configuration declares an unsupported encoding: bogus"
+                ),
+                new ParseExceptionParameters(
                         "no_namespace_rejected",
                         () -> parse("<featureExtractors><extractor type=\"length\"/></featureExtractors>"),
                         FeatureConfigurationParseException.class,

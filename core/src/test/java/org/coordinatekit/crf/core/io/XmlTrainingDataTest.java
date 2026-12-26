@@ -16,12 +16,12 @@
 package org.coordinatekit.crf.core.io;
 
 import org.coordinatekit.crf.core.StringTagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
 import org.coordinatekit.crf.core.preprocessing.TrainingSegment;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -33,6 +33,9 @@ import javax.xml.validation.SchemaFactory;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,12 +48,17 @@ import java.util.stream.Stream;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.DOCTYPE_DOCUMENT;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertBrownFox;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertLazySleepingDog;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertMessageContains;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.emptyTagProviderMessage;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -251,6 +259,14 @@ class XmlTrainingDataTest {
             </crf:Collection>
             """;
 
+    // A document that ends inside its second sequence.
+    // language=XML
+    private static final String TRUNCATED_DOCUMENT = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                <crf:Sequence><Noun>Fox</Noun></crf:Sequence>
+                <crf:Sequence><Noun>Dog</Noun>""";
+
     @TempDir
     Path temporaryDirectory;
 
@@ -340,13 +356,34 @@ class XmlTrainingDataTest {
         );
 
         // ACT //
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        EmptyTagSetException exception = assertThrows(
+                EmptyTagSetException.class,
                 () -> data.generateSchema(new ByteArrayOutputStream())
         );
 
         // ASSERT //
         assertEquals(emptyTagProviderMessage(StringTagProvider.class), exception.getMessage());
+    }
+
+    @Test
+    void generateSchema__failingOutputStream() {
+        // ARRANGE //
+        IOException failure = new IOException("disk full");
+        OutputStream output = new OutputStream() {
+            @Override
+            public void write(int value) throws IOException {
+                throw failure;
+            }
+        };
+
+        XmlTrainingData<String> data = new XmlTrainingData<>(new StringTagProvider(Set.of("Noun"), "Noun"));
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(UncheckedIOException.class, () -> data.generateSchema(output));
+
+        // ASSERT //
+        assertMessageContains(exception, "Could not write the training data schema: ");
+        assertSame(failure, exception.getCause());
     }
 
     @Test
@@ -425,13 +462,77 @@ class XmlTrainingDataTest {
         }
     }
 
+    record ReadEncodingExceptionParameters(String name, Executable action) {}
+
+    static Stream<ReadEncodingExceptionParameters> read__encodingException() {
+        return Stream.of(
+                new ReadEncodingExceptionParameters("invalid_utf_8", () -> readAll(invalidUtf8Document())),
+                new ReadEncodingExceptionParameters(
+                        "unsupported_encoding",
+                        () -> readAll(unsupportedEncodingDocument())
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void read__encodingException(ReadEncodingExceptionParameters parameters) {
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(InvalidTrainingDataException.class, parameters.action());
+
+        // ASSERT //
+        assertMessageContains(exception, "The training data is not well-formed XML: ");
+    }
+
+    record ReadInputFailureParameters(String name, String prefix) {}
+
+    static Stream<ReadInputFailureParameters> read__inputFailure() {
+        return Stream.of(
+                new ReadInputFailureParameters("at_start", ""),
+                new ReadInputFailureParameters("partway_through", TRUNCATED_DOCUMENT)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void read__inputFailure(ReadInputFailureParameters parameters) {
+        // ARRANGE //
+        IOException failure = new IOException("disk error");
+        InputStream input = failingInputStream(parameters.prefix(), failure);
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(UncheckedIOException.class, () -> readAll(input));
+
+        // ASSERT //
+        assertSame(failure, exception.getCause());
+    }
+
+    @Test
+    void read__malformedMessageIsOneLine() {
+        // ARRANGE //
+        InputStream input = new ByteArrayInputStream(TRUNCATED_DOCUMENT.getBytes(StandardCharsets.UTF_8));
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(InvalidTrainingDataException.class, () -> readAll(input));
+
+        // ASSERT //
+        String message = exception.getMessage();
+        assertNotNull(message);
+        assertEquals(1, message.lines().count(), "Expected a one-line message but was: " + message);
+    }
+
     record ReadRejectsParameters(String name, String xml, String expectedMessageSubstring) {}
 
     static Stream<ReadRejectsParameters> read__rejects() {
         return Stream.of(
                 new ReadRejectsParameters("doctype", DOCTYPE_DOCUMENT, "DOCTYPE"),
                 new ReadRejectsParameters("billionLaughs", READ__BILLION_LAUGHS, "DOCTYPE"),
-                new ReadRejectsParameters("undeclaredEntity", READ__UNDECLARED_ENTITY, "xxe")
+                new ReadRejectsParameters("undeclaredEntity", READ__UNDECLARED_ENTITY, "xxe"),
+                new ReadRejectsParameters(
+                        "truncatedDocument",
+                        TRUNCATED_DOCUMENT,
+                        "The training data is not well-formed XML: ParseError at [row,col]:"
+                )
         );
     }
 
@@ -439,12 +540,10 @@ class XmlTrainingDataTest {
     @ParameterizedTest
     void read__rejects(ReadRejectsParameters parameters) {
         // ACT //
-        UncheckedCrfException exception = assertThrows(UncheckedCrfException.class, () -> {
-            try (var sequences = DATA
-                    .read(new ByteArrayInputStream(parameters.xml().getBytes(StandardCharsets.UTF_8)))) {
-                sequences.toList();
-            }
-        });
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> readAll(new ByteArrayInputStream(parameters.xml().getBytes(StandardCharsets.UTF_8)))
+        );
 
         // ASSERT //
         String message = exception.getMessage();
@@ -510,6 +609,12 @@ class XmlTrainingDataTest {
 
             assertEquals(1, actual.size());
             assertBrownFox(actual.getFirst());
+        }
+    }
+
+    private static List<TrainingSequence<String>> readAll(InputStream input) {
+        try (var sequences = DATA.read(input)) {
+            return sequences.toList();
         }
     }
 }

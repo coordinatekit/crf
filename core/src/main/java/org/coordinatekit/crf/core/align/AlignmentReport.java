@@ -15,7 +15,7 @@
  */
 package org.coordinatekit.crf.core.align;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -57,7 +57,10 @@ public interface AlignmentReport<T extends Comparable<T>> {
      * stream-closing rules apply.
      *
      * @return the non-aligned sequences in document order
-     * @throws IOException if the source file cannot be read
+     * @throws IOException if the source file cannot be opened
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
      */
     default Stream<SequenceAlignment<T>> misaligned() throws IOException {
         return sequences().filter(alignment -> !alignment.isAligned());
@@ -67,9 +70,10 @@ public interface AlignmentReport<T extends Comparable<T>> {
      * Streams the per-sequence alignment results in document order.
      *
      * @return a lazy, ordered stream of every sequence's alignment result
-     * @throws IOException if the source file cannot be read
-     * @throws UncheckedCrfException if the XML sequencer reads a file that is not well-formed CRF
-     *         training XML
+     * @throws IOException if the source file cannot be opened
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
      */
     Stream<SequenceAlignment<T>> sequences() throws IOException;
 
@@ -84,7 +88,10 @@ public interface AlignmentReport<T extends Comparable<T>> {
      * Summarizes the file's alignments into a per-status tally.
      *
      * @return the per-status summary
-     * @throws IOException if the source file cannot be read
+     * @throws IOException if the source file cannot be opened
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
      */
     AlignmentSummary summary() throws IOException;
 }

@@ -17,7 +17,11 @@ package org.coordinatekit.crf.core.io;
 
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -90,7 +94,39 @@ final class TrainingSequenceFixtures {
                 + "This can be accomplished by ensuring `tags()` returns a value on `" + providerType.getName() + "`.";
     }
 
+    static InputStream failingInputStream(String prefix, IOException failure) {
+        InputStream failing = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                throw failure;
+            }
+        };
+        return new SequenceInputStream(new ByteArrayInputStream(prefix.getBytes(StandardCharsets.UTF_8)), failing);
+    }
+
+    static InputStream invalidUtf8Document() {
+        // ISO 8859-1 writes U+00FF as the single byte 0xFF, which UTF-8 never contains.
+        return new ByteArrayInputStream("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                    <crf:Sequence><Noun>\u00FF</Noun></crf:Sequence>
+                </crf:Collection>
+                """.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
     static TrainingSequence<String> lazySleepingDog() {
         return TrainingSequence.ofTokens(List.of("Lazy", "Sleeping", "Dog"), List.of("Adjective", "Adjective", "Noun"));
+    }
+
+    static InputStream unsupportedEncodingDocument() {
+        return new ByteArrayInputStream("""
+                <?xml version="1.0" encoding="bogus"?>
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data"/>
+                """.getBytes(StandardCharsets.UTF_8));
     }
 }

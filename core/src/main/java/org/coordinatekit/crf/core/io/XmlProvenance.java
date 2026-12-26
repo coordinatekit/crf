@@ -18,7 +18,6 @@ package org.coordinatekit.crf.core.io;
 import static org.coordinatekit.crf.core.io.XmlTrainingData.CRF_SCHEMA_NAMESPACE_URI;
 import static org.coordinatekit.crf.core.io.XmlTrainingData.PROVENANCE_ELEMENT_NAME;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -63,7 +62,7 @@ final class XmlProvenance {
      * Rejects any attribute on a header element outside the XML Schema instance namespace.
      *
      * @param reader the reader, positioned on the element's start tag
-     * @throws UncheckedCrfException if the element has such an attribute
+     * @throws InvalidTrainingDataException if the element has such an attribute
      */
     private static void checkAttributes(XMLStreamReader reader) {
         for (int index = 0; index < reader.getAttributeCount(); index++) {
@@ -93,7 +92,7 @@ final class XmlProvenance {
      *        a header that has been parsed
      * @param hasHeader whether the first child was a header
      * @throws XMLStreamException if the document is malformed or ends before the root closes
-     * @throws UncheckedCrfException if a later child is a {@code Provenance} element
+     * @throws InvalidTrainingDataException if a later child is a {@code Provenance} element
      */
     static void checkNoLaterHeader(XMLStreamReader reader, boolean hasHeader) throws XMLStreamException {
         if (!hasHeader) {
@@ -196,7 +195,7 @@ final class XmlProvenance {
      * @return {@code true} if the reader is on a child's start tag, {@code false} if it reached the
      *         parent's end tag
      * @throws XMLStreamException if the document is malformed or ends inside the element
-     * @throws UncheckedCrfException if the element contains text
+     * @throws InvalidTrainingDataException if the element contains text
      */
     private static boolean nextHeaderChild(XMLStreamReader reader, String parentName) throws XMLStreamException {
         StringBuilder text = new StringBuilder();
@@ -239,7 +238,7 @@ final class XmlProvenance {
      * @param reader the reader, positioned on the element's start tag
      * @return the parsed provenance, with the reader left on the element's end tag
      * @throws XMLStreamException if the document is malformed
-     * @throws UncheckedCrfException if the header is malformed
+     * @throws InvalidTrainingDataException if the header is malformed
      */
     static Provenance parseProvenance(XMLStreamReader reader) throws XMLStreamException {
         checkAttributes(reader);
@@ -268,10 +267,10 @@ final class XmlProvenance {
      * @param reader the reader, positioned on the element's start tag
      * @return the parsed source, with the reader left on the element's end tag
      * @throws XMLStreamException if the document is malformed
-     * @throws UncheckedCrfException if a child is unknown, duplicated, or not plain text, the element
-     *         has loose text, an element has an unexpected attribute, a value contains a character that
-     *         XML 1.0 does not allow, the name is missing or blank, or the retrieval date cannot be
-     *         parsed
+     * @throws InvalidTrainingDataException if a child is unknown, duplicated, or not plain text, the
+     *         element has loose text, an element has an unexpected attribute, a value contains a
+     *         character that XML 1.0 does not allow, the name is missing or blank, or the retrieval
+     *         date cannot be parsed
      */
     private static ProvenanceSource parseProvenanceSource(XMLStreamReader reader) throws XMLStreamException {
         checkAttributes(reader);
@@ -321,7 +320,7 @@ final class XmlProvenance {
         return source.build();
     }
 
-    private static UncheckedCrfException provenanceFailure(Location location, String problem) {
+    private static InvalidTrainingDataException provenanceFailure(Location location, String problem) {
         return provenanceFailure(location, problem, null);
     }
 
@@ -333,7 +332,7 @@ final class XmlProvenance {
      * @param cause the underlying exception, or {@code null} if there is none
      * @return the exception to throw
      */
-    private static UncheckedCrfException provenanceFailure(
+    private static InvalidTrainingDataException provenanceFailure(
             Location location,
             String problem,
             @Nullable Throwable cause
@@ -341,7 +340,8 @@ final class XmlProvenance {
         int line = location.getLineNumber();
         String position = line < 0 ? "" : " at line " + line + ", column " + location.getColumnNumber();
         String message = "Invalid provenance header" + position + ": " + problem + ".";
-        return cause == null ? new UncheckedCrfException(message) : new UncheckedCrfException(message, cause);
+        return cause == null ? new InvalidTrainingDataException(message)
+                : new InvalidTrainingDataException(message, cause);
     }
 
     /**
@@ -350,8 +350,8 @@ final class XmlProvenance {
      * @param reader the reader, positioned on the element's start tag
      * @return the verbatim text, with the reader left on the element's end tag
      * @throws XMLStreamException if the document is malformed
-     * @throws UncheckedCrfException if the element has an unexpected attribute or a child element, or
-     *         its stripped text contains a character that XML 1.0 does not allow
+     * @throws InvalidTrainingDataException if the element has an unexpected attribute or a child
+     *         element, or its stripped text contains a character that XML 1.0 does not allow
      */
     private static String readProvenanceText(XMLStreamReader reader) throws XMLStreamException {
         checkAttributes(reader);

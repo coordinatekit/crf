@@ -106,8 +106,9 @@ public final class RetokenizeRunner {
      * @param configuration the parser-free retokenize configuration
      * @param factory the factory that constructs the reviewer from the configuration and terminal
      * @return the process exit code
-     * @throws IOException if the terminal cannot be opened or closed, or reading the input or writing
-     *         the output fails
+     * @throws IOException if the terminal cannot be opened or closed, the input cannot be opened, or
+     *         writing the output fails
+     * @throws java.io.UncheckedIOException if reading the input fails after it is opened
      */
     public static int run(RetokenizeConfiguration configuration, ReviewerFactory factory) throws IOException {
         Objects.requireNonNull(configuration, "configuration must not be null");

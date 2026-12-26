@@ -18,7 +18,6 @@ package org.coordinatekit.crf.core.tag;
 import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
@@ -60,9 +59,9 @@ public interface CrfTaggerLoader {
      *
      * <p>
      * An implementation signals an expected failure, such as a file that is not a valid model, with an
-     * {@link UncheckedCrfException} or an unchecked exception implementing {@link CrfInputException} or
-     * {@link CrfConfigurationException}. A caller may report either to a user without a stack trace. It
-     * lets every other exception propagate, including an {@link IOException}.
+     * unchecked exception implementing {@link CrfInputException} or {@link CrfConfigurationException}.
+     * A caller may report it to a user without a stack trace. It lets every other exception propagate,
+     * including an {@link IOException}.
      *
      * @param <T> the tag type, bound by {@code tagProvider}
      * @param modelPath the path to the serialized model file

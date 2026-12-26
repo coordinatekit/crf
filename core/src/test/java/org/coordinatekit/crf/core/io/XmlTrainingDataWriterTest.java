@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.core.io;
 
 import org.coordinatekit.crf.core.StringTagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.preprocessing.TrainingSegment;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -199,7 +198,7 @@ class XmlTrainingDataWriterTest {
         String originalContent = Files.readString(file);
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(UncheckedCrfException.class, () -> {
+        InvalidTrainingDataException exception = assertThrows(InvalidTrainingDataException.class, () -> {
             try (var writer = DATA.appendingWriter(file)) {
                 assertNotNull(writer);
                 fail();
@@ -295,6 +294,14 @@ class XmlTrainingDataWriterTest {
         try (var sequences = DATA.read(file)) {
             assertTrue(sequences.findAny().isEmpty());
         }
+    }
+
+    @Test
+    void appendingWriter__readFailurePropagates() {
+        // A directory opens as a stream and then fails on the first read, which must not be reported
+        // as malformed XML.
+        // ACT & ASSERT //
+        assertThrows(IOException.class, () -> DATA.appendingWriter(temporaryDirectory).close());
     }
 
     @ParameterizedTest(name = "preCreate={0}")

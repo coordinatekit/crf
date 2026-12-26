@@ -18,7 +18,7 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
@@ -460,7 +460,7 @@ class RetokenizeReviewerTest {
         // ACT //
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer<String> reviewer = reviewerWith(tagging, terminal);
-            assertThrows(UncheckedCrfException.class, () -> reviewer.review(inputFile, outputFile));
+            assertThrows(InvalidTrainingDataException.class, () -> reviewer.review(inputFile, outputFile));
         }
 
         // ASSERT //

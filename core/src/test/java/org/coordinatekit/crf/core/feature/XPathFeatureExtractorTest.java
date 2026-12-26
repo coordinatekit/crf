@@ -15,9 +15,10 @@
  */
 package org.coordinatekit.crf.core.feature;
 
-import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.core.InputSequence;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.xml.sax.SAXException;
@@ -25,14 +26,18 @@ import org.xml.sax.SAXException;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.xpath.XPathExpressionException;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.junit.jupiter.api.Assertions.*;
 
 class XPathFeatureExtractorTest {
@@ -51,6 +56,97 @@ class XPathFeatureExtractorTest {
                 <child>direct</child>
             </root>
             """;
+
+    record BuilderExceptionParameters(String name, Executable action, String expectedMessagePrefix) {}
+
+    static Stream<BuilderExceptionParameters> builder__exception() {
+        return Stream.of(
+                new BuilderExceptionParameters(
+                        "malformed_xml",
+                        () -> XPathFeatureExtractor.builder(stringResource("<root>").get(), "/root/item").build(),
+                        "The dictionary is not well-formed XML: "
+                ),
+                new BuilderExceptionParameters(
+                        "unsupported_encoding",
+                        () -> XPathFeatureExtractor
+                                .builder(
+                                        stringResource("<?xml version=\"1.0\" encoding=\"bogus\"?><root/>").get(),
+                                        "/root/item"
+                                )
+                                .build(),
+                        "The dictionary declares an unsupported encoding: bogus"
+                ),
+                new BuilderExceptionParameters(
+                        "invalid_utf8",
+                        () -> XPathFeatureExtractor.builder(
+                                new ByteArrayInputStream("<root>\u00ff</root>".getBytes(StandardCharsets.ISO_8859_1)),
+                                "/root/item"
+                        ).build(),
+                        "The dictionary is not well-formed XML: "
+                ),
+                new BuilderExceptionParameters(
+                        "invalid_expression",
+                        () -> XPathFeatureExtractor.builder(stringResource("<root/>").get(), "///").build(),
+                        "The dictionary XPath expression is invalid: "
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void builder__exception(BuilderExceptionParameters parameters) {
+        // ACT //
+        InvalidDictionaryException exception = assertThrows(InvalidDictionaryException.class, parameters.action());
+
+        // ASSERT //
+        String message = exception.getMessage();
+        assertNotNull(message);
+        assertTrue(message.startsWith(parameters.expectedMessagePrefix()), "unexpected message: " + message);
+    }
+
+    @Test
+    void builder__failingInputStream() {
+        // ARRANGE //
+        IOException failure = new IOException("disk error");
+        InputStream input = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                throw failure;
+            }
+        };
+        XPathFeatureExtractor.Builder builder = XPathFeatureExtractor.builder(input, "/root/item");
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(UncheckedIOException.class, builder::build);
+
+        // ASSERT //
+        assertSame(failure, exception.getCause());
+    }
+
+    @Test
+    void builder__malformedDictionaryPrintsNothing() {
+        // ARRANGE //
+        XPathFeatureExtractor.Builder builder = XPathFeatureExtractor
+                .builder(stringResource("<root>").get(), "/root/item");
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        PrintStream originalError = System.err;
+
+        // ACT //
+        try {
+            System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+            assertThrows(InvalidDictionaryException.class, builder::build);
+        } finally {
+            System.setErr(originalError);
+        }
+
+        // ASSERT //
+        assertEquals("", captured.toString(StandardCharsets.UTF_8));
+    }
 
     static Supplier<InputStream> classpathResource(String resourceName) {
         InputStream inputStream = XPathFeatureExtractorTest.class.getResourceAsStream(resourceName);

@@ -19,6 +19,7 @@ import static org.coordinatekit.crf.core.feature.configuration.BuiltInFactorySup
 import static org.coordinatekit.crf.core.feature.configuration.BuiltInFactorySupport.render;
 import static org.coordinatekit.crf.core.feature.configuration.BuiltInFactorySupport.resourceUrl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.core.feature.configuration.FeatureExtractorNode;
@@ -39,6 +40,48 @@ import java.util.stream.Stream;
 class LookupFeatureExtractorFactoryTest {
     private static final URL BASE = resourceUrl("/org/coordinatekit/crf/core/feature/configuration/states.xml");
 
+    record CreateExceptionParameters(String name, String dictionary, String xpath, String expectedCausePrefix) {}
+
+    static Stream<CreateExceptionParameters> create__exception() {
+        return Stream.of(
+                new CreateExceptionParameters(
+                        "malformed_dictionary",
+                        "malformed.txt",
+                        "/states/state",
+                        "The dictionary is not well-formed XML: "
+                ),
+                new CreateExceptionParameters(
+                        "xpath_selects_no_nodes",
+                        "states.xml",
+                        "count(/states/state)",
+                        "The dictionary XPath expression is invalid: "
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void create__exception(CreateExceptionParameters parameters) throws MalformedURLException, URISyntaxException {
+        // ARRANGE //
+        FeatureExtractorNode node = FeatureExtractorNodes.builder("lookup")
+                .parameter("dictionary", parameters.dictionary())
+                .parameter("xpath", parameters.xpath())
+                .parameter("name", "STATE")
+                .build();
+
+        // ACT //
+        FeatureConfigurationException exception = assembleThrows(BASE, node);
+
+        // ASSERT //
+        String expectedPrefix = "extractor 'lookup' — parameter 'dictionary' could not be loaded: "
+                + BASE.toURI().resolve(parameters.dictionary()).toURL() + ": " + parameters.expectedCausePrefix();
+        String message = exception.getMessage();
+        assertNotNull(message);
+        assertTrue(message.startsWith(expectedPrefix), "unexpected message: " + message);
+        assertEquals("lookup", exception.extractorType());
+        assertTrue(exception.sourceLocation().isEmpty());
+    }
+
     @Test
     void create__invalidXPathThrowsLocatedException() {
         // ARRANGE //
@@ -56,28 +99,6 @@ class LookupFeatureExtractorFactoryTest {
                 "extractor 'lookup' — parameter 'xpath' is not a valid XPath expression: '/states/state['",
                 exception.getMessage()
         );
-    }
-
-    @Test
-    void create__malformedDictionaryThrowsLocatedException() {
-        // ARRANGE //
-        FeatureExtractorNode node = FeatureExtractorNodes.builder("lookup")
-                .parameter("dictionary", "malformed.txt")
-                .parameter("xpath", "/states/state")
-                .parameter("name", "STATE")
-                .build();
-
-        // ACT //
-        FeatureConfigurationException exception = assembleThrows(BASE, node);
-
-        // ASSERT //
-        String message = exception.getMessage();
-        assertTrue(
-                message != null && message.contains("is not well-formed XML"),
-                "message should report the malformed dictionary; was: " + message
-        );
-        assertEquals("lookup", exception.extractorType());
-        assertTrue(exception.sourceLocation().isEmpty());
     }
 
     @Test

@@ -38,7 +38,12 @@ public interface CrfTrainer {
      *
      * @param trainingPath the path to the training data file
      * @param modelPath the path where the trained model should be saved
-     * @throws IOException if an error occurs during training or model serialization
+     * @throws IOException if a training data file cannot be opened, or an error occurs during training
+     *         or model serialization
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the XML sequencer reads a
+     *         file that is not well-formed CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read a training data file
+     *         after opening it
      */
     default void train(Path trainingPath, Path modelPath) throws IOException {
         train(Collections.singleton(trainingPath), modelPath);
@@ -50,7 +55,12 @@ public interface CrfTrainer {
      *
      * @param trainingPaths the paths to the training data files
      * @param modelPath the path where the trained model should be saved
-     * @throws IOException if an error occurs during training or model serialization
+     * @throws IOException if a training data file cannot be opened, or an error occurs during training
+     *         or model serialization
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the XML sequencer reads a
+     *         file that is not well-formed CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read a training data file
+     *         after opening it
      */
     void train(Collection<Path> trainingPaths, Path modelPath) throws IOException;
 }

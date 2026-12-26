@@ -98,6 +98,7 @@ public final class AnnotatorRunner {
      * @return the process exit code
      * @throws IOException if the terminal cannot be opened or closed, or reading the input or writing
      *         the output fails
+     * @throws java.io.UncheckedIOException if reading the existing output fails after it is opened
      */
     public static int run(AnnotatorConfiguration configuration, AnnotatorFactory factory) throws IOException {
         Objects.requireNonNull(configuration, "configuration must not be null");

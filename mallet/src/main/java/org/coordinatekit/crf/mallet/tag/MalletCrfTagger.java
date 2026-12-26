@@ -22,7 +22,6 @@ import cc.mallet.types.FeatureVector;
 import cc.mallet.types.FeatureVectorSequence;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
@@ -33,6 +32,7 @@ import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.tag.TaggedTokenizations;
+import org.coordinatekit.crf.core.util.DeserializationException;
 import org.coordinatekit.crf.core.util.Serializables;
 import org.jspecify.annotations.NullMarked;
 
@@ -78,7 +78,8 @@ public final class MalletCrfTagger<T extends Comparable<T>> implements CrfTagger
      * @param tagProvider the provider that decodes tag names from the model into typed tag values
      * @param tokenizer the tokenizer used to split input text into tokens
      * @throws IOException if the model file cannot be read
-     * @throws UncheckedCrfException if the model class cannot be found during deserialization
+     * @throws DeserializationException if the file is not a serialized model, or it contains a class
+     *         that is missing or not allowed in a model
      */
     public MalletCrfTagger(
             FeatureExtractor featureExtractor,

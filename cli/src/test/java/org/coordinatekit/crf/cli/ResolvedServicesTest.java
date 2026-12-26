@@ -77,7 +77,7 @@ class ResolvedServicesTest {
 
         // ASSERT //
         assertEquals(
-                "failed to load the model from " + model + ": the file is not a valid MALLET CRF model",
+                "failed to load the model from " + model + ": The file could not be deserialized: java.io.EOFException",
                 exception.getMessage()
         );
     }
