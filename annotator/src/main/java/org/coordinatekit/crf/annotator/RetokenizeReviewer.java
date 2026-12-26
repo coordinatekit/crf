@@ -22,6 +22,7 @@ import org.coordinatekit.crf.core.align.AlignmentDetector;
 import org.coordinatekit.crf.core.align.AlignmentStatus;
 import org.coordinatekit.crf.core.align.AlignmentStrategy;
 import org.coordinatekit.crf.core.align.SequenceAlignment;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -149,10 +150,10 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
          * Builds the reviewer.
          *
          * @return a new {@link RetokenizeReviewer}
+         * @throws EmptyTagSetException if the supplied {@link TagProvider#tags()} set is empty
          * @throws IllegalStateException if {@link #tagProvider(TagProvider) tagProvider},
          *         {@link #taggingInterface(TaggingInterface) taggingInterface}, {@link #terminal(Terminal)
-         *         terminal}, or {@link #tokenizer(Tokenizer) tokenizer} have not been set, or if the
-         *         supplied {@link TagProvider#tags()} set is empty
+         *         terminal}, or {@link #tokenizer(Tokenizer) tokenizer} have not been set
          */
         public RetokenizeReviewer<T> build() {
             if (tagProvider == null) {
@@ -164,7 +165,13 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
             } else if (tokenizer == null) {
                 throw new IllegalStateException("tokenizer must be set");
             } else if (tagProvider.tags().isEmpty()) {
-                throw new IllegalStateException("tagProvider.tags() must not be empty");
+                throw new EmptyTagSetException(
+                        String.format(
+                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                        + " `tags()` returns a value on `%s`.",
+                                tagProvider.getClass().getName()
+                        )
+                );
             }
 
             return new RetokenizeReviewer<>(this);

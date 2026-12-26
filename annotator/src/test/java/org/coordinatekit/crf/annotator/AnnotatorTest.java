@@ -19,6 +19,7 @@ import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -268,8 +269,12 @@ class AnnotatorTest {
                                 .terminal(quietTerminal())
                                 .tokenizer(new WhitespaceTokenizer())
                                 .build(),
-                        IllegalStateException.class,
-                        "tagProvider.tags() must not be empty"
+                        EmptyTagSetException.class,
+                        String.format(
+                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                        + " `tags()` returns a value on `%s`.",
+                                StringTagProvider.class.getName()
+                        )
                 ),
                 new BuilderExceptionParameters(
                         "no_tokenizer_no_tagger",

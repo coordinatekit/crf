@@ -39,6 +39,7 @@ import org.coordinatekit.crf.annotator.TaggingAction;
 import org.coordinatekit.crf.annotator.TaggingResult;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
@@ -286,7 +287,14 @@ class TerminalTaggingInterfaceTest {
                                 .terminal(terminal)
                                 .build();
                     }
-                }, IllegalStateException.class, "tagProvider.tags() must not be empty")
+                },
+                        EmptyTagSetException.class,
+                        String.format(
+                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                        + " `tags()` returns a value on `%s`.",
+                                emptyTagProvider().getClass().getName()
+                        )
+                )
         );
     }
 

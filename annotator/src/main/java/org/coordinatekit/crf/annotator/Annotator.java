@@ -18,6 +18,7 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -134,11 +135,12 @@ public final class Annotator<T extends Comparable<T>> {
          * Builds the annotator.
          *
          * @return a new {@link Annotator}
+         * @throws EmptyTagSetException if the supplied {@link TagProvider#tags()} set is empty
          * @throws IllegalStateException if {@link #tagProvider(TagProvider) tagProvider},
          *         {@link #taggingInterface(TaggingInterface) taggingInterface}, or
-         *         {@link #terminal(Terminal) terminal} have not been set; if neither a
+         *         {@link #terminal(Terminal) terminal} have not been set; or if neither a
          *         {@link #tokenizer(Tokenizer) tokenizer} nor a {@link #tagger(CrfTagger) tagger} has been
-         *         set; or if the supplied {@link TagProvider#tags()} set is empty
+         *         set
          */
         public Annotator<T> build() {
             if (tagProvider == null) {
@@ -148,7 +150,13 @@ public final class Annotator<T extends Comparable<T>> {
             } else if (terminal == null) {
                 throw new IllegalStateException("terminal must be set");
             } else if (tagProvider.tags().isEmpty()) {
-                throw new IllegalStateException("tagProvider.tags() must not be empty");
+                throw new EmptyTagSetException(
+                        String.format(
+                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                        + " `tags()` returns a value on `%s`.",
+                                tagProvider.getClass().getName()
+                        )
+                );
             } else if (tokenizer == null && tagger == null) {
                 throw new IllegalStateException("at least one of tokenizer or tagger must be set");
             }
