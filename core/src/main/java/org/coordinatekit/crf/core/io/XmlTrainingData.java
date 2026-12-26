@@ -102,6 +102,7 @@ import java.util.stream.StreamSupport;
  * <p>
  * A file may carry one {@code <crf:Provenance>} header, the first child of the root, recording
  * where its data came from. {@link #readProvenance(InputStream)} reads it,
+ * {@link #readProvenanceStrictly(InputStream)} also rejects a header that is misplaced or repeated,
  * {@link #writer(OutputStream, Provenance)} and {@link #creatingWriter(Path, Provenance)} write it
  * into a new document, and {@link #read(InputStream)} ignores it:
  *
@@ -1109,6 +1110,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * large file is therefore cheap to query, and a file that lacks its root close tag is still
      * readable when the root has a child element. The header's elements are matched by local name in
      * any namespace. The order of its children is left to {@link #validate(InputStream)} to check.
+     * {@link #readProvenanceStrictly(InputStream)} also examines the root's later children.
      *
      * <p>
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
@@ -1127,26 +1129,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *         text, an unexpected attribute, or a character that XML 1.0 does not allow
      */
     public Optional<Provenance> readProvenance(InputStream input) {
-        try {
-            XMLStreamReader reader = newHardenedInputFactory().createXMLStreamReader(input);
-            try {
-                int event = reader.next();
-                while (event != XMLStreamConstants.START_ELEMENT) {
-                    if (event == XMLStreamConstants.DTD) {
-                        throw new UncheckedCrfException(DOCTYPE_REJECTED_MESSAGE);
-                    }
-                    event = reader.next();
-                }
-                if (XmlProvenance.nextChildElement(reader) && PROVENANCE_ELEMENT_NAME.equals(reader.getLocalName())) {
-                    return Optional.of(XmlProvenance.parseProvenance(reader));
-                }
-                return Optional.empty();
-            } finally {
-                closeReader(reader);
-            }
-        } catch (XMLStreamException e) {
-            throw new UncheckedCrfException(e);
-        }
+        return readProvenanceHeader(input, false);
     }
 
     /**
@@ -1163,6 +1146,89 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
     public Optional<Provenance> readProvenance(Path path) throws IOException {
         try (InputStream input = Files.newInputStream(path)) {
             return readProvenance(input);
+        }
+    }
+
+    /**
+     * Reads the provenance header from the root's first child element.
+     *
+     * @param input the input stream to read the document from, which is left open
+     * @param checkLaterChildren whether to read on to the root close tag and reject a
+     *        {@code Provenance} element among the later children
+     * @return the header, or an empty optional if the root's first child is not a {@code Provenance}
+     *         element
+     * @throws UncheckedCrfException if the document cannot be parsed as far as it is read, carries a
+     *         DOCTYPE declaration, has a malformed header, or fails the check of the later children
+     */
+    private static Optional<Provenance> readProvenanceHeader(InputStream input, boolean checkLaterChildren) {
+        try {
+            XMLStreamReader reader = newHardenedInputFactory().createXMLStreamReader(input);
+            try {
+                int event = reader.next();
+                while (event != XMLStreamConstants.START_ELEMENT) {
+                    if (event == XMLStreamConstants.DTD) {
+                        throw new UncheckedCrfException(DOCTYPE_REJECTED_MESSAGE);
+                    }
+                    event = reader.next();
+                }
+                if (!XmlProvenance.nextChildElement(reader)) {
+                    return Optional.empty();
+                }
+                boolean hasHeader = PROVENANCE_ELEMENT_NAME.equals(reader.getLocalName());
+                Optional<Provenance> header = hasHeader ? Optional.of(XmlProvenance.parseProvenance(reader))
+                        : Optional.empty();
+                if (checkLaterChildren) {
+                    XmlProvenance.checkNoLaterHeader(reader, hasHeader);
+                }
+                return header;
+            } finally {
+                closeReader(reader);
+            }
+        } catch (XMLStreamException e) {
+            throw new UncheckedCrfException(e);
+        }
+    }
+
+    /**
+     * Reads the provenance header of a training data document, rejecting a header that is misplaced or
+     * repeated.
+     *
+     * <p>
+     * Every child of the root is examined, so this suits a caller that rewrites the document and would
+     * otherwise lose a header that {@link #readProvenance(InputStream)} does not see. The document must
+     * be complete through its root close tag.
+     *
+     * <p>
+     * The input stream is left open for the caller to close. The parser reads ahead, so the position it
+     * is left at is unspecified.
+     *
+     * @param input the input stream to read the document from
+     * @return the header, or an empty optional if the document has none
+     * @throws UncheckedCrfException if {@link #readProvenance(InputStream)} would reject the document,
+     *         the header is not the root's first child, there is a second header, or the XML is
+     *         malformed before the root closes
+     */
+    public Optional<Provenance> readProvenanceStrictly(InputStream input) {
+        return readProvenanceHeader(input, true);
+    }
+
+    /**
+     * Reads the provenance header of a training data file, rejecting a header that is misplaced or
+     * repeated.
+     *
+     * <p>
+     * This reads as {@link #readProvenanceStrictly(InputStream)} does and closes the file before
+     * returning.
+     *
+     * @param path the path to the training data file
+     * @return the header, or an empty optional if the file has none
+     * @throws IOException if the file cannot be opened or closed
+     * @throws UncheckedCrfException if the file or its header is malformed, or the header is misplaced
+     *         or repeated
+     */
+    public Optional<Provenance> readProvenanceStrictly(Path path) throws IOException {
+        try (InputStream input = Files.newInputStream(path)) {
+            return readProvenanceStrictly(input);
         }
     }
 

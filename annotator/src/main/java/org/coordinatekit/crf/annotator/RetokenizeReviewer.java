@@ -45,7 +45,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -400,6 +399,23 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     }
 
     /**
+     * Opens the writer for the reviewed output.
+     *
+     * @param xml the factory for the writer
+     * @param outputFile the absent or empty file to write
+     * @param provenance the input's header to start the output with, or {@code null} if it has none
+     * @return a writer positioned for the first sequence
+     * @throws IOException if the file cannot be opened or written
+     */
+    private TrainingSequenceWriter<T> openOutput(
+            XmlTrainingData<T> xml,
+            Path outputFile,
+            @Nullable Provenance provenance
+    ) throws IOException {
+        return provenance == null ? xml.appendingWriter(outputFile) : xml.creatingWriter(outputFile, provenance);
+    }
+
+    /**
      * Presents a misaligned sequence for re-tagging, freshly re-tokenized from its surface.
      *
      * <p>
@@ -462,7 +478,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      *
      * <p>
      * A {@code <crf:Provenance>} header in the input is carried over to the output. It is carried over
-     * by value, so comments and formatting inside it are not.
+     * by value, so comments and formatting inside it are not. A header that is not the root's first
+     * child, or a second one, fails the review before the output is created.
      *
      * @param inputFile the XML training-data file to review
      * @param outputFile the XML training-data file to write the corrected dataset to; must be absent or
@@ -471,7 +488,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      *         path, or {@code outputFile} already exists and is non-empty
      * @throws IOException if reading the input or writing the output fails
      * @throws org.coordinatekit.crf.core.UncheckedCrfException if the input or its provenance header is
-     *         malformed
+     *         malformed, or the input has a misplaced or second header
      */
     public void review(Path inputFile, Path outputFile) throws IOException {
         Objects.requireNonNull(inputFile, "inputFile must not be null");
@@ -479,14 +496,15 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         validateFreshPass(inputFile, outputFile);
 
         XmlTrainingData<T> xml = new XmlTrainingData<>(tagProvider);
-        // Read ahead of creating the output, so a malformed header fails before anything is written.
-        Optional<Provenance> provenance = xml.readProvenance(inputFile);
+        // Read ahead of creating the output, so a malformed, misplaced, or second header fails before
+        // anything is written.
+        @Nullable
+        Provenance provenance = xml.readProvenanceStrictly(inputFile).orElse(null);
         AlignmentDetector<T> detector = new AlignmentDetector<>(tokenizer, xml, alignmentStrategy);
         ReviewSummary summary = new ReviewSummary(countSequences(xml, inputFile));
 
-        try (TrainingSequenceWriter<T> writer = provenance.isPresent()
-                ? xml.creatingWriter(outputFile, provenance.get())
-                : xml.appendingWriter(outputFile); Stream<TrainingSequence<T>> stream = xml.read(inputFile)) {
+        try (TrainingSequenceWriter<T> writer = openOutput(xml, outputFile, provenance);
+                Stream<TrainingSequence<T>> stream = xml.read(inputFile)) {
             int index = 0;
             boolean exited = false;
             for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); index++) {

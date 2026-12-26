@@ -19,6 +19,8 @@ import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.io.Provenance;
+import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
@@ -52,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -523,6 +526,34 @@ class AnnotatorTest {
         try (Stream<TrainingSequence<String>> stream = xml.read(outputFile)) {
             return stream.toList();
         }
+    }
+
+    @Test
+    void resume__keepsProvenanceHeader(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, INPUT_LINES);
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = prepopulateTwoLinesAndScriptThreeAccepts(outputFile);
+        // A string edit, because the documented way to add a header is by hand after a session.
+        String header = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source></crf:Provenance>\n    ";
+        Files.writeString(
+                outputFile,
+                Files.readString(outputFile).replaceFirst("<crf:Sequence>", header + "<crf:Sequence>")
+        );
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            annotatorWith(tagging, terminal).annotate(inputFile, outputFile);
+        }
+
+        // ASSERT //
+        assertEquals(
+                Optional.of(Provenance.builder().addSource(ProvenanceSource.builder("Portal").build()).build()),
+                new XmlTrainingData<>(TAG_PROVIDER).readProvenance(outputFile)
+        );
+        assertEquals(3, tagging.presented.size());
+        assertEquals(List.of("the", "lazy", "dog"), tokensOf(tagging.presented.getFirst()));
+        assertEquals(INPUT_TOKENS, readOutput(outputFile).stream().map(AnnotatorTest::tokensOf).toList());
     }
 
     @Test

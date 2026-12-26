@@ -535,6 +535,106 @@ class XmlTrainingDataProvenanceTest {
         parameters.assertion().accept(exception);
     }
 
+    static Stream<ReadProvenanceParameters> readProvenanceStrictly__reads() {
+        Provenance minimal = Provenance.builder().addSource(ProvenanceSource.builder("Portal").build()).build();
+        String minimalHeader = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source></crf:Provenance>";
+        return Stream.of(
+                new ReadProvenanceParameters("header_first", document(minimalHeader + SEQUENCE), minimal),
+                new ReadProvenanceParameters("no_header", document(SEQUENCE), null),
+                new ReadProvenanceParameters("empty_root", document(""), null),
+                new ReadProvenanceParameters(
+                        "provenance_inside_sequence",
+                        document(SEQUENCE + "<crf:Sequence><crf:Provenance/></crf:Sequence>"),
+                        null
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readProvenanceStrictly__reads(ReadProvenanceParameters parameters) {
+        // ACT //
+        Optional<Provenance> actual = data().readProvenanceStrictly(inputStream(parameters.xml()));
+
+        // ASSERT //
+        assertEquals(Optional.ofNullable(parameters.expected()), actual);
+    }
+
+    static Stream<MalformedHeaderParameters> readProvenanceStrictly__strayHeader() {
+        String misplaced = "element 'Provenance' must be the first child of the root element.";
+        String duplicate = "duplicate element 'Provenance'.";
+        return Stream.of(
+                new MalformedHeaderParameters(
+                        "after_sequence",
+                        document("\n" + SEQUENCE + "\n<crf:Provenance/>"),
+                        "Invalid provenance header at line 4, column 18: " + misplaced
+                ),
+                new MalformedHeaderParameters(
+                        "second_after_first",
+                        document("\n<crf:Provenance/>\n<crf:Provenance/>"),
+                        "Invalid provenance header at line 4, column 18: " + duplicate
+                ),
+                new MalformedHeaderParameters(
+                        "second_after_sequence",
+                        document("\n<crf:Provenance/>\n" + SEQUENCE + "\n<crf:Provenance/>"),
+                        "Invalid provenance header at line 5, column 18: " + duplicate
+                ),
+                new MalformedHeaderParameters(
+                        "misplaced_without_prefix",
+                        document("\n" + SEQUENCE + "\n<Provenance/>"),
+                        "Invalid provenance header at line 4, column 14: " + misplaced
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readProvenanceStrictly__strayHeader(MalformedHeaderParameters parameters) {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+
+        // ACT //
+        UncheckedCrfException exception = assertThrows(
+                UncheckedCrfException.class,
+                () -> data.readProvenanceStrictly(inputStream(parameters.xml()))
+        );
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    static Stream<UnparseableParameters> readProvenanceStrictly__unparseable() {
+        String minimalHeader = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source></crf:Provenance>";
+        return Stream.of(
+                new UnparseableParameters(
+                        "missing_root_close_tag",
+                        ROOT_OPEN + minimalHeader,
+                        exception -> assertInstanceOf(XMLStreamException.class, exception.getCause())
+                ),
+                new UnparseableParameters(
+                        "doctype",
+                        DOCTYPE_DOCUMENT,
+                        exception -> assertMessageContains(exception, "DOCTYPE")
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readProvenanceStrictly__unparseable(UnparseableParameters parameters) {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+
+        // ACT //
+        UncheckedCrfException exception = assertThrows(
+                UncheckedCrfException.class,
+                () -> data.readProvenanceStrictly(inputStream(parameters.xml()))
+        );
+
+        // ASSERT //
+        parameters.assertion().accept(exception);
+    }
+
     private static Provenance specialCharacterProvenance() {
         return Provenance.builder()
                 .addSource(

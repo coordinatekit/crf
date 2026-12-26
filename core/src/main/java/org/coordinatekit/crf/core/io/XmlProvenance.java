@@ -83,6 +83,36 @@ final class XmlProvenance {
     }
 
     /**
+     * Rejects a {@code Provenance} element among the root's children after the first, matched by local
+     * name in any namespace.
+     *
+     * <p>
+     * A {@code Provenance} element nested inside another child is not a header and is ignored.
+     *
+     * @param reader the reader, positioned on the first child's start tag, or on its end tag if it was
+     *        a header that has been parsed
+     * @param hasHeader whether the first child was a header
+     * @throws XMLStreamException if the document is malformed or ends before the root closes
+     * @throws UncheckedCrfException if a later child is a {@code Provenance} element
+     */
+    static void checkNoLaterHeader(XMLStreamReader reader, boolean hasHeader) throws XMLStreamException {
+        if (!hasHeader) {
+            skipElement(reader);
+        }
+        while (nextChildElement(reader)) {
+            if (PROVENANCE_ELEMENT_NAME.equals(reader.getLocalName())) {
+                throw provenanceFailure(
+                        reader.getLocation(),
+                        hasHeader ? "duplicate element '" + PROVENANCE_ELEMENT_NAME + "'"
+                                : "element '" + PROVENANCE_ELEMENT_NAME
+                                        + "' must be the first child of the root element"
+                );
+            }
+            skipElement(reader);
+        }
+    }
+
+    /**
      * Returns a header value as the builders hold it, stripped and with its line breaks normalized.
      *
      * @param field the name of the value, used in the exception message
@@ -352,6 +382,27 @@ final class XmlProvenance {
                 default -> {
                     // Ignore comments, processing instructions, and other event types.
                 }
+            }
+        }
+    }
+
+    /**
+     * Advances to the end tag of the element the reader is on.
+     *
+     * <p>
+     * This counts depth rather than recursing, because the input decides how deeply elements nest.
+     *
+     * @param reader the reader, positioned on the element's start tag
+     * @throws XMLStreamException if the document is malformed or ends inside the element
+     */
+    private static void skipElement(XMLStreamReader reader) throws XMLStreamException {
+        int depth = 1;
+        while (depth > 0) {
+            int event = reader.next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                depth++;
+            } else if (event == XMLStreamConstants.END_ELEMENT) {
+                depth--;
             }
         }
     }

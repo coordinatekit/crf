@@ -299,8 +299,9 @@ A training file can say where its data came from in a `<crf:Provenance>` header.
 The header is for people reading the file, and training ignores it.
 
 `crf` does not write one, so add it by hand after a session. It goes directly
-after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`. A
-header anywhere else is not read, and `retokenize` drops it:
+after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`.
+`retokenize` stops with an error if it finds a header anywhere else, or a second
+one:
 
 ```xml
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">

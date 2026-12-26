@@ -426,16 +426,34 @@ class RetokenizeReviewerTest {
         assertEquals(List.of("Smith", ",", "Jones"), tokensOf(readOutput(outputFile).getFirst()));
     }
 
-    @Test
-    void provenance__malformedThrowsBeforePrompt(@TempDir Path tempDirectory) throws Exception {
+    record ProvenanceInvalidThrowsBeforePromptParameters(String name, String body) {}
+
+    static Stream<ProvenanceInvalidThrowsBeforePromptParameters> provenance__invalidThrowsBeforePrompt() {
+        String header = "<crf:Provenance><crf:Notes>n</crf:Notes></crf:Provenance>";
+        String sequence = "<crf:Sequence><NN>Smith,</NN></crf:Sequence>";
+        return Stream.of(
+                new ProvenanceInvalidThrowsBeforePromptParameters(
+                        "malformed",
+                        "<crf:Provenance><crf:Source/></crf:Provenance>" + sequence
+                ),
+                new ProvenanceInvalidThrowsBeforePromptParameters("misplaced", sequence + header),
+                new ProvenanceInvalidThrowsBeforePromptParameters("second_header", header + header + sequence)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void provenance__invalidThrowsBeforePrompt(
+            ProvenanceInvalidThrowsBeforePromptParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
         // ARRANGE //
         Path inputFile = tempDirectory.resolve("input.xml");
-        Files.writeString(inputFile, """
-                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
-                    <crf:Provenance><crf:Source/></crf:Provenance>
-                    <crf:Sequence><NN>Smith,</NN></crf:Sequence>
-                </crf:Collection>
-                """);
+        Files.writeString(
+                inputFile,
+                "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">" + parameters.body()
+                        + "</crf:Collection>\n"
+        );
         Path outputFile = tempDirectory.resolve("output.xml");
         ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
 
@@ -446,8 +464,8 @@ class RetokenizeReviewerTest {
         }
 
         // ASSERT //
-        assertEquals(0, tagging.presented.size(), "nothing is prompted for a malformed header");
-        assertFalse(Files.exists(outputFile), "no output file is created for a malformed header");
+        assertEquals(0, tagging.presented.size(), "nothing is prompted for an invalid header");
+        assertFalse(Files.exists(outputFile), "no output file is created for an invalid header");
     }
 
     @Test
