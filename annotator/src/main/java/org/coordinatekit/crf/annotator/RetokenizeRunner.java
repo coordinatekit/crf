@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.CrfException;
+import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 import org.jspecify.annotations.NullMarked;
@@ -22,6 +24,7 @@ import org.jspecify.annotations.NullMarked;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -50,11 +53,11 @@ import java.util.Objects;
  * Exit codes:
  *
  * <ul>
- * <li>{@code 0} — review completed;</li>
- * <li>{@code 1} — interactive-terminal precondition failed, the terminal could not be opened, the
- * review's fresh-pass precondition was violated (input path equals output, or the output exists and
- * is non-empty), or {@link RetokenizeReviewer#review(Path, Path)} threw an
- * {@link IOException}.</li>
+ * <li>{@code 0}: review completed;</li>
+ * <li>{@code 1}: the interactive-terminal precondition failed, the terminal could not be opened or
+ * closed, the review's fresh-pass precondition was violated (input path equals output, or the
+ * output exists and is non-empty), or the run failed with an {@link IOException},
+ * {@link UncheckedIOException}, {@link CrfException}, or {@link UncheckedCrfException}.</li>
  * </ul>
  */
 @NullMarked
@@ -82,31 +85,26 @@ public final class RetokenizeRunner {
 
     /**
      * Validates the fresh-pass precondition <em>before</em> the factory builds the reviewer, so a bad
-     * path fails before a model is loaded. A {@link ReviewPreconditionException} (input equals output,
-     * or the output exists and is non-empty) is reported to {@code err} and mapped to exit {@code 1};
-     * any other unchecked exception — such as a tokenizer/tagger mismatch surfaced while writing —
-     * propagates so it is not masked as a user error.
+     * path fails before a model is loaded. Every failure propagates to
+     * {@link TerminalSupport#runInTerminal}, which decides whether to report it.
      */
-    private static int review(
-            RetokenizeConfiguration configuration,
-            ReviewerFactory factory,
-            Terminal terminal,
-            PrintWriter err
-    ) throws IOException {
-        try {
-            RetokenizeReviewer.validateFreshPass(configuration.input(), configuration.output());
-            RetokenizeReviewer<?> reviewer = factory.create(configuration, terminal);
-            reviewer.review(configuration.input(), configuration.output());
-            return 0;
-        } catch (ReviewPreconditionException exception) {
-            err.println("Retokenize failed: " + exception.getMessage());
-            return 1;
-        }
+    private static int review(RetokenizeConfiguration configuration, ReviewerFactory factory, Terminal terminal)
+            throws IOException {
+        RetokenizeReviewer.validateFreshPass(configuration.input(), configuration.output());
+        RetokenizeReviewer<?> reviewer = factory.create(configuration, terminal);
+        reviewer.review(configuration.input(), configuration.output());
+        return 0;
     }
 
     /**
      * Opens an interactive system terminal and runs the reviewer produced by {@code factory}. Returns a
      * process exit code suitable for {@link System#exit(int)}.
+     *
+     * <p>
+     * A rejected terminal, a failure to open or close the terminal, and an {@link IOException},
+     * {@link UncheckedIOException}, {@link CrfException}, or {@link UncheckedCrfException} from the run
+     * are reported on standard error and returned as exit code {@code 1}. Any other exception is a
+     * defect and propagates to the caller.
      *
      * @param configuration the parser-free retokenize configuration
      * @param factory the factory that constructs the reviewer from the configuration and terminal
@@ -122,7 +120,7 @@ public final class RetokenizeRunner {
                 "Retokenize",
                 () -> TerminalBuilder.builder().system(true).build(),
                 err,
-                terminal -> review(configuration, factory, terminal, err)
+                terminal -> review(configuration, factory, terminal)
         );
     }
 
@@ -148,7 +146,7 @@ public final class RetokenizeRunner {
                 "Retokenize",
                 terminal,
                 err,
-                ownedTerminal -> review(configuration, factory, ownedTerminal, err)
+                ownedTerminal -> review(configuration, factory, ownedTerminal)
         );
     }
 }

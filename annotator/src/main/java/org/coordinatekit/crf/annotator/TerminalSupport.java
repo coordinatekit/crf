@@ -161,10 +161,10 @@ final class TerminalSupport {
         }
         try {
             return action.run(terminal);
-        } catch (IOException | UncheckedIOException exception) {
+        } catch (IOException | UncheckedIOException | UncheckedCrfException exception) {
             return reportFailure(failureLabel, exception, err);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+            if (!(exception instanceof CrfException)) {
                 throw exception;
             }
             return reportFailure(failureLabel, exception, err);

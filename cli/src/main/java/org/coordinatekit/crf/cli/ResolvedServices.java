@@ -330,10 +330,10 @@ final class ResolvedServices {
                 : emptyFeatureExtractor();
         try {
             return taggerLoader.load(modelPath, resolvedFeatureExtractor, featureFormat, tagProvider, tokenizer);
-        } catch (IOException | UncheckedIOException | ClassCastException exception) {
+        } catch (IOException | UncheckedIOException | ClassCastException | UncheckedCrfException exception) {
             throw modelStartupException(modelPath, exception);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+            if (!(exception instanceof CrfException)) {
                 throw exception;
             }
             throw modelStartupException(modelPath, exception);

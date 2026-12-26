@@ -15,13 +15,17 @@
  */
 package org.coordinatekit.crf.core.tag;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.jspecify.annotations.NullMarked;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 
 /**
@@ -54,6 +58,13 @@ public interface CrfTaggerLoader {
     /**
      * Loads a tagger from the serialized model at {@code modelPath}, wiring in the feature extractor,
      * feature format, tag provider, and tokenizer it was trained against.
+     *
+     * <p>
+     * An implementation signals an expected failure, such as an unreadable or incompatible model, with
+     * an {@link IOException}, an {@link UncheckedIOException}, a {@link ClassCastException}, an
+     * {@link UncheckedCrfException}, or an unchecked exception implementing {@link CrfInputException}
+     * or {@link CrfConfigurationException}. A caller may report any of these to a user without a stack
+     * trace and treat every other exception as a defect.
      *
      * @param <T> the tag type, bound by {@code tagProvider}
      * @param modelPath the path to the serialized model file

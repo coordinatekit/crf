@@ -173,10 +173,10 @@ final class ResolvedServicesFactory {
             AssembledFeatureExtractors extractors = loader.apply(file);
             builder.fullFeatureExtractor(extractors.fullFeatureExtractor());
             extractors.keyFeatureExtractor().ifPresent(builder::keyFeatureExtractor);
-        } catch (UncheckedIOException exception) {
+        } catch (UncheckedIOException | UncheckedCrfException exception) {
             throw featureConfigurationStartupException(file, exception);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+            if (!(exception instanceof CrfException)) {
                 throw exception;
             }
             throw featureConfigurationStartupException(file, exception);
