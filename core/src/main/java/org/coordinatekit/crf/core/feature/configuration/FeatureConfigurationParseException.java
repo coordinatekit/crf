@@ -16,7 +16,8 @@
 package org.coordinatekit.crf.core.feature.configuration;
 
 import org.coordinatekit.crf.core.CrfConfigurationException;
-import org.coordinatekit.crf.core.UncheckedCrfException;
+
+import java.io.Serial;
 
 /**
  * Thrown by a {@link FeatureConfigurationParser} when a configuration source is not well-formed in
@@ -32,8 +33,8 @@ import org.coordinatekit.crf.core.UncheckedCrfException;
  *
  * @see FeatureConfigurationException
  */
-public final class FeatureConfigurationParseException extends UncheckedCrfException
-        implements CrfConfigurationException {
+public final class FeatureConfigurationParseException extends RuntimeException implements CrfConfigurationException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

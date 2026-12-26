@@ -15,7 +15,6 @@
  */
 package org.coordinatekit.crf.core.io;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -80,8 +79,8 @@ class ManagedSequenceStreamsTest {
         return Stream.of(
                 new PropagateParameters(
                         "unchecked",
-                        new UncheckedCrfException("read failed"),
-                        UncheckedCrfException.class
+                        new InvalidTrainingDataException("malformed XML"),
+                        InvalidTrainingDataException.class
                 ),
                 new PropagateParameters("checked_io_exception", new IOException("read failed"), IOException.class)
         );
@@ -116,14 +115,14 @@ class ManagedSequenceStreamsTest {
         // ARRANGE //
         var closeFailure = new IOException("close failed");
         var input = new TrackingInputStream(closeFailure);
-        var delegateFailure = new UncheckedCrfException("read failed");
+        var delegateFailure = new InvalidTrainingDataException("malformed XML");
         TrainingDataSequencer<String> sequencer = stream -> {
             throw delegateFailure;
         };
 
         // ACT //
-        UncheckedCrfException thrown = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException thrown = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> ManagedSequenceStreams.readManaged(input, sequencer)
         );
 

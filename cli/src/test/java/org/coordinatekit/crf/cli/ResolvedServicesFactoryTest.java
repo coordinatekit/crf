@@ -41,11 +41,11 @@ import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
+import org.coordinatekit.crf.core.feature.configuration.FeatureConfigurationParseException;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
@@ -201,12 +201,7 @@ class ResolvedServicesFactoryTest {
     static Stream<LoadFailureParameters> applyFeatureConfiguration__loadFailuresWrappedAsStartupException() {
         return Stream.of(
                 new LoadFailureParameters("input_marker", new ReviewPreconditionException("bad input"), "bad input"),
-                new LoadFailureParameters("configuration_marker", new CrfStartupException("bad setup"), "bad setup"),
-                new LoadFailureParameters(
-                        "unchecked_crf_exception",
-                        new UncheckedCrfException("malformed XML"),
-                        "malformed XML"
-                )
+                new LoadFailureParameters("configuration_marker", new CrfStartupException("bad setup"), "bad setup")
         );
     }
 
@@ -255,7 +250,7 @@ class ResolvedServicesFactoryTest {
                 "message should name the file; was: " + message
         );
         Throwable cause = exception.getCause();
-        assertInstanceOf(UncheckedCrfException.class, cause);
+        assertInstanceOf(FeatureConfigurationParseException.class, cause);
         assertTrue(
                 message.contains(cause.getMessage()),
                 "message should append the underlying reason; was: " + message

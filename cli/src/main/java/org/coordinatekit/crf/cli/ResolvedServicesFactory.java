@@ -23,7 +23,6 @@ import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
 import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.configuration.AssembledFeatureExtractors;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfiguration;
 import org.coordinatekit.crf.core.tag.CrfTagger;
@@ -160,8 +159,7 @@ final class ResolvedServicesFactory {
      * @param file the feature-configuration file to load, or {@code null} to leave the builder
      *        untouched
      * @param loader reads and assembles the extractors declared in {@code file}
-     * @throws CrfStartupException if {@code loader} throws a {@link CrfException} or an
-     *         {@link UncheckedCrfException}
+     * @throws CrfStartupException if {@code loader} throws a {@link CrfException}
      */
     static void applyFeatureConfiguration(
             ResolvedServices.Builder builder,
@@ -176,7 +174,7 @@ final class ResolvedServicesFactory {
             builder.fullFeatureExtractor(extractors.fullFeatureExtractor());
             extractors.keyFeatureExtractor().ifPresent(builder::keyFeatureExtractor);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+            if (!(exception instanceof CrfException)) {
                 throw exception;
             }
             throw CrfStartupException.loadFailure("feature configuration from " + file, exception);

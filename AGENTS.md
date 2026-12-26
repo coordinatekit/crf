@@ -256,6 +256,36 @@ This is a Conditional Random Fields (CRF) library for sequence labeling tasks, b
 - `CrfTaggerLoader`: Loads a `CrfTagger` from a serialized model file; the SPI the `mallet` module implements with `MalletCrfTaggerLoader`
 - `TrainingDataSequencer<T>`: Reads training data from files into `TrainingSequence` streams
 
+### Exceptions
+
+A custom exception extends a JDK exception directly, is `final`, declares its own `serialVersionUID`, and implements
+exactly one marker interface from `org.coordinatekit.crf.core`. Each module's `ArchitectureTest` enforces this.
+
+- `CrfInputException`: what one run was given is at fault, such as a training data file
+- `CrfConfigurationException`: the setup is at fault, such as a feature configuration or two registered providers for
+  one service
+
+Both extend `CrfException`, which catch sites test for and exceptions never implement directly.
+
+I/O failures and defects carry no marker and use JDK exceptions. An I/O failure throws `IOException` or
+`UncheckedIOException`. A defect, such as a bundled schema missing from the jar, throws `IllegalStateException`. An
+encoding problem is the exception: `CharConversionException` and `UnsupportedEncodingException` are `IOException`s, but
+the file is at fault, so they become the input or configuration type for that file.
+
+Java cannot catch an interface, so a catch site that reports expected failures catches `RuntimeException`, tests for
+the marker, and rethrows everything else:
+
+```java
+} catch (RuntimeException exception) {
+    if (!(exception instanceof CrfException)) {
+        throw exception;
+    }
+    // report the failure in one line
+}
+```
+
+Never turn a defect or an I/O failure into a tidy message, because that hides the stack trace needed to fix it.
+
 ### Service Discovery
 
 The CLI does not construct domain services directly. `org.coordinatekit.crf.core.spi` resolves each

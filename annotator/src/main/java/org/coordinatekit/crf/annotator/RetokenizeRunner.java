@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.core.CrfException;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 import org.jspecify.annotations.NullMarked;
@@ -55,7 +54,7 @@ import java.util.Objects;
  * <li>{@code 0}: review completed;</li>
  * <li>{@code 1}: the interactive-terminal precondition failed, the review's fresh-pass precondition
  * was violated (input path equals output, or the output exists and is non-empty), or the run failed
- * with a {@link CrfException} or {@link UncheckedCrfException}.</li>
+ * with a {@link CrfException}.</li>
  * </ul>
  */
 @NullMarked
@@ -99,9 +98,8 @@ public final class RetokenizeRunner {
      * process exit code suitable for {@link System#exit(int)}.
      *
      * <p>
-     * A rejected terminal, and a {@link CrfException} or {@link UncheckedCrfException} from the run,
-     * are reported on standard error and returned as exit code {@code 1}. Any other exception
-     * propagates to the caller unchanged.
+     * A rejected terminal, and a {@link CrfException} from the run, are reported on standard error and
+     * returned as exit code {@code 1}. Any other exception propagates to the caller unchanged.
      *
      * @param configuration the parser-free retokenize configuration
      * @param factory the factory that constructs the reviewer from the configuration and terminal

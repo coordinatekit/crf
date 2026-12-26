@@ -28,7 +28,6 @@ import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.core.InputSequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
@@ -86,11 +85,6 @@ class ResolvedServicesTest {
 
     static Stream<LoadFailureParameters> loadTagger__loadFailuresWrappedAsStartupException() {
         return Stream.of(
-                new LoadFailureParameters(
-                        "unchecked_crf_exception",
-                        new UncheckedCrfException("bad model"),
-                        "bad model"
-                ),
                 new LoadFailureParameters(
                         "input_marker",
                         new ReviewPreconditionException("bad model input"),
