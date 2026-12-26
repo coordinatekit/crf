@@ -34,8 +34,8 @@ import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
@@ -44,7 +44,6 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -303,10 +302,13 @@ public final class Annotator<T extends Comparable<T>> {
 
         XmlTrainingData<T> xml = new XmlTrainingData<>(tagProvider);
         try (TrainingSequenceWriter<T> writer = xml.appendingWriter(outputFile);
-                Stream<String> lineStream = Files.lines(inputFile, StandardCharsets.UTF_8)) {
+                BufferedReader reader = Files.newBufferedReader(inputFile, StandardCharsets.UTF_8)) {
             AnnotationState<T> state = new AnnotationState<>(writer, seenHashes, totalSequences);
-            for (Iterator<String> lines = lineStream.iterator(); lines.hasNext();) {
-                if (!processLine(state, lines.next())) {
+            for (String line = readInputLine(reader, inputFile); line != null; line = readInputLine(
+                    reader,
+                    inputFile
+            )) {
+                if (!processLine(state, line)) {
                     return;
                 }
             }
@@ -336,13 +338,17 @@ public final class Annotator<T extends Comparable<T>> {
      * @throws IOException if reading the file fails or the file is not valid UTF-8
      */
     private int countNonBlankLines(Path inputFile) throws IOException {
-        try (Stream<String> lines = Files.lines(inputFile, StandardCharsets.UTF_8)) {
-            return (int) lines.filter(line -> !line.isBlank()).count();
-        } catch (UncheckedIOException exception) {
-            if (exception.getCause()instanceof CharacterCodingException cause) {
-                throw new IOException(inputFile + " is not valid UTF-8", cause);
+        try (BufferedReader reader = Files.newBufferedReader(inputFile, StandardCharsets.UTF_8)) {
+            int count = 0;
+            for (String line = readInputLine(reader, inputFile); line != null; line = readInputLine(
+                    reader,
+                    inputFile
+            )) {
+                if (!line.isBlank()) {
+                    count++;
+                }
             }
-            throw exception;
+            return count;
         }
     }
 
@@ -487,6 +493,24 @@ public final class Annotator<T extends Comparable<T>> {
             case SKIP -> true;
             case EXIT -> false;
         };
+    }
+
+    /**
+     * Reads the next line of the input file, naming that file in any read failure.
+     *
+     * @param reader the reader open on the input file
+     * @param inputFile the file named in the failure message
+     * @return the next line, or {@code null} at the end of the file
+     * @throws IOException if reading fails or the file is not valid UTF-8
+     */
+    private static @Nullable String readInputLine(BufferedReader reader, Path inputFile) throws IOException {
+        try {
+            return reader.readLine();
+        } catch (CharacterCodingException exception) {
+            throw new IOException(inputFile + " is not valid UTF-8", exception);
+        } catch (IOException exception) {
+            throw new IOException("could not read " + inputFile + ": " + exception.getMessage(), exception);
+        }
     }
 
     /**
