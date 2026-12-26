@@ -18,6 +18,8 @@ package org.coordinatekit.crf.core.io;
 import org.coordinatekit.crf.core.CrfInputException;
 import org.jspecify.annotations.NullMarked;
 
+import java.io.Serial;
+
 /**
  * Thrown when a training data document cannot be used: it is not well-formed XML, it carries a
  * {@code DOCTYPE} declaration, it does not match its schema, or it cannot be appended to.
@@ -28,6 +30,7 @@ import org.jspecify.annotations.NullMarked;
  */
 @NullMarked
 public final class InvalidTrainingDataException extends RuntimeException implements CrfInputException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

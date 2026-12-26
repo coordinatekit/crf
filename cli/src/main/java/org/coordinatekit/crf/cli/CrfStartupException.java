@@ -19,6 +19,8 @@ import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.io.Serial;
+
 /**
  * Signals that a command could not be started because its domain services could not be resolved or
  * a supplied model could not be loaded — a user-actionable configuration problem, not a bug.
@@ -30,6 +32,7 @@ import org.jspecify.annotations.Nullable;
  */
 @NullMarked
 final class CrfStartupException extends RuntimeException implements CrfConfigurationException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     CrfStartupException(String message) {

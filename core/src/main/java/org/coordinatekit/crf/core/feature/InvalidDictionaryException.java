@@ -18,6 +18,8 @@ package org.coordinatekit.crf.core.feature;
 import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 
+import java.io.Serial;
+
 /**
  * Thrown when a lookup dictionary cannot be read as a set of values: the document declares an
  * unsupported encoding, is not well-formed XML, or carries a {@code DOCTYPE}, or the XPath
@@ -25,6 +27,7 @@ import org.jspecify.annotations.NullMarked;
  */
 @NullMarked
 public final class InvalidDictionaryException extends RuntimeException implements CrfConfigurationException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

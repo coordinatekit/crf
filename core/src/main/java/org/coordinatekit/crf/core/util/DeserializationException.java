@@ -18,12 +18,15 @@ package org.coordinatekit.crf.core.util;
 import org.coordinatekit.crf.core.CrfInputException;
 import org.jspecify.annotations.NullMarked;
 
+import java.io.Serial;
+
 /**
  * Thrown when a file does not deserialize into the expected object, such as a file that is not a
  * serialized object, or one that holds an object of another type.
  */
 @NullMarked
 public final class DeserializationException extends RuntimeException implements CrfInputException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**
