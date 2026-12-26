@@ -15,9 +15,11 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.io.Provenance;
@@ -34,6 +36,7 @@ import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jline.terminal.Terminal;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
@@ -72,6 +75,7 @@ import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -218,8 +222,12 @@ class RetokenizeReviewerTest {
                                 .terminal(quietTerminal())
                                 .tokenizer(new PunctuationTokenizer())
                                 .build(),
-                        IllegalStateException.class,
-                        "tagProvider.tags() must not be empty"
+                        EmptyTagSetException.class,
+                        String.format(
+                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                        + " `tags()` returns a value on `%s`.",
+                                StringTagProvider.class.getName()
+                        )
                 )
         );
     }
@@ -235,15 +243,14 @@ class RetokenizeReviewerTest {
     }
 
     /**
-     * A tokenizer that rejects any surface containing a comma and otherwise tokenizes like
-     * {@link PunctuationTokenizer}, for driving a tagger that rejects a surface the alignment authority
-     * accepts.
+     * A tokenizer that throws {@code failure} for any surface containing a comma and otherwise
+     * tokenizes like {@link PunctuationTokenizer}.
      */
-    private static Tokenizer commaRejectingTokenizer() {
+    private static Tokenizer commaRejectingTokenizer(RuntimeException failure) {
         PunctuationTokenizer delegate = new PunctuationTokenizer();
         return input -> {
             if (input.indexOf(',') >= 0) {
-                throw new InvalidInputException(input, "the tagger tokenizer rejected an unsupported ',' character");
+                throw failure;
             }
             return delegate.tokenize(input);
         };
@@ -483,6 +490,111 @@ class RetokenizeReviewerTest {
         assertFalse(Files.readString(outputFile).contains("Provenance"));
     }
 
+    record ReviewAlignmentInputFailureCopiesThroughParameters(
+            String name,
+            @Nullable String message,
+            String expectedReason
+    ) {}
+
+    static Stream<ReviewAlignmentInputFailureCopiesThroughParameters> review__alignmentInputFailureCopiesThrough() {
+        return Stream.of(
+                new ReviewAlignmentInputFailureCopiesThroughParameters(
+                        "with_message",
+                        "the component rejected the sequence",
+                        "the component rejected the sequence"
+                ),
+                new ReviewAlignmentInputFailureCopiesThroughParameters(
+                        "without_message",
+                        null,
+                        ComponentInputException.class.getName()
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void review__alignmentInputFailureCopiesThrough(
+            ReviewAlignmentInputFailureCopiesThroughParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(
+                tempDirectory,
+                words(List.of("Smith,", "Jones"), List.of("NN", "NN")), // tokenizer rejects the comma
+                words(List.of("Young.", "Diaz"), List.of("NN", "NN")) // comma-free; presented and re-tagged
+        );
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.add(accept("DT", "NN", "NN"));
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+
+        // ACT //
+        try (Terminal terminal = capturingTerminal(captured)) {
+            RetokenizeReviewer.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .taggingInterface(tagging)
+                    .terminal(terminal)
+                    .tokenizer(commaRejectingTokenizer(new ComponentInputException(parameters.message())))
+                    .build()
+                    .review(inputFile, outputFile);
+            terminal.flush();
+        }
+
+        // ASSERT //
+        assertUntokenizableWarning(
+                captured.toString(StandardCharsets.UTF_8),
+                1,
+                "was copied through unchanged",
+                parameters.expectedReason()
+        );
+        assertEquals(1, tagging.presented.size(), "only the comma-free sequence reaches presentation");
+        assertEquals(
+                List.of(List.of("Smith,", "Jones"), List.of("Young", ".", "Diaz")),
+                readOutput(outputFile).stream().map(AnnotatorTestSupport::tokensOf).toList()
+        );
+    }
+
+    record ReviewAlignmentOtherFailurePropagatesParameters(String name, RuntimeException failure) {}
+
+    static Stream<ReviewAlignmentOtherFailurePropagatesParameters> review__alignmentOtherFailurePropagates() {
+        return Stream.of(
+                new ReviewAlignmentOtherFailurePropagatesParameters("unmarked", new IllegalStateException("a defect")),
+                new ReviewAlignmentOtherFailurePropagatesParameters(
+                        "configuration_failure",
+                        new EmptyTagSetException("no tags")
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void review__alignmentOtherFailurePropagates(
+            ReviewAlignmentOtherFailurePropagatesParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, words(List.of("Smith,", "Jones"), List.of("NN", "NN")));
+        Path outputFile = tempDirectory.resolve("output.xml");
+
+        try (Terminal terminal = quietTerminal()) {
+            RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .taggingInterface(new ScriptedTaggingInterface<>())
+                    .terminal(terminal)
+                    .tokenizer(throwingTokenizer(parameters.failure()))
+                    .build();
+
+            // ACT //
+            RuntimeException thrown = assertThrows(
+                    RuntimeException.class,
+                    () -> reviewer.review(inputFile, outputFile)
+            );
+
+            // ASSERT //
+            assertSame(parameters.failure(), thrown);
+        }
+    }
+
     static Stream<PreconditionParameters> review__preconditionException() {
         return Stream.of(
                 new PreconditionParameters("existing_non_empty_output", false, true, "must be absent or empty"),
@@ -579,6 +691,93 @@ class RetokenizeReviewerTest {
         );
     }
 
+    @MethodSource("review__alignmentInputFailureCopiesThrough")
+    @ParameterizedTest
+    void tagger__inputFailureCopiesThrough(
+            ReviewAlignmentInputFailureCopiesThroughParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(
+                tempDirectory,
+                words(List.of("Smith,", "Jones"), List.of("NN", "NN")), // tagger tokenizer rejects the comma
+                words(List.of("Young.", "Diaz"), List.of("NN", "NN")) // comma-free; presented and re-tagged
+        );
+        Path outputFile = tempDirectory.resolve("output.xml");
+        FixedTagger tagger = new FixedTagger(
+                Map.of(
+                        "Smith, Jones",
+                        List.of(Map.of("NN", 1.0)),
+                        "Young. Diaz",
+                        List.of(Map.of("NN", 1.0), Map.of("VB", 1.0), Map.of("DT", 1.0))
+                ),
+                commaRejectingTokenizer(new ComponentInputException(parameters.message()))
+        );
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.add(accept("DT", "NN", "NN"));
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+
+        // ACT //
+        try (Terminal terminal = capturingTerminal(captured)) {
+            RetokenizeReviewer.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .tagger(tagger)
+                    .taggingInterface(tagging)
+                    .terminal(terminal)
+                    .tokenizer(new PunctuationTokenizer())
+                    .build()
+                    .review(inputFile, outputFile);
+            terminal.flush();
+        }
+
+        // ASSERT //
+        assertUntokenizableWarning(
+                captured.toString(StandardCharsets.UTF_8),
+                1,
+                "was copied through unchanged",
+                parameters.expectedReason()
+        );
+        assertEquals(1, tagging.presented.size(), "only the comma-free sequence reaches presentation");
+        assertEquals(
+                List.of(List.of("Smith,", "Jones"), List.of("Young", ".", "Diaz")),
+                readOutput(outputFile).stream().map(AnnotatorTestSupport::tokensOf).toList()
+        );
+    }
+
+    @MethodSource("review__alignmentOtherFailurePropagates")
+    @ParameterizedTest
+    void tagger__otherFailurePropagates(
+            ReviewAlignmentOtherFailurePropagatesParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, words(List.of("Smith,", "Jones"), List.of("NN", "NN")));
+        Path outputFile = tempDirectory.resolve("output.xml");
+        FixedTagger tagger = new FixedTagger(
+                Map.of("Smith, Jones", List.of(Map.of("NN", 1.0))),
+                throwingTokenizer(parameters.failure())
+        );
+
+        try (Terminal terminal = quietTerminal()) {
+            RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .tagger(tagger)
+                    .taggingInterface(new ScriptedTaggingInterface<>())
+                    .terminal(terminal)
+                    .tokenizer(new PunctuationTokenizer())
+                    .build();
+
+            // ACT //
+            RuntimeException thrown = assertThrows(
+                    RuntimeException.class,
+                    () -> reviewer.review(inputFile, outputFile)
+            );
+
+            // ASSERT //
+            assertSame(parameters.failure(), thrown);
+        }
+    }
+
     @Test
     void tagger__suggestsInitialTags(@TempDir Path tempDirectory) throws Exception {
         // ARRANGE //
@@ -668,7 +867,12 @@ class RetokenizeReviewerTest {
                         "Young. Diaz",
                         List.of(Map.of("NN", 1.0), Map.of("VB", 1.0), Map.of("DT", 1.0))
                 ),
-                commaRejectingTokenizer()
+                commaRejectingTokenizer(
+                        new InvalidInputException(
+                                "Smith, Jones",
+                                "the tagger tokenizer rejected an unsupported ',' character"
+                        )
+                )
         );
         ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
         tagging.results.add(accept("DT", "NN", "NN"));
@@ -714,6 +918,12 @@ class RetokenizeReviewerTest {
                 "was copied through unchanged",
                 "the tagger tokenizer rejected an unsupported ',' character"
         );
+    }
+
+    private static Tokenizer throwingTokenizer(RuntimeException failure) {
+        return input -> {
+            throw failure;
+        };
     }
 
     @Test

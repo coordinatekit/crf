@@ -256,6 +256,12 @@ This is a Conditional Random Fields (CRF) library for sequence labeling tasks, b
 - `CrfTaggerLoader`: Loads a `CrfTagger` from a serialized model file; the SPI the `mallet` module implements with `MalletCrfTaggerLoader`
 - `TrainingDataSequencer<T>`: Reads training data from files into `TrainingSequence` streams
 
+### Exceptions
+
+Read [`docs/failure-architecture.md`](docs/failure-architecture.md) before declaring, throwing, catching, or wrapping an
+exception. It defines the kinds of failure, the marker interfaces, and the rules that each module's `ArchitectureTest`
+enforces.
+
 ### Service Discovery
 
 The CLI does not construct domain services directly. `org.coordinatekit.crf.core.spi` resolves each

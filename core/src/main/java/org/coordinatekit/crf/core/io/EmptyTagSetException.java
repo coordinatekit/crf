@@ -18,12 +18,15 @@ package org.coordinatekit.crf.core.io;
 import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 
+import java.io.Serial;
+
 /**
- * Thrown when a schema is requested from a {@link org.coordinatekit.crf.core.TagProvider} that has
- * no tags.
+ * Thrown when a {@link org.coordinatekit.crf.core.TagProvider} that has no tags is used to generate
+ * a schema or to build an annotator component.
  */
 @NullMarked
 public final class EmptyTagSetException extends IllegalStateException implements CrfConfigurationException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

@@ -15,13 +15,7 @@
  */
 package org.coordinatekit.crf.core;
 
-import org.coordinatekit.crf.core.feature.configuration.DuplicateFactoryTypeException;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfiguration;
-import org.coordinatekit.crf.core.feature.configuration.FeatureConfigurationException;
-import org.coordinatekit.crf.core.feature.configuration.FeatureConfigurationParseException;
-import org.coordinatekit.crf.core.feature.configuration.InvalidFactoryDeclarationException;
-import org.coordinatekit.crf.core.spi.AmbiguousServiceException;
-import org.coordinatekit.crf.core.spi.UnknownServiceException;
 import org.coordinatekit.foundation.architecture.FoundationArchitecture;
 import org.coordinatekit.foundation.architecture.Rule;
 import org.jspecify.annotations.NullMarked;
@@ -38,19 +32,6 @@ class ArchitectureTest {
                 .exceptionMarkers(
                         "org.coordinatekit.crf.core.CrfConfigurationException",
                         "org.coordinatekit.crf.core.CrfInputException"
-                )
-                // Temporary: these go away once UncheckedCrfException is deleted and its subclasses extend
-                // RuntimeException.
-                .exclude(Rule.EXCEPTION_MARKERS, UncheckedCrfException.class)
-                .exclude(Rule.EXCEPTION_SERIALIZATION, UncheckedCrfException.class)
-                .exclude(
-                        Rule.EXCEPTION_HIERARCHY,
-                        AmbiguousServiceException.class,
-                        DuplicateFactoryTypeException.class,
-                        FeatureConfigurationException.class,
-                        FeatureConfigurationParseException.class,
-                        InvalidFactoryDeclarationException.class,
-                        UnknownServiceException.class
                 )
                 .build()
                 .check();

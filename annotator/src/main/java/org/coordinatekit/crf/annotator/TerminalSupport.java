@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.core.CrfException;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
 
@@ -110,16 +109,15 @@ final class TerminalSupport {
      * {@code 1}.
      *
      * <p>
-     * A recognized failure thrown by {@code action} maps to exit {@code 1} with
-     * {@code failureLabel + " failed: …"}. Recognized failures are {@link CrfException} and
-     * {@link UncheckedCrfException}. Any other exception propagates to the caller unchanged.
+     * A {@link CrfException} thrown by {@code action} maps to exit {@code 1} with
+     * {@code failureLabel + " failed: …"}. Any other exception propagates to the caller unchanged.
      *
      * @param commandLabel the command name used in the interactive-terminal precondition message
      * @param failureLabel the label prefixing a run-failure message
      * @param terminal the already-open JLine terminal to run against
      * @param err the writer for diagnostic output
      * @param action the work to run inside the terminal
-     * @return {@code 0} on success, {@code 1} on a rejected terminal or a recognized failure
+     * @return {@code 0} on success, {@code 1} on a rejected terminal or a {@link CrfException}
      * @throws IOException if {@code action} throws one
      */
     static int runInTerminal(
@@ -137,7 +135,7 @@ final class TerminalSupport {
         try {
             return action.run(terminal);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+            if (!(exception instanceof CrfException)) {
                 throw exception;
             }
             err.println(failureLabel + " failed: " + exception.getMessage());

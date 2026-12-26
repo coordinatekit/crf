@@ -6,6 +6,7 @@ These guides walk through using the CRF library for sequence labeling tasks such
 
 - [Getting Started](getting-started) -- An introduction to conditional random fields, the library's key concepts, and a complete parts-of-speech tagging example.
 - [Annotating Training Data](annotating) -- Building training data by hand with the interactive `crf annotate` tool: tagging from scratch, resuming across sessions, and correcting a model's suggestions.
+- [Failure Architecture](failure-architecture) -- The kinds of failure the library reports, how to handle each one, and the rules contributors follow when adding or wrapping exceptions.
 
 ## API Reference
 

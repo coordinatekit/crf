@@ -16,9 +16,9 @@
 package org.coordinatekit.crf.core.feature.configuration;
 
 import org.coordinatekit.crf.core.CrfConfigurationException;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.Nullable;
 
+import java.io.Serial;
 import java.util.Optional;
 
 /**
@@ -40,7 +40,8 @@ import java.util.Optional;
  *
  * @see DuplicateFactoryTypeException
  */
-public final class FeatureConfigurationException extends UncheckedCrfException implements CrfConfigurationException {
+public final class FeatureConfigurationException extends RuntimeException implements CrfConfigurationException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

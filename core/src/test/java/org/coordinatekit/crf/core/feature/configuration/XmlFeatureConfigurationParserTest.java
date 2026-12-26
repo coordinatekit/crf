@@ -197,6 +197,19 @@ class XmlFeatureConfigurationParserTest {
                         "the configuration declares an unsupported encoding: bogus"
                 ),
                 new ParseExceptionParameters(
+                        "invalid_utf8",
+                        () -> PARSER.parse(
+                                new ByteArrayInputStream(
+                                        ("<featureExtractors xmlns=\"" + NAMESPACE
+                                                + "\"><extractor type=\"length\">\u00ff</extractor></featureExtractors>")
+                                                        .getBytes(StandardCharsets.ISO_8859_1)
+                                ),
+                                URI.create("config.xml")
+                        ),
+                        FeatureConfigurationParseException.class,
+                        "Invalid byte"
+                ),
+                new ParseExceptionParameters(
                         "no_namespace_rejected",
                         () -> parse("<featureExtractors><extractor type=\"length\"/></featureExtractors>"),
                         FeatureConfigurationParseException.class,

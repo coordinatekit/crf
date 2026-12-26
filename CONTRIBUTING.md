@@ -215,6 +215,11 @@ We use [JSpecify](https://jspecify.dev/) annotations for null safety:
 - Use `@Nullable` to explicitly mark nullable parameters or return values
 - Avoid returning null when an empty collection or `Optional` is appropriate
 
+### Exceptions
+
+Before declaring, throwing, catching, or wrapping an exception, read the
+[rules for contributors](docs/failure-architecture.md#rules-for-contributors) in the failure architecture guide.
+
 ### Testing
 
 - Write unit tests for all new functionality

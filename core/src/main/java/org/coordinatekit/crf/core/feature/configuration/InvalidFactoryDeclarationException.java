@@ -16,7 +16,8 @@
 package org.coordinatekit.crf.core.feature.configuration;
 
 import org.coordinatekit.crf.core.CrfConfigurationException;
-import org.coordinatekit.crf.core.UncheckedCrfException;
+
+import java.io.Serial;
 
 /**
  * Thrown when a {@link FeatureExtractorFactory} declares an inconsistent kind or arity contract: it
@@ -31,8 +32,8 @@ import org.coordinatekit.crf.core.UncheckedCrfException;
  * class knowing about classpaths or any particular entry point, mirroring
  * {@link DuplicateFactoryTypeException}.
  */
-public final class InvalidFactoryDeclarationException extends UncheckedCrfException
-        implements CrfConfigurationException {
+public final class InvalidFactoryDeclarationException extends RuntimeException implements CrfConfigurationException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

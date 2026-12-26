@@ -43,6 +43,8 @@ public interface FeatureConfigurationParser {
      *
      * @param url the URL to parse
      * @return the root of the parsed node tree
+     * @throws IllegalArgumentException if {@code url} is not a valid URI, such as one with an unescaped
+     *         space
      * @throws UncheckedIOException if the URL cannot be opened or read
      * @throws FeatureConfigurationParseException if the source is not well-formed in this parser's
      *         format

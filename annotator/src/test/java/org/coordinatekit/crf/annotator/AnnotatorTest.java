@@ -16,9 +16,11 @@
 package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -66,6 +68,7 @@ import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -268,8 +271,12 @@ class AnnotatorTest {
                                 .terminal(quietTerminal())
                                 .tokenizer(new WhitespaceTokenizer())
                                 .build(),
-                        IllegalStateException.class,
-                        "tagProvider.tags() must not be empty"
+                        EmptyTagSetException.class,
+                        String.format(
+                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                        + " `tags()` returns a value on `%s`.",
+                                StringTagProvider.class.getName()
+                        )
                 ),
                 new BuilderExceptionParameters(
                         "no_tokenizer_no_tagger",
@@ -539,6 +546,111 @@ class AnnotatorTest {
         tagging.results.add(accept("DT", "NN", "NN"));
         tagging.results.add(accept("DT", "NN", "NN"));
         return tagging;
+    }
+
+    record ProcessLineInputFailureSkipsLineParameters(String name, @Nullable String message, String expectedReason) {}
+
+    static Stream<ProcessLineInputFailureSkipsLineParameters> processLine__inputFailureSkipsLine() {
+        return Stream.of(
+                new ProcessLineInputFailureSkipsLineParameters(
+                        "with_message",
+                        "the component rejected the line",
+                        "the component rejected the line"
+                ),
+                new ProcessLineInputFailureSkipsLineParameters(
+                        "without_message",
+                        null,
+                        ComponentInputException.class.getName()
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void processLine__inputFailureSkipsLine(
+            ProcessLineInputFailureSkipsLineParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, List.of("bad ? line", "one more line"));
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.add(accept("DT", "NN", "NN"));
+        Tokenizer delegate = new AnnotatorTestSupport.PunctuationTokenizer();
+        Tokenizer tokenizer = input -> {
+            if (input.indexOf('?') >= 0) {
+                throw new ComponentInputException(parameters.message());
+            }
+            return delegate.tokenize(input);
+        };
+        ByteArrayInputStream in = new ByteArrayInputStream(new byte[0]);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        // ACT //
+        try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
+            Annotator.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .taggingInterface(tagging)
+                    .terminal(terminal)
+                    .tokenizer(tokenizer)
+                    .build()
+                    .annotate(inputFile, outputFile);
+            terminal.flush();
+        }
+
+        // ASSERT //
+        assertUntokenizableWarning(out.toString(StandardCharsets.UTF_8), 1, "was skipped", parameters.expectedReason());
+        assertEquals(1, tagging.presented.size());
+        assertEquals(List.of("one", "more", "line"), tokensOf(tagging.presented.getFirst()));
+        assertEquals(2, tagging.presented.getFirst().sequenceNumber(), "the skipped line is still counted");
+        assertEquals(
+                List.of(List.of("one", "more", "line")),
+                readOutput(outputFile).stream().map(AnnotatorTest::tokensOf).toList()
+        );
+    }
+
+    record ProcessLineOtherFailurePropagatesParameters(String name, RuntimeException failure) {}
+
+    static Stream<ProcessLineOtherFailurePropagatesParameters> processLine__otherFailurePropagates() {
+        return Stream.of(
+                new ProcessLineOtherFailurePropagatesParameters("unmarked", new IllegalStateException("a defect")),
+                new ProcessLineOtherFailurePropagatesParameters(
+                        "configuration_failure",
+                        new EmptyTagSetException("no tags")
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void processLine__otherFailurePropagates(
+            ProcessLineOtherFailurePropagatesParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, List.of("the quick brown"));
+        Path outputFile = tempDirectory.resolve("output.xml");
+        Tokenizer tokenizer = input -> {
+            throw parameters.failure();
+        };
+
+        try (Terminal terminal = quietTerminal()) {
+            Annotator<String> annotator = Annotator.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .taggingInterface(new ScriptedTaggingInterface<>())
+                    .terminal(terminal)
+                    .tokenizer(tokenizer)
+                    .build();
+
+            // ACT //
+            RuntimeException thrown = assertThrows(
+                    RuntimeException.class,
+                    () -> annotator.annotate(inputFile, outputFile)
+            );
+
+            // ASSERT //
+            assertSame(parameters.failure(), thrown);
+        }
     }
 
     private static List<TrainingSequence<String>> readOutput(Path outputFile) throws IOException {

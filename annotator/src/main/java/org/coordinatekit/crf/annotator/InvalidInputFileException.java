@@ -18,11 +18,14 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.core.CrfInputException;
 import org.jspecify.annotations.NullMarked;
 
+import java.io.Serial;
+
 /**
  * Thrown when the input file of an annotation run cannot be decoded as UTF-8 text.
  */
 @NullMarked
 public final class InvalidInputFileException extends RuntimeException implements CrfInputException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

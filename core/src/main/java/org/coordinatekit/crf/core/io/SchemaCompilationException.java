@@ -18,12 +18,15 @@ package org.coordinatekit.crf.core.io;
 import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 
+import java.io.Serial;
+
 /**
  * Thrown when the training data schema cannot be compiled from the configuration, such as when a
  * tag name or the root element name is not a legal XML name.
  */
 @NullMarked
 public final class SchemaCompilationException extends IllegalStateException implements CrfConfigurationException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

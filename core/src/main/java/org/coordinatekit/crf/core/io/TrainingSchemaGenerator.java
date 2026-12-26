@@ -41,9 +41,8 @@ public interface TrainingSchemaGenerator {
      * {@link XmlTrainingData} generates an XSD schema.
      *
      * @param output the output stream to write the schema to
+     * @throws EmptyTagSetException if the tag set is empty
      * @throws UncheckedIOException if the schema cannot be written to {@code output}
-     * @throws IllegalStateException if the generator is not properly configured (e.g., an empty tag
-     *         set)
      */
     void generateSchema(OutputStream output);
 }

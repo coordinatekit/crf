@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.core.preprocessing;
 
+import org.coordinatekit.crf.core.CrfInputException;
+
 /**
  * Converts raw text input into a sequence of tokens.
  *
@@ -30,6 +32,11 @@ package org.coordinatekit.crf.core.preprocessing;
 public interface Tokenizer {
     /**
      * Tokenizes the input string into tokens and the excluded character runs dropped around them.
+     *
+     * <p>
+     * An implementation that cannot tokenize the input for another reason throws an unchecked exception
+     * that implements {@link CrfInputException}, such as {@link InvalidInputException}. Callers that
+     * process many inputs can then skip this one and continue.
      *
      * @param input the raw text to tokenize
      * @return the tokenization, carrying the tokens and excluded runs as ordered segments

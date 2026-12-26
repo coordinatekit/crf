@@ -23,7 +23,6 @@ import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
 import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.configuration.AssembledFeatureExtractors;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfiguration;
 import org.coordinatekit.crf.core.tag.CrfTagger;
@@ -32,6 +31,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Function;
@@ -146,7 +146,10 @@ final class ResolvedServicesFactory {
      * @param builder the services builder to wire the assembled extractors onto
      * @param file the feature-configuration file to load, or {@code null} to leave the builder
      *        untouched
-     * @throws CrfStartupException if {@code file} cannot be parsed or its content is invalid
+     * @throws CrfStartupException if more than one feature configuration parser is registered, a
+     *         feature extractor factory is duplicated or invalidly declared, {@code file} cannot be
+     *         parsed, or its content is invalid
+     * @throws UncheckedIOException if reading {@code file}, or a resource it names, fails
      */
     static void applyFeatureConfiguration(ResolvedServices.Builder builder, @Nullable Path file) {
         applyFeatureConfiguration(builder, file, FeatureConfiguration::load);
@@ -160,8 +163,7 @@ final class ResolvedServicesFactory {
      * @param file the feature-configuration file to load, or {@code null} to leave the builder
      *        untouched
      * @param loader reads and assembles the extractors declared in {@code file}
-     * @throws CrfStartupException if {@code loader} throws a {@link CrfException} or an
-     *         {@link UncheckedCrfException}
+     * @throws CrfStartupException if {@code loader} throws a {@link CrfException}
      */
     static void applyFeatureConfiguration(
             ResolvedServices.Builder builder,
@@ -176,7 +178,7 @@ final class ResolvedServicesFactory {
             builder.fullFeatureExtractor(extractors.fullFeatureExtractor());
             extractors.keyFeatureExtractor().ifPresent(builder::keyFeatureExtractor);
         } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+            if (!(exception instanceof CrfException)) {
                 throw exception;
             }
             throw CrfStartupException.loadFailure("feature configuration from " + file, exception);

@@ -22,8 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.coordinatekit.crf.core.CrfConfigurationException;
-import org.coordinatekit.crf.core.UncheckedCrfException;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.api.Test;
@@ -47,16 +46,6 @@ import java.util.stream.Stream;
  */
 class TerminalSupportTest {
     record ActionFailureParameters(String name, RuntimeException thrown, String expectedMessage) {}
-
-    /** A configuration marker outside the {@link UncheckedCrfException} hierarchy. */
-    private static final class StubConfigurationException extends RuntimeException
-            implements CrfConfigurationException {
-        private static final long serialVersionUID = 1L;
-
-        StubConfigurationException(String message) {
-            super(message);
-        }
-    }
 
     @Test
     void runInteractive__closeFailurePropagates() throws IOException {
@@ -168,18 +157,13 @@ class TerminalSupportTest {
     static Stream<ActionFailureParameters> runInTerminal__actionFailureReturnsOne() {
         return Stream.of(
                 new ActionFailureParameters(
-                        "unchecked_parse_failure",
-                        new UncheckedCrfException("malformed XML"),
-                        "Retokenize failed: malformed XML"
-                ),
-                new ActionFailureParameters(
                         "input_marker",
                         new ReviewPreconditionException("output is not empty"),
                         "Retokenize failed: output is not empty"
                 ),
                 new ActionFailureParameters(
                         "configuration_marker",
-                        new StubConfigurationException("no tag provider"),
+                        new EmptyTagSetException("no tag provider"),
                         "Retokenize failed: no tag provider"
                 )
         );

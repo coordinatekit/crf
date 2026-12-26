@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import java.io.Serial;
 import java.nio.file.Path;
 
 import org.coordinatekit.crf.core.CrfInputException;
@@ -32,6 +33,7 @@ import org.jspecify.annotations.NullMarked;
  */
 @NullMarked
 public final class ReviewPreconditionException extends RuntimeException implements CrfInputException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

@@ -48,9 +48,12 @@ public final class FeatureConfiguration {
      * @return the assembled full and key feature extractors
      * @throws AmbiguousServiceException if more than one {@link FeatureConfigurationParser} is
      *         registered
+     * @throws DuplicateFactoryTypeException if two registered factories declare the same type
      * @throws FeatureConfigurationParseException if the file is not well-formed in the resolved
      *         parser's format
      * @throws FeatureConfigurationException if the parsed tree's content is invalid
+     * @throws InvalidFactoryDeclarationException if a registered factory's declaration is inconsistent
+     * @throws UncheckedIOException if reading the file, or a resource it names, fails
      */
     public static AssembledFeatureExtractors load(Path file) {
         Objects.requireNonNull(file, "file must not be null");
@@ -74,9 +77,14 @@ public final class FeatureConfiguration {
      * @return the assembled full and key feature extractors
      * @throws AmbiguousServiceException if more than one {@link FeatureConfigurationParser} is
      *         registered
+     * @throws DuplicateFactoryTypeException if two registered factories declare the same type
      * @throws FeatureConfigurationParseException if the URL's content is not well-formed in the
      *         resolved parser's format
      * @throws FeatureConfigurationException if the parsed tree's content is invalid
+     * @throws IllegalArgumentException if {@code url} is not a valid URI, such as one with an unescaped
+     *         space
+     * @throws InvalidFactoryDeclarationException if a registered factory's declaration is inconsistent
+     * @throws UncheckedIOException if reading the configuration, or a resource it names, fails
      */
     public static AssembledFeatureExtractors load(URL url) {
         return load(url, url);
@@ -91,9 +99,14 @@ public final class FeatureConfiguration {
      * @return the assembled full and key feature extractors
      * @throws AmbiguousServiceException if more than one {@link FeatureConfigurationParser} is
      *         registered
+     * @throws DuplicateFactoryTypeException if two registered factories declare the same type
      * @throws FeatureConfigurationParseException if the URL's content is not well-formed in the
      *         resolved parser's format
      * @throws FeatureConfigurationException if the parsed tree's content is invalid
+     * @throws IllegalArgumentException if {@code url} is not a valid URI, such as one with an unescaped
+     *         space
+     * @throws InvalidFactoryDeclarationException if a registered factory's declaration is inconsistent
+     * @throws UncheckedIOException if reading the configuration, or a resource it names, fails
      */
     public static AssembledFeatureExtractors load(URL url, URL baseLocation) {
         Objects.requireNonNull(url, "url must not be null");

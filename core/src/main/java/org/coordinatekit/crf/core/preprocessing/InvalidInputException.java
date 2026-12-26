@@ -19,6 +19,8 @@ import org.coordinatekit.crf.core.CrfInputException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.io.Serial;
+
 /**
  * Exception thrown when input provided to a preprocessing component is invalid.
  *
@@ -28,6 +30,7 @@ import org.jspecify.annotations.Nullable;
  */
 @NullMarked
 public final class InvalidInputException extends IllegalArgumentException implements CrfInputException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /** The invalid input string that caused this exception. */

@@ -22,6 +22,7 @@ import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.TaggingResult;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.spi.CrfServices;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.Nullable;
@@ -78,8 +79,9 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
          * Builds the interface.
          *
          * @return a new {@link TerminalTaggingInterface}
+         * @throws EmptyTagSetException if the supplied {@link TagProvider#tags()} set is empty
          * @throws IllegalStateException if {@link #tagProvider(TagProvider)} or {@link #terminal(Terminal)}
-         *         have not been set, or if the supplied {@link TagProvider#tags()} set is empty
+         *         have not been set
          */
         public TerminalTaggingInterface<T> build() {
             if (tagProvider == null) {
@@ -89,7 +91,13 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
                 throw new IllegalStateException("terminal must be set");
             }
             if (tagProvider.tags().isEmpty()) {
-                throw new IllegalStateException("tagProvider.tags() must not be empty");
+                throw new EmptyTagSetException(
+                        String.format(
+                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                        + " `tags()` returns a value on `%s`.",
+                                tagProvider.getClass().getName()
+                        )
+                );
             }
             return new TerminalTaggingInterface<>(this);
         }
