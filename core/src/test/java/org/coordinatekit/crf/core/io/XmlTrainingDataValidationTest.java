@@ -28,6 +28,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -83,6 +84,62 @@ class XmlTrainingDataValidationTest {
             <?xml version="1.0" encoding="UTF-8"?>
             <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
                 <crf:Sequence><Pronoun>It</Pronoun><Conjunction>and</Conjunction></crf:Sequence>
+            </crf:Collection>
+            """;
+
+    // A header that does not come first.
+    // language=XML
+    private static final String INVALID__PROVENANCE_AFTER_SEQUENCE = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Sequence><Noun>Fox</Noun></crf:Sequence>
+                <crf:Provenance/>
+            </crf:Collection>
+            """;
+
+    // A retrieval date that is not an xs:date.
+    // language=XML
+    private static final String INVALID__PROVENANCE_BAD_DATE = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Provenance><crf:Source><crf:Name>Portal</crf:Name><crf:Retrieved>November 2</crf:Retrieved></crf:Source></crf:Provenance>
+            </crf:Collection>
+            """;
+
+    // A source name of whitespace only, which xs:token collapses to nothing.
+    // language=XML
+    private static final String INVALID__PROVENANCE_BLANK_NAME = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Provenance><crf:Source><crf:Name>   </crf:Name></crf:Source></crf:Provenance>
+            </crf:Collection>
+            """;
+
+    // A source without the one element it requires.
+    // language=XML
+    private static final String INVALID__PROVENANCE_MISSING_NAME = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Provenance><crf:Source><crf:License>CC0</crf:License></crf:Source></crf:Provenance>
+            </crf:Collection>
+            """;
+
+    // Two headers, where the structure permits one.
+    // language=XML
+    private static final String INVALID__PROVENANCE_REPEATED = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Provenance/>
+                <crf:Provenance/>
+            </crf:Collection>
+            """;
+
+    // An element the header does not define.
+    // language=XML
+    private static final String INVALID__PROVENANCE_UNKNOWN_CHILD = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Provenance><crf:Author>Someone</crf:Author></crf:Provenance>
             </crf:Collection>
             """;
 
@@ -163,6 +220,25 @@ class XmlTrainingDataValidationTest {
             </crf:Collection>
             """;
 
+    // A full header ahead of a sequence.
+    // language=XML
+    private static final String VALID_PROVENANCE = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Provenance>
+                    <crf:Source>
+                        <crf:Name>County open data portal</crf:Name>
+                        <crf:Location>https://data.example.gov/addresses</crf:Location>
+                        <crf:License>CC-BY-4.0</crf:License>
+                        <crf:Retrieved>2026-11-02Z</crf:Retrieved>
+                    </crf:Source>
+                    <crf:Source><crf:Name>Internal export</crf:Name></crf:Source>
+                    <crf:Notes>Tagged by hand.</crf:Notes>
+                </crf:Provenance>
+                <crf:Sequence><Noun>Fox</Noun></crf:Sequence>
+            </crf:Collection>
+            """;
+
     @TempDir
     Path temporaryDirectory;
 
@@ -221,6 +297,25 @@ class XmlTrainingDataValidationTest {
     }
 
     @Test
+    void validate__customRootNameValidatesProvenance() throws IOException {
+        // ARRANGE //
+        XmlTrainingData<String> data = new XmlTrainingData<>(
+                new StringTagProvider(Set.of("Adjective", "Noun"), "Noun"),
+                XmlTrainingDataConfiguration.builder().rootElementName("AddressCollection").build()
+        );
+        Provenance provenance = Provenance.builder()
+                .addSource(ProvenanceSource.builder("Portal").retrieved(LocalDate.of(2026, 11, 2)).build())
+                .build();
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (var writer = data.writer(output, provenance)) {
+            writer.write(brownFox());
+        }
+
+        // ACT & ASSERT //
+        assertDoesNotThrow(() -> data.validate(new ByteArrayInputStream(output.toByteArray())));
+    }
+
+    @Test
     void validate__emptyTagProvider() {
         // ARRANGE //
         XmlTrainingData<String> data = new XmlTrainingData<>(
@@ -270,6 +365,42 @@ class XmlTrainingDataValidationTest {
                         XmlTrainingDataValidationTest::configuredData,
                         INVALID__EXCLUDED_WITH_CHILD,
                         "Excluded"
+                ),
+                new InvalidDocumentParameters(
+                        "provenance_after_sequence",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__PROVENANCE_AFTER_SEQUENCE,
+                        "Provenance"
+                ),
+                new InvalidDocumentParameters(
+                        "provenance_bad_date",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__PROVENANCE_BAD_DATE,
+                        "November 2"
+                ),
+                new InvalidDocumentParameters(
+                        "provenance_blank_name",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__PROVENANCE_BLANK_NAME,
+                        "Name"
+                ),
+                new InvalidDocumentParameters(
+                        "provenance_missing_name",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__PROVENANCE_MISSING_NAME,
+                        "Name"
+                ),
+                new InvalidDocumentParameters(
+                        "provenance_repeated",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__PROVENANCE_REPEATED,
+                        "Provenance"
+                ),
+                new InvalidDocumentParameters(
+                        "provenance_unknown_child",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__PROVENANCE_UNKNOWN_CHILD,
+                        "Author"
                 )
         );
     }
@@ -368,6 +499,11 @@ class XmlTrainingDataValidationTest {
                         "no_namespace_tags_under_namespace_validator",
                         XmlTrainingDataValidationTest::configuredData,
                         VALID_NO_NAMESPACE_TAGS_UNDER_NAMESPACE_VALIDATOR
+                ),
+                new ValidDocumentParameters(
+                        "provenance",
+                        XmlTrainingDataValidationTest::configuredData,
+                        VALID_PROVENANCE
                 )
         );
     }

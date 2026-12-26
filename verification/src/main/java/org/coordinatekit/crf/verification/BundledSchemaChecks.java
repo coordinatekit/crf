@@ -48,6 +48,15 @@ final class BundledSchemaChecks {
     private static final String TRAINING_DATA = """
             <?xml version="1.0" encoding="UTF-8"?>
             <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                <crf:Provenance>
+                    <crf:Source>
+                        <crf:Name>County open data portal</crf:Name>
+                        <crf:Location>https://data.example.gov/addresses</crf:Location>
+                        <crf:License>CC-BY-4.0</crf:License>
+                        <crf:Retrieved>2026-11-02</crf:Retrieved>
+                    </crf:Source>
+                    <crf:Notes>Tagged by hand.</crf:Notes>
+                </crf:Provenance>
                 <crf:Sequence><Adjective>Brown</Adjective><crf:Excluded> </crf:Excluded><Noun>Fox</Noun></crf:Sequence>
             </crf:Collection>
             """;

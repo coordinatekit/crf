@@ -278,6 +278,8 @@ rather than falling back to a lone registered loader.
 
 Training data uses XML with a CRF-specific namespace (`https://coordinatekit.org/schema/crf/training-data`):
 
+- An optional `<crf:Provenance>` header, the first child of the root, records the data's sources and notes. Training
+  ignores it.
 - `<crf:Sequence>` elements wrap training examples
 - Child elements represent tagged tokens (element name = tag, text content = token)
 - `XmlTrainingData` handles reading/writing and can generate XSD schemas from `TagProvider`

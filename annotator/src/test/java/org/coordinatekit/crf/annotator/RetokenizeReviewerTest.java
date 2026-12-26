@@ -18,7 +18,12 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
+import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.Feature;
+import org.coordinatekit.crf.core.io.Provenance;
+import org.coordinatekit.crf.core.io.ProvenanceSource;
+import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
+import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.coordinatekit.crf.core.preprocessing.Segments;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
@@ -45,6 +50,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -65,6 +71,7 @@ import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -391,6 +398,89 @@ class RetokenizeReviewerTest {
 
     private static List<String> presentedTokens(AnnotatorSequence<String> sequence) {
         return sequence.tokens().stream().map(AnnotatorToken::token).toList();
+    }
+
+    @Test
+    void provenance__carriedOver(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Provenance provenance = Provenance.builder()
+                .addSource(ProvenanceSource.builder("County & city portal").license("CC0").build())
+                .notes("Tagged by hand.")
+                .build();
+        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
+        Path inputFile = tempDirectory.resolve("input.xml");
+        try (TrainingSequenceWriter<String> writer = xml.creatingWriter(inputFile, provenance)) {
+            writer.write(words(List.of("Smith,", "Jones"), List.of("NN", "NN")));
+        }
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.add(accept("NN", "VB", "NN"));
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            reviewerWith(tagging, terminal).review(inputFile, outputFile);
+        }
+
+        // ASSERT //
+        assertEquals(Optional.of(provenance), xml.readProvenance(outputFile));
+        assertEquals(List.of("Smith", ",", "Jones"), tokensOf(readOutput(outputFile).getFirst()));
+    }
+
+    record ProvenanceInvalidThrowsBeforePromptParameters(String name, String body) {}
+
+    static Stream<ProvenanceInvalidThrowsBeforePromptParameters> provenance__invalidThrowsBeforePrompt() {
+        String header = "<crf:Provenance><crf:Notes>n</crf:Notes></crf:Provenance>";
+        String sequence = "<crf:Sequence><NN>Smith,</NN></crf:Sequence>";
+        return Stream.of(
+                new ProvenanceInvalidThrowsBeforePromptParameters(
+                        "malformed",
+                        "<crf:Provenance><crf:Source/></crf:Provenance>" + sequence
+                ),
+                new ProvenanceInvalidThrowsBeforePromptParameters("misplaced", sequence + header),
+                new ProvenanceInvalidThrowsBeforePromptParameters("second_header", header + header + sequence)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void provenance__invalidThrowsBeforePrompt(
+            ProvenanceInvalidThrowsBeforePromptParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("input.xml");
+        Files.writeString(
+                inputFile,
+                "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">" + parameters.body()
+                        + "</crf:Collection>\n"
+        );
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            RetokenizeReviewer<String> reviewer = reviewerWith(tagging, terminal);
+            assertThrows(UncheckedCrfException.class, () -> reviewer.review(inputFile, outputFile));
+        }
+
+        // ASSERT //
+        assertEquals(0, tagging.presented.size(), "nothing is prompted for an invalid header");
+        assertFalse(Files.exists(outputFile), "no output file is created for an invalid header");
+    }
+
+    @Test
+    void provenance__noneGained(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, words(List.of("the", "quick", "brown"), List.of("DT", "NN", "NN")));
+        Path outputFile = tempDirectory.resolve("output.xml");
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            reviewerWith(new ScriptedTaggingInterface<>(), terminal).review(inputFile, outputFile);
+        }
+
+        // ASSERT //
+        assertFalse(Files.readString(outputFile).contains("Provenance"));
     }
 
     static Stream<PreconditionParameters> review__preconditionException() {
