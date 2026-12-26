@@ -77,7 +77,8 @@ public final class LookupFeatureExtractorFactory implements LeafFeatureExtractor
             return buildExtractor(parameters);
         } catch (InvalidDictionaryException exception) {
             throw new IllegalArgumentException(
-                    "parameter 'dictionary' is not well-formed XML: " + parameters.getResource("dictionary"),
+                    "parameter 'dictionary' could not be loaded: " + parameters.getResource("dictionary") + ": "
+                            + exception.getMessage(),
                     exception
             );
         }

@@ -19,8 +19,9 @@ import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 
 /**
- * Thrown when a lookup dictionary cannot be read as a set of values: the document is not
- * well-formed XML, or the XPath expression that selects the values is invalid.
+ * Thrown when a lookup dictionary cannot be read as a set of values: the document declares an
+ * unsupported encoding, is not well-formed XML, or carries a {@code DOCTYPE}, or the XPath
+ * expression that selects the values is invalid or does not select nodes.
  */
 @NullMarked
 public final class InvalidDictionaryException extends RuntimeException implements CrfConfigurationException {
@@ -31,7 +32,7 @@ public final class InvalidDictionaryException extends RuntimeException implement
      * failure that caused it.
      *
      * @param message the detail message
-     * @param cause the XML or XPath failure
+     * @param cause the encoding, XML, or XPath failure
      */
     public InvalidDictionaryException(String message, Throwable cause) {
         super(message, cause);

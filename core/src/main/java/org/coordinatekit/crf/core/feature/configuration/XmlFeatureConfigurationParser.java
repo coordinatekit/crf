@@ -39,6 +39,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -93,11 +94,11 @@ import java.util.Objects;
  * oversized configuration is rejected before it is buffered or validated.
  *
  * <p>
- * Every malformed-input problem — unparsable XML, a rejected {@code DOCTYPE}, a schema violation, a
+ * Every malformed-input problem surfaces as a located {@link FeatureConfigurationParseException}:
+ * unparsable XML, an unsupported encoding, a rejected {@code DOCTYPE}, a schema violation, a
  * document larger than {@link #MAXIMUM_DOCUMENT_BYTES} bytes, or nesting deeper than
  * {@link FeatureExtractorNode#MAXIMUM_NESTING_DEPTH} (a depth cap the schema cannot express, so
- * this parser enforces it directly while building the tree) — surfaces as a located
- * {@link FeatureConfigurationParseException}.
+ * this parser enforces it directly while building the tree).
  */
 public final class XmlFeatureConfigurationParser implements FeatureConfigurationParser {
     /**
@@ -526,6 +527,12 @@ public final class XmlFeatureConfigurationParser implements FeatureConfiguration
             throw new FeatureConfigurationParseException(
                     SourceLocation.of(source, -1, -1),
                     Objects.requireNonNullElse(exception.getMessage(), "the document is invalid"),
+                    exception
+            );
+        } catch (UnsupportedEncodingException exception) {
+            throw new FeatureConfigurationParseException(
+                    SourceLocation.of(source, -1, -1),
+                    "the configuration declares an unsupported encoding: " + exception.getMessage(),
                     exception
             );
         } catch (IOException exception) {
