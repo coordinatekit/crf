@@ -21,6 +21,7 @@ import org.coordinatekit.crf.annotator.RetokenizeReviewer;
 import org.coordinatekit.crf.annotator.RetokenizeRunner;
 import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
+import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.configuration.AssembledFeatureExtractors;
@@ -32,6 +33,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.function.Function;
 
 /**
  * Builds the runner factories that turn a resolved {@link ResolvedServices} set into an
@@ -142,22 +144,50 @@ final class ResolvedServicesFactory {
      * @param builder the services builder to wire the assembled extractors onto
      * @param file the feature-configuration file to load, or {@code null} to leave the builder
      *        untouched
-     * @throws CrfStartupException if {@code file} cannot be parsed or its content is invalid
+     * @throws CrfStartupException if {@code file} cannot be read or parsed, or its content is invalid
      */
     static void applyFeatureConfiguration(ResolvedServices.Builder builder, @Nullable Path file) {
+        applyFeatureConfiguration(builder, file, FeatureConfiguration::load);
+    }
+
+    /**
+     * Applies the feature configuration that {@code loader} reads from {@code file}. Tests use this
+     * overload to make loading fail with a chosen exception.
+     *
+     * @param builder the services builder to wire the assembled extractors onto
+     * @param file the feature-configuration file to load, or {@code null} to leave the builder
+     *        untouched
+     * @param loader reads and assembles the extractors declared in {@code file}
+     * @throws CrfStartupException if {@code loader} throws an {@link UncheckedIOException}, a
+     *         {@link CrfException}, or an {@link UncheckedCrfException}
+     */
+    static void applyFeatureConfiguration(
+            ResolvedServices.Builder builder,
+            @Nullable Path file,
+            Function<Path, AssembledFeatureExtractors> loader
+    ) {
         if (file == null) {
             return;
         }
         try {
-            AssembledFeatureExtractors extractors = FeatureConfiguration.load(file);
+            AssembledFeatureExtractors extractors = loader.apply(file);
             builder.fullFeatureExtractor(extractors.fullFeatureExtractor());
             extractors.keyFeatureExtractor().ifPresent(builder::keyFeatureExtractor);
-        } catch (UncheckedCrfException | UncheckedIOException exception) {
-            throw new CrfStartupException(
-                    "failed to load feature configuration from " + file + ": " + exception.getMessage(),
-                    exception
-            );
+        } catch (UncheckedIOException exception) {
+            throw featureConfigurationStartupException(file, exception);
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+                throw exception;
+            }
+            throw featureConfigurationStartupException(file, exception);
         }
+    }
+
+    private static CrfStartupException featureConfigurationStartupException(Path file, Exception exception) {
+        return new CrfStartupException(
+                "failed to load feature configuration from " + file + ": " + exception.getMessage(),
+                exception
+        );
     }
 
     // See annotator(...): the production path builds the tagging interface, then delegates the

@@ -18,8 +18,11 @@ package org.coordinatekit.crf.annotator;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.nonInteractiveTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jline.terminal.Terminal;
 import org.junit.jupiter.api.Test;
@@ -29,6 +32,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.util.stream.Stream;
 
 /**
@@ -38,6 +42,16 @@ import java.util.stream.Stream;
  */
 class TerminalSupportTest {
     record ActionFailureParameters(String name, Exception thrown, String expectedMessage) {}
+
+    /** A configuration marker outside the {@link UncheckedCrfException} hierarchy. */
+    private static final class StubConfigurationException extends RuntimeException
+            implements CrfConfigurationException {
+        private static final long serialVersionUID = 1L;
+
+        StubConfigurationException(String message) {
+            super(message);
+        }
+    }
 
     @Test
     void runInteractive__opensSuppliedTerminalAndRunsAction() {
@@ -88,6 +102,21 @@ class TerminalSupportTest {
                         "unchecked_parse_failure",
                         new UncheckedCrfException("malformed XML"),
                         "Retokenize failed: malformed XML"
+                ),
+                new ActionFailureParameters(
+                        "input_marker",
+                        new ReviewPreconditionException("output is not empty"),
+                        "Retokenize failed: output is not empty"
+                ),
+                new ActionFailureParameters(
+                        "configuration_marker",
+                        new StubConfigurationException("no tag provider"),
+                        "Retokenize failed: no tag provider"
+                ),
+                new ActionFailureParameters(
+                        "unchecked_io_exception",
+                        new UncheckedIOException("stream closed", new IOException()),
+                        "Retokenize failed: stream closed"
                 )
         );
     }
@@ -106,17 +135,38 @@ class TerminalSupportTest {
                 if (parameters.thrown()instanceof IOException ioException) {
                     throw ioException;
                 }
-                throw (UncheckedCrfException) parameters.thrown();
+                throw (RuntimeException) parameters.thrown();
             });
         }
         err.flush();
 
         // ASSERT //
         assertEquals(1, exitCode);
-        assertTrue(
-                sink.toString().contains(parameters.expectedMessage()),
-                "stderr should report the action failure: " + sink
-        );
+        assertEquals(parameters.expectedMessage() + System.lineSeparator(), sink.toString());
+    }
+
+    @Test
+    void runInTerminal__defectPropagates() throws IOException {
+        // ARRANGE //
+        StringWriter sink = new StringWriter();
+        PrintWriter err = new PrintWriter(sink);
+        IllegalStateException defect = new IllegalStateException("broken invariant");
+
+        // ACT //
+        IllegalStateException propagated;
+        try (Terminal terminal = quietTerminal()) {
+            propagated = assertThrows(
+                    IllegalStateException.class,
+                    () -> TerminalSupport.runInTerminal("retokenize", "Retokenize", terminal, err, ignored -> {
+                        throw defect;
+                    })
+            );
+        }
+        err.flush();
+
+        // ASSERT //
+        assertSame(defect, propagated);
+        assertEquals("", sink.toString(), "a defect is left to the caller to report: " + sink);
     }
 
     @Test

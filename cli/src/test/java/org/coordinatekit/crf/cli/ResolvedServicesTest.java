@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.core.InputSequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
@@ -42,6 +43,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -76,6 +78,25 @@ class ResolvedServicesTest {
         assertMessageContains(exception, "failed to load", "does-not-exist.crf");
     }
 
+    @Test
+    void loadTagger__defectPropagates() {
+        // ARRANGE //
+        IllegalStateException defect = new IllegalStateException("broken invariant");
+        ResolvedServices resolvedServices = ResolvedServices.builder()
+                .tagProvider(TAG_PROVIDER)
+                .taggerLoader(TestCrfTaggerLoader.throwing(defect))
+                .resolve();
+
+        // ACT //
+        IllegalStateException propagated = assertThrows(
+                IllegalStateException.class,
+                () -> resolvedServices.loadTagger(Path.of("model.bin"))
+        );
+
+        // ASSERT //
+        assertSame(defect, propagated);
+    }
+
     record LoadFailureParameters(String name, Exception thrown) {}
 
     static Stream<LoadFailureParameters> loadTagger__loadFailuresWrappedAsStartupException() {
@@ -88,6 +109,12 @@ class ResolvedServicesTest {
                 new LoadFailureParameters(
                         "wrong_type_class_cast",
                         new ClassCastException("class java.lang.String cannot be cast to class cc.mallet.fst.CRF")
+                ),
+                new LoadFailureParameters("input_marker", new ReviewPreconditionException("bad model input")),
+                new LoadFailureParameters("configuration_marker", new CrfStartupException("bad loader setup")),
+                new LoadFailureParameters(
+                        "unchecked_io_exception",
+                        new UncheckedIOException(new IOException("disk gone"))
                 )
         );
     }

@@ -33,6 +33,7 @@ import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
 import org.coordinatekit.crf.annotator.RetokenizeConfiguration;
 import org.coordinatekit.crf.annotator.RetokenizeReviewer;
+import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.TaggingResult;
 import org.coordinatekit.crf.core.InputSequence;
@@ -61,6 +62,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -192,6 +194,61 @@ class ResolvedServicesFactoryTest {
                 warned,
                 parameters.name() + ": warning mismatch; output was: " + output
         );
+    }
+
+    @Test
+    void applyFeatureConfiguration__defectPropagates() {
+        // ARRANGE //
+        ResolvedServices.Builder builder = ResolvedServices.builder();
+        IllegalStateException defect = new IllegalStateException("broken invariant");
+
+        // ACT //
+        IllegalStateException propagated = assertThrows(
+                IllegalStateException.class,
+                () -> ResolvedServicesFactory.applyFeatureConfiguration(builder, Path.of("features.xml"), ignored -> {
+                    throw defect;
+                })
+        );
+
+        // ASSERT //
+        assertSame(defect, propagated);
+    }
+
+    record LoadFailureParameters(String name, RuntimeException thrown) {}
+
+    static Stream<LoadFailureParameters> applyFeatureConfiguration__loadFailuresWrappedAsStartupException() {
+        return Stream.of(
+                new LoadFailureParameters("input_marker", new ReviewPreconditionException("bad input")),
+                new LoadFailureParameters("configuration_marker", new CrfStartupException("bad setup")),
+                new LoadFailureParameters(
+                        "unchecked_io_exception",
+                        new UncheckedIOException(new IOException("disk gone"))
+                ),
+                new LoadFailureParameters("unchecked_crf_exception", new UncheckedCrfException("malformed XML"))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void applyFeatureConfiguration__loadFailuresWrappedAsStartupException(LoadFailureParameters parameters) {
+        // ARRANGE //
+        ResolvedServices.Builder builder = ResolvedServices.builder();
+        Path file = Path.of("features.xml");
+
+        // ACT //
+        CrfStartupException exception = assertThrows(
+                CrfStartupException.class,
+                () -> ResolvedServicesFactory.applyFeatureConfiguration(builder, file, ignored -> {
+                    throw parameters.thrown();
+                })
+        );
+
+        // ASSERT //
+        assertEquals(
+                "failed to load feature configuration from " + file + ": " + parameters.thrown().getMessage(),
+                exception.getMessage()
+        );
+        assertSame(parameters.thrown(), exception.getCause(), "the boundary should preserve the cause");
     }
 
     @Test

@@ -15,12 +15,14 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
 
 /**
  * Shared, parser-free terminal glue for the annotator's runners ({@link AnnotatorRunner} and
@@ -70,6 +72,19 @@ final class TerminalSupport {
     }
 
     /**
+     * Prints the one-line message for a recognized failure.
+     *
+     * @param failureLabel the label prefixing the message
+     * @param exception the failure whose message is reported
+     * @param err the writer for diagnostic output
+     * @return the failure exit code, {@code 1}
+     */
+    private static int reportFailure(String failureLabel, Exception exception, PrintWriter err) {
+        err.println(failureLabel + " failed: " + exception.getMessage());
+        return 1;
+    }
+
+    /**
      * Opens a terminal via {@code supplier}, runs {@code action} inside it through
      * {@link #runInTerminal}, and closes the terminal it opened.
      *
@@ -84,8 +99,8 @@ final class TerminalSupport {
      * @param supplier supplies the JLine terminal to run against
      * @param err the writer for diagnostic output
      * @param action the work to run inside the opened terminal
-     * @return {@code 0} on success, {@code 1} on an open failure, a rejected terminal, a thrown
-     *         {@link IOException}, or a lazy parse failure ({@link UncheckedCrfException})
+     * @return {@code 0} on success, {@code 1} on an open failure, a rejected terminal, a close failure,
+     *         or a failure that {@link #runInTerminal} recognizes
      */
     static int runInteractive(
             String commandLabel,
@@ -105,8 +120,7 @@ final class TerminalSupport {
         try (terminal) {
             return runInTerminal(commandLabel, failureLabel, terminal, err, action);
         } catch (IOException exception) {
-            err.println(failureLabel + " failed: " + exception.getMessage());
-            return 1;
+            return reportFailure(failureLabel, exception, err);
         }
     }
 
@@ -118,16 +132,20 @@ final class TerminalSupport {
      * <p>
      * JLine "dumb" terminal types are rejected with
      * {@code commandLabel + " requires an interactive terminal; got terminal type: …"} and exit
-     * {@code 1}. An {@link IOException} or a lazy parse failure ({@link UncheckedCrfException}) thrown
-     * by {@code action} maps to exit {@code 1} with {@code failureLabel + " failed: …"}.
+     * {@code 1}.
+     *
+     * <p>
+     * A recognized failure thrown by {@code action} maps to exit {@code 1} with
+     * {@code failureLabel + " failed: …"}. Recognized failures are {@link IOException},
+     * {@link UncheckedIOException}, {@link CrfException}, and {@link UncheckedCrfException}. Any other
+     * exception is a defect and propagates to the caller.
      *
      * @param commandLabel the command name used in the interactive-terminal precondition message
      * @param failureLabel the label prefixing a run-failure message
      * @param terminal the already-open JLine terminal to run against
      * @param err the writer for diagnostic output
      * @param action the work to run inside the terminal
-     * @return {@code 0} on success, {@code 1} on a rejected terminal, a thrown {@link IOException}, or
-     *         a lazy parse failure ({@link UncheckedCrfException})
+     * @return {@code 0} on success, {@code 1} on a rejected terminal or a recognized failure
      */
     static int runInTerminal(
             String commandLabel,
@@ -143,9 +161,13 @@ final class TerminalSupport {
         }
         try {
             return action.run(terminal);
-        } catch (IOException | UncheckedCrfException exception) {
-            err.println(failureLabel + " failed: " + exception.getMessage());
-            return 1;
+        } catch (IOException | UncheckedIOException exception) {
+            return reportFailure(failureLabel, exception, err);
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+                throw exception;
+            }
+            return reportFailure(failureLabel, exception, err);
         }
     }
 }

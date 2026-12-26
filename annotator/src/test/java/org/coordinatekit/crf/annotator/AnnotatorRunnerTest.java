@@ -23,6 +23,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokensOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -94,6 +95,29 @@ class AnnotatorRunnerTest {
         assertEquals(2, written.size());
         assertEquals(List.of("the", "quick", "brown"), tokensOf(written.get(0)));
         assertEquals(List.of("fox", "jumps", "over"), tokensOf(written.get(1)));
+    }
+
+    @Test
+    void run__inputNotUtf8ReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("in.txt");
+        Path outputFile = tempDirectory.resolve("out.xml");
+        Files.write(inputFile, new byte[] {'t', 'h', 'e', ' ', (byte) 0xFF, '\n'});
+        AnnotatorConfiguration configuration = AnnotatorConfiguration.builder()
+                .input(inputFile)
+                .output(outputFile)
+                .build();
+
+        // ACT //
+        int exitCode;
+        try (Terminal terminal = quietTerminal()) {
+            exitCode = AnnotatorRunner.run(configuration, annotatorFactory(), terminal);
+        }
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        assertEquals("Annotation failed: " + inputFile + " is not valid UTF-8" + System.lineSeparator(), streams.err());
+        assertFalse(Files.exists(outputFile), "the output must not be opened for an unreadable input");
     }
 
     @Test

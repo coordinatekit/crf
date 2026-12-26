@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.cli;
 
+import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
@@ -30,6 +31,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Set;
 
@@ -308,7 +310,8 @@ final class ResolvedServices {
      * @param modelPath the serialized model to load, or {@code null} to run without tag suggestions
      * @return the loaded tagger, or {@code null} if {@code modelPath} is {@code null}
      * @throws CrfStartupException if a model was supplied but no {@link CrfTaggerLoader} is available,
-     *         or the model cannot be read or is not a valid model
+     *         or loading fails with an {@link IOException}, an {@link UncheckedIOException}, a
+     *         {@link ClassCastException}, a {@link CrfException}, or an {@link UncheckedCrfException}
      */
     @Nullable
     CrfTagger<?> loadTagger(@Nullable Path modelPath) {
@@ -327,12 +330,21 @@ final class ResolvedServices {
                 : emptyFeatureExtractor();
         try {
             return taggerLoader.load(modelPath, resolvedFeatureExtractor, featureFormat, tagProvider, tokenizer);
-        } catch (IOException | UncheckedCrfException | ClassCastException exception) {
-            throw new CrfStartupException(
-                    "failed to load the model from " + modelPath + ": " + exception.getMessage(),
-                    exception
-            );
+        } catch (IOException | UncheckedIOException | ClassCastException exception) {
+            throw modelStartupException(modelPath, exception);
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+                throw exception;
+            }
+            throw modelStartupException(modelPath, exception);
         }
+    }
+
+    private static CrfStartupException modelStartupException(Path modelPath, Exception exception) {
+        return new CrfStartupException(
+                "failed to load the model from " + modelPath + ": " + exception.getMessage(),
+                exception
+        );
     }
 
     /**

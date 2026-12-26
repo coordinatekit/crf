@@ -35,7 +35,9 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -293,7 +295,7 @@ public final class Annotator<T extends Comparable<T>> {
      * @param inputFile the file to read input lines from, UTF-8 encoded, one sequence per line
      * @param outputFile the XML training-data file to append accepted sequences to
      * @throws IOException if reading the input, reading the existing output, or writing the output
-     *         fails
+     *         fails, or if the input is not valid UTF-8
      */
     public void annotate(Path inputFile, Path outputFile) throws IOException {
         Set<Long> seenHashes = readSeenHashes(outputFile);
@@ -331,11 +333,16 @@ public final class Annotator<T extends Comparable<T>> {
      *
      * @param inputFile the UTF-8 input file to scan
      * @return the number of lines for which {@link String#isBlank()} returns {@code false}
-     * @throws IOException if reading the file fails
+     * @throws IOException if reading the file fails or the file is not valid UTF-8
      */
     private int countNonBlankLines(Path inputFile) throws IOException {
         try (Stream<String> lines = Files.lines(inputFile, StandardCharsets.UTF_8)) {
             return (int) lines.filter(line -> !line.isBlank()).count();
+        } catch (UncheckedIOException exception) {
+            if (exception.getCause()instanceof CharacterCodingException cause) {
+                throw new IOException(inputFile + " is not valid UTF-8", cause);
+            }
+            throw exception;
         }
     }
 
