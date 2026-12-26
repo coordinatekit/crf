@@ -1129,6 +1129,11 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
      * declaration is rejected and DTD-based XXE and entity expansion ("billion laughs") attacks in
      * untrusted input cannot resolve.
+     *
+     * @throws InvalidTrainingDataException if the document is not well-formed XML or carries a
+     *         {@code DOCTYPE} declaration, from this call or from the returned stream
+     * @throws UncheckedIOException if the document cannot be read, from this call or from the returned
+     *         stream
      */
     @Override
     public Stream<TrainingSequence<T>> read(InputStream input) {

@@ -19,6 +19,7 @@ import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrateg
 import static org.coordinatekit.crf.core.align.AlignmentModels.sequenceAlignment;
 
 import org.coordinatekit.crf.core.PositionedToken;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.TrainingDataSequencer;
 import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
@@ -147,7 +148,10 @@ public final class AlignmentDetector<T extends Comparable<T>> {
      *
      * @param trainingDataFile the training data file to inspect
      * @return an in-memory report over the file
-     * @throws IOException if the file cannot be read
+     * @throws IOException if the file cannot be opened
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
      * @throws NullPointerException if {@code trainingDataFile} is null
      */
     public MaterializedAlignmentReport<T> detectMaterialized(Path trainingDataFile) throws IOException {

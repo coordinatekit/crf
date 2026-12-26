@@ -16,11 +16,14 @@
 package org.coordinatekit.crf.core;
 
 /**
- * Unchecked exception thrown when an error occurs during conditional random field (CRF) operations.
+ * Unchecked base class of the service discovery and feature configuration exceptions.
  *
  * <p>
- * This runtime exception is used to wrap or signal errors that occur during CRF model training,
- * inference, or preprocessing operations.
+ * Only the exceptions in {@code org.coordinatekit.crf.core.spi} and
+ * {@code org.coordinatekit.crf.core.feature.configuration} extend this class. Failures to load
+ * training data or a model do not, so catching this class misses them. A catch site that covers
+ * every expected failure catches {@link RuntimeException}, tests for {@link CrfException}, and
+ * rethrows anything else.
  */
 public class UncheckedCrfException extends RuntimeException {
     /**

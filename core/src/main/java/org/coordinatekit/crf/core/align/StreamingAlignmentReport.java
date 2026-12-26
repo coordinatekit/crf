@@ -60,7 +60,10 @@ public final class StreamingAlignmentReport<T extends Comparable<T>> implements 
      * report's accessors are cheap and need no file handle. Closes the stream it opens.
      *
      * @return an in-memory snapshot of this report
-     * @throws IOException if the source file cannot be read
+     * @throws IOException if the source file cannot be opened
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
      */
     public MaterializedAlignmentReport<T> materialize() throws IOException {
         try (Stream<SequenceAlignment<T>> stream = sequences()) {
@@ -72,12 +75,17 @@ public final class StreamingAlignmentReport<T extends Comparable<T>> implements 
      * {@inheritDoc}
      *
      * <p>
-     * The file is opened eagerly, so an {@link IOException} surfaces from this call rather than
-     * mid-traversal; a malformed source still throws lazily as the stream is read (the XML sequencer
-     * throws {@link InvalidTrainingDataException}). The returned stream owns the file handle and must
-     * be closed by the caller (use try-with-resources). It is sequential and must not be parallelized:
-     * the document-order index is assigned during a sequential traversal, so {@code .parallel()} would
-     * corrupt it. Memory is {@code O(1)} — sequences are aligned one at a time as they are pulled.
+     * The file is opened eagerly, so a failure to open it surfaces from this call rather than
+     * mid-traversal. A malformed source or a failed read can surface from this call or later, as the
+     * stream is read. The returned stream owns the file handle and must be closed by the caller (use
+     * try-with-resources). It is sequential and must not be parallelized: the document-order index is
+     * assigned during a sequential traversal, so {@code .parallel()} would corrupt it. Memory is
+     * {@code O(1)}: sequences are aligned one at a time as they are pulled.
+     *
+     * @throws IOException if the source file cannot be opened
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
      */
     @Override
     public Stream<SequenceAlignment<T>> sequences() throws IOException {
@@ -95,6 +103,11 @@ public final class StreamingAlignmentReport<T extends Comparable<T>> implements 
      * <p>
      * Folds {@link #sequences()} into the tally in a single pass and closes the stream it opens. Prefer
      * this over reading several statistics separately, each of which costs its own full pass.
+     *
+     * @throws IOException if the source file cannot be opened
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
      */
     @Override
     public AlignmentSummary summary() throws IOException {

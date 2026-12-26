@@ -274,7 +274,11 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
      *
      * @param trainingPaths the paths to the training data file
      * @return a {@link TrainingTestSplit} containing the partitioned data
-     * @throws IOException if an error occurs reading the training data
+     * @throws IOException if a training data file cannot be opened
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the XML sequencer reads a
+     *         file that is not well-formed CRF training XML
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read a training data file
+     *         after opening it
      */
     protected TrainingTestSplit splitTrainingData(Collection<Path> trainingPaths) throws IOException {
         Alphabet dataAlphabet = new Alphabet();

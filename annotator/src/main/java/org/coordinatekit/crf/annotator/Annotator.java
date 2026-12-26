@@ -525,7 +525,10 @@ public final class Annotator<T extends Comparable<T>> {
      *
      * @param outputFile the XML training-data file to scan
      * @return a mutable set of {@link #hashTokens(List)} fingerprints for every sequence in the file
-     * @throws IOException if reading the file fails
+     * @throws IOException if the file's size cannot be read, or the file cannot be opened
+     * @throws InvalidTrainingDataException if the file is not well-formed XML or carries a
+     *         {@code DOCTYPE} declaration
+     * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
     private Set<Long> readSeenHashes(Path outputFile) throws IOException {
         if (!Files.exists(outputFile) || Files.size(outputFile) == 0) {

@@ -50,6 +50,10 @@ public interface TrainingDataSequencer<T extends Comparable<T>> {
      * @param input the input stream to read training data from
      * @return a stream of training sequences that should be closed after use
      * @throws IOException if an error occurs while reading the input stream
+     * @throws InvalidTrainingDataException if the XML sequencer reads input that is not well-formed XML
+     *         or carries a {@code DOCTYPE} declaration, from this call or from the returned stream
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the input, from this call
+     *         or from the returned stream
      */
     Stream<TrainingSequence<T>> read(InputStream input) throws IOException;
 
@@ -62,7 +66,11 @@ public interface TrainingDataSequencer<T extends Comparable<T>> {
      *
      * @param path the path to the training data file
      * @return a stream of training sequences that should be closed after use
-     * @throws IOException if an error occurs while reading the file
+     * @throws IOException if the file cannot be opened, or an implementation fails to read it
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         XML or carries a {@code DOCTYPE} declaration, from this call or from the returned stream
+     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening
+     *         it, from this call or from the returned stream
      */
     default Stream<TrainingSequence<T>> read(Path path) throws IOException {
         return ManagedSequenceStreams.readManaged(Files.newInputStream(path), this);
