@@ -15,7 +15,7 @@
  */
 package org.coordinatekit.crf.core.align;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -74,9 +74,9 @@ public final class StreamingAlignmentReport<T extends Comparable<T>> implements 
      * <p>
      * The file is opened eagerly, so an {@link IOException} surfaces from this call rather than
      * mid-traversal; a malformed source still throws lazily as the stream is read (the XML sequencer
-     * throws {@link UncheckedCrfException}). The returned stream owns the file handle and must be
-     * closed by the caller (use try-with-resources). It is sequential and must not be parallelized: the
-     * document-order index is assigned during a sequential traversal, so {@code .parallel()} would
+     * throws {@link InvalidTrainingDataException}). The returned stream owns the file handle and must
+     * be closed by the caller (use try-with-resources). It is sequential and must not be parallelized:
+     * the document-order index is assigned during a sequential traversal, so {@code .parallel()} would
      * corrupt it. Memory is {@code O(1)} — sequences are aligned one at a time as they are pulled.
      */
     @Override

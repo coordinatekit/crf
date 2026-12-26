@@ -121,11 +121,11 @@ class RetokenizeRunnerTest {
         // ASSERT //
         assertEquals(1, exitCode);
         String stderr = streams.err();
-        assertTrue(stderr.contains("Retokenize failed:"), "expected stderr to report the failure; was: " + stderr);
         assertTrue(
-                stderr.contains("XMLStreamException"),
+                stderr.startsWith("Retokenize failed: The training data is not well-formed XML: ParseError at "),
                 "expected stderr to identify the parse-failure path, not the precondition path; was: " + stderr
         );
+        assertEquals(1, stderr.lines().count(), "expected a one-line error; was: " + stderr);
     }
 
     @Test

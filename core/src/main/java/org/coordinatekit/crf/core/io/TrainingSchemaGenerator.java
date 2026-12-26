@@ -18,6 +18,7 @@ package org.coordinatekit.crf.core.io;
 import org.jspecify.annotations.NullMarked;
 
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 
 /**
  * Generates schema definitions for validating CRF training data.
@@ -40,7 +41,7 @@ public interface TrainingSchemaGenerator {
      * {@link XmlTrainingData} generates an XSD schema.
      *
      * @param output the output stream to write the schema to
-     * @throws org.coordinatekit.crf.core.UncheckedCrfException if an error occurs during generation
+     * @throws UncheckedIOException if the schema cannot be written to {@code output}
      * @throws IllegalStateException if the generator is not properly configured (e.g., an empty tag
      *         set)
      */

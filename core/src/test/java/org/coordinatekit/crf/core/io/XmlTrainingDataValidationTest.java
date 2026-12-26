@@ -15,8 +15,20 @@
  */
 package org.coordinatekit.crf.core.io;
 
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
+import java.util.TreeSet;
+import java.util.SortedSet;
+import java.nio.file.NoSuchFileException;
+import java.io.UncheckedIOException;
+import java.io.InputStream;
+import org.junit.jupiter.api.function.Executable;
+import org.jspecify.annotations.Nullable;
+import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.StringTagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -239,6 +251,29 @@ class XmlTrainingDataValidationTest {
             </crf:Collection>
             """;
 
+    /** Encodes two tags to one element name, which the schema then declares twice. */
+    private static final class CollidingTagProvider implements TagProvider<String> {
+        @Override
+        public String decode(@Nullable String tag) {
+            return tag == null ? "Noun" : tag;
+        }
+
+        @Override
+        public String encode(String rawTag) {
+            return "Noun";
+        }
+
+        @Override
+        public String startingTag() {
+            return "Noun";
+        }
+
+        @Override
+        public SortedSet<String> tags() {
+            return new TreeSet<>(Set.of("CommonNoun", "ProperNoun"));
+        }
+    }
+
     @TempDir
     Path temporaryDirectory;
 
@@ -324,13 +359,64 @@ class XmlTrainingDataValidationTest {
         );
 
         // ACT //
-        IllegalStateException exception = assertThrows(
-                IllegalStateException.class,
+        EmptyTagSetException exception = assertThrows(
+                EmptyTagSetException.class,
                 () -> data.validate(new ByteArrayInputStream(new byte[0]))
         );
 
         // ASSERT //
         assertEquals(emptyTagProviderMessage(StringTagProvider.class), exception.getMessage());
+    }
+
+    record ValidateEncodingExceptionParameters(String name, Executable action) {}
+
+    static Stream<ValidateEncodingExceptionParameters> validate__encodingException() {
+        return Stream.of(
+                new ValidateEncodingExceptionParameters(
+                        "invalid_utf_8",
+                        () -> noNamespaceData().validate(invalidUtf8Document())
+                ),
+                new ValidateEncodingExceptionParameters(
+                        "unsupported_encoding",
+                        () -> noNamespaceData().validate(unsupportedEncodingDocument())
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void validate__encodingException(ValidateEncodingExceptionParameters parameters) {
+        // ACT & ASSERT //
+        assertThrows(InvalidTrainingDataException.class, parameters.action());
+    }
+
+    record ValidateInputFailureParameters(String name, String prefix) {}
+
+    static Stream<ValidateInputFailureParameters> validate__inputFailure() {
+        return Stream.of(
+                new ValidateInputFailureParameters("at_start", ""),
+                new ValidateInputFailureParameters(
+                        "partway_through",
+                        VALID_DOCUMENT.substring(0, VALID_DOCUMENT.indexOf("<Noun>"))
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void validate__inputFailure(ValidateInputFailureParameters parameters) {
+        // ARRANGE //
+        IOException failure = new IOException("disk error");
+        InputStream input = failingInputStream(parameters.prefix(), failure);
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(
+                UncheckedIOException.class,
+                () -> configuredData().validate(input)
+        );
+
+        // ASSERT //
+        assertSame(failure, exception.getCause());
     }
 
     record InvalidDocumentParameters(
@@ -412,8 +498,8 @@ class XmlTrainingDataValidationTest {
         XmlTrainingData<String> data = parameters.data().get();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.validate(inputStream(parameters.xml()))
         );
 
@@ -427,8 +513,8 @@ class XmlTrainingDataValidationTest {
         XmlTrainingData<String> data = configuredData();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.validate(inputStream(INVALID__MALFORMED))
         );
 
@@ -437,13 +523,28 @@ class XmlTrainingDataValidationTest {
     }
 
     @Test
+    void validate__missingFile() {
+        // ARRANGE //
+        Path missing = temporaryDirectory.resolve("missing.xml");
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(
+                UncheckedIOException.class,
+                () -> configuredData().validate(missing)
+        );
+
+        // ASSERT //
+        assertInstanceOf(NoSuchFileException.class, exception.getCause());
+    }
+
+    @Test
     void validate__multipleErrorsAreAllReported() {
         // ARRANGE //
         XmlTrainingData<String> data = configuredData();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.validate(inputStream(INVALID__MULTIPLE_UNKNOWN_TAGS))
         );
 
@@ -457,8 +558,8 @@ class XmlTrainingDataValidationTest {
         XmlTrainingData<String> data = configuredData();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.validate(inputStream(INVALID__WITH_DOCTYPE))
         );
 
@@ -468,6 +569,60 @@ class XmlTrainingDataValidationTest {
         assertTrue(
                 message.toLowerCase(Locale.ROOT).contains("doctype"),
                 "Rejection should cite the DOCTYPE restriction but was: " + message
+        );
+    }
+
+    record ValidateSchemaCompilationFailureParameters(
+            String name,
+            XmlTrainingData<String> data,
+            String expectedValue
+    ) {}
+
+    static Stream<ValidateSchemaCompilationFailureParameters> validate__schemaCompilationFailure() {
+        return Stream.of(
+                new ValidateSchemaCompilationFailureParameters(
+                        "tag_not_an_xml_name",
+                        new XmlTrainingData<>(new StringTagProvider(Set.of("1bad"), "1bad")),
+                        "1bad"
+                ),
+                new ValidateSchemaCompilationFailureParameters(
+                        "two_tags_encode_to_one_name",
+                        new XmlTrainingData<>(new CollidingTagProvider()),
+                        "Noun"
+                ),
+                new ValidateSchemaCompilationFailureParameters(
+                        "root_element_not_an_xml_name",
+                        new XmlTrainingData<>(
+                                new StringTagProvider(Set.of("Noun"), "Noun"),
+                                XmlTrainingDataConfiguration.builder().rootElementName("1bad").build()
+                        ),
+                        "1bad"
+                ),
+                new ValidateSchemaCompilationFailureParameters(
+                        "target_namespace_not_a_uri",
+                        new XmlTrainingData<>(
+                                new StringTagProvider(Set.of("Noun"), "Noun"),
+                                XmlTrainingDataConfiguration.builder().targetNamespace("not a uri %%").build()
+                        ),
+                        "not a uri %%"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void validate__schemaCompilationFailure(ValidateSchemaCompilationFailureParameters parameters) {
+        // ACT //
+        SchemaCompilationException exception = assertThrows(
+                SchemaCompilationException.class,
+                () -> parameters.data().validate(inputStream(VALID_EMPTY_COLLECTION))
+        );
+
+        // ASSERT //
+        assertMessageContains(
+                exception,
+                "The training data schema could not be compiled: ",
+                parameters.expectedValue()
         );
     }
 

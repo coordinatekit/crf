@@ -18,7 +18,9 @@ package org.coordinatekit.crf.verification;
 import static org.coordinatekit.crf.core.feature.Feature.createFeatureWithValue;
 
 import org.coordinatekit.crf.core.StringTagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
+import org.coordinatekit.crf.core.feature.configuration.FeatureConfigurationParseException;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
+import org.coordinatekit.crf.core.util.DeserializationException;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.spi.CrfServices;
 import org.coordinatekit.crf.core.tag.CrfTagger;
@@ -66,11 +68,15 @@ public final class VerificationLauncher {
      *
      * @param arguments the command-line arguments; the only one is the model directory
      * @throws IOException if the schema check's temporary file cannot be written, or a model cannot be
-     *         read or deserialized
+     *         read
      * @throws IllegalArgumentException if the argument count is wrong
-     * @throws IllegalStateException if a {@code crf} invocation exits with a nonzero code, no loader is
-     *         discovered, or the directory holds no model
-     * @throws UncheckedCrfException if a bundled XSD is missing from the image or rejects its document
+     * @throws IllegalStateException if a bundled XSD is missing from the image, a {@code crf}
+     *         invocation exits with a nonzero code, no loader is discovered, or the directory holds no
+     *         model
+     * @throws FeatureConfigurationParseException if the feature configuration check's document does not
+     *         validate
+     * @throws InvalidTrainingDataException if the training data check's document does not validate
+     * @throws DeserializationException if a model file does not deserialize
      */
     public static void main(String[] arguments) throws IOException {
         if (arguments.length != 1) {

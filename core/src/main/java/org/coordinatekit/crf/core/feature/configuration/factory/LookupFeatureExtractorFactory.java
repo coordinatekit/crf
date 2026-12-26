@@ -18,13 +18,13 @@ package org.coordinatekit.crf.core.feature.configuration.factory;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.core.feature.Feature.createFeatureWithValue;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.configuration.FeatureExtractorParameters;
 import org.coordinatekit.crf.core.feature.configuration.LeafFeatureExtractorFactory;
 import org.coordinatekit.crf.core.feature.configuration.ParameterDescriptor;
 import org.coordinatekit.crf.core.feature.configuration.ParameterKind;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
+import org.coordinatekit.crf.core.feature.InvalidDictionaryException;
 import org.coordinatekit.crf.core.feature.XPathFeatureExtractor;
 
 import java.io.IOException;
@@ -75,7 +75,7 @@ public final class LookupFeatureExtractorFactory implements LeafFeatureExtractor
     public FeatureExtractor create(FeatureExtractorParameters parameters) {
         try {
             return buildExtractor(parameters);
-        } catch (UncheckedCrfException exception) {
+        } catch (InvalidDictionaryException exception) {
             throw new IllegalArgumentException(
                     "parameter 'dictionary' is not well-formed XML: " + parameters.getResource("dictionary"),
                     exception

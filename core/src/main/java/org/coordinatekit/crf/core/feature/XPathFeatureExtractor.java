@@ -17,7 +17,6 @@ package org.coordinatekit.crf.core.feature;
 
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.w3c.dom.Document;
@@ -32,9 +31,11 @@ import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
+import java.io.CharConversionException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Function;
@@ -84,17 +85,25 @@ public class XPathFeatureExtractor implements FeatureExtractor {
          * Builds the feature extractor.
          *
          * @return a new {@link XPathFeatureExtractor} instance
-         * @throws UncheckedCrfException if the XPath expression is invalid, the XML parser cannot be
-         *         configured, or an error occurs during XML parsing
+         * @throws InvalidDictionaryException if the XPath expression is invalid, or the document is not
+         *         well-formed XML
+         * @throws IllegalStateException if the XML parser cannot be configured
          * @throws UncheckedIOException if an I/O error occurs reading the input stream
          */
         public XPathFeatureExtractor build() {
             try {
                 return new XPathFeatureExtractor(this);
+            } catch (CharConversionException | UnsupportedEncodingException | SAXException e) {
+                throw new InvalidDictionaryException("The dictionary is not well-formed XML: " + e.getMessage(), e);
+            } catch (XPathExpressionException e) {
+                throw new InvalidDictionaryException(
+                        "The dictionary XPath expression is invalid: " + e.getMessage(),
+                        e
+                );
+            } catch (ParserConfigurationException e) {
+                throw new IllegalStateException("The XML parser could not be configured: " + e.getMessage(), e);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
-            } catch (Exception e) {
-                throw new UncheckedCrfException(e);
             }
         }
 

@@ -19,7 +19,6 @@ import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
 import org.coordinatekit.crf.core.preprocessing.TrainingSegment;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -45,9 +44,12 @@ import javax.xml.validation.SchemaFactory;
 import javax.xml.validation.Validator;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.CharConversionException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -189,13 +191,15 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         }
 
         /**
-         * Throws an {@link UncheckedCrfException} aggregating every collected problem, if any.
+         * Throws an {@link InvalidTrainingDataException} aggregating every collected problem, if any.
          *
-         * @throws UncheckedCrfException if one or more validation problems were collected
+         * @throws InvalidTrainingDataException if one or more validation problems were collected
          */
         void throwIfInvalid() {
             if (!errors.isEmpty()) {
-                throw new UncheckedCrfException("The training data document is invalid:\n" + String.join("\n", errors));
+                throw new InvalidTrainingDataException(
+                        "The training data document is invalid:\n" + String.join("\n", errors)
+                );
             }
         }
 
@@ -357,7 +361,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 while (reader.hasNext()) {
                     int event = reader.next();
                     if (event == XMLStreamConstants.DTD) {
-                        throw new UncheckedCrfException(DOCTYPE_REJECTED_MESSAGE);
+                        throw new InvalidTrainingDataException(DOCTYPE_REJECTED_MESSAGE);
                     }
                     if (event == XMLStreamConstants.START_ELEMENT
                             && SEQUENCE_ELEMENT_NAME.equals(reader.getLocalName())) {
@@ -367,7 +371,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 finished = true;
                 return null;
             } catch (XMLStreamException e) {
-                throw new UncheckedCrfException(e);
+                throw readFailure(e);
             }
         }
 
@@ -614,10 +618,10 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * If the file is missing or empty, a fresh document with the configured root element is written. If
      * the file already exists, its first start element is validated against the configured
      * {@link XmlTrainingDataConfiguration#rootElementName() root local name} in the CRF schema
-     * namespace; an {@link UncheckedCrfException} is thrown without modifying the file if validation
-     * fails. A matching root close tag, if present, is dropped so subsequent writes append in the right
-     * position. Files that lack a close tag — for example, because a previous session crashed before
-     * {@link TrainingSequenceWriter#close()} ran — are tolerated and appended to in place.
+     * namespace; an {@link InvalidTrainingDataException} is thrown without modifying the file if
+     * validation fails. A matching root close tag, if present, is dropped so subsequent writes append
+     * in the right position. A file that lacks a close tag, for example because a previous session
+     * crashed before {@link TrainingSequenceWriter#close()} ran, is appended to in place.
      *
      * <p>
      * The file is a valid XML document only after {@link TrainingSequenceWriter#close()} returns. If
@@ -627,7 +631,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new sequences
      * @throws IOException if the file cannot be opened, read, or prepared for append
-     * @throws UncheckedCrfException if the existing file fails validation
+     * @throws InvalidTrainingDataException if the existing file fails validation
      */
     @Override
     public TrainingSequenceWriter<T> appendingWriter(Path output) throws IOException {
@@ -655,7 +659,10 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         try {
             reader.close();
         } catch (XMLStreamException e) {
-            throw new UncheckedCrfException(e);
+            throw new UncheckedIOException(
+                    "Could not close the training data reader: " + e.getMessage(),
+                    new IOException(e)
+            );
         }
     }
 
@@ -736,10 +743,16 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         return -1;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws EmptyTagSetException if the tag provider has no tags
+     * @throws UncheckedIOException if the schema cannot be written to {@code output}
+     */
     @Override
     public void generateSchema(OutputStream output) {
         if (tagProvider.tags().isEmpty()) {
-            throw new IllegalStateException(String.format("""
+            throw new EmptyTagSetException(String.format("""
                     The tag provider must contain at least one tag. \
                     This can be accomplished by ensuring `tags()` returns a value on `%s`.\
                     """, tagProvider.getClass().getName()));
@@ -755,7 +768,10 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 writer.close();
             }
         } catch (XMLStreamException e) {
-            throw new UncheckedCrfException(e);
+            throw new UncheckedIOException(
+                    "Could not write the training data schema: " + e.getMessage(),
+                    new IOException(e)
+            );
         }
     }
 
@@ -870,7 +886,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *
      * @param input the untrusted input stream to read the document from
      * @return a SAX source backed by a hardened reader
-     * @throws UncheckedCrfException if the hardened parser cannot be configured
+     * @throws IllegalStateException if the hardened parser cannot be configured
      */
     private static SAXSource hardenedSource(InputStream input) {
         SAXParserFactory parserFactory = SAXParserFactory.newInstance();
@@ -883,7 +899,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
             XMLReader reader = parserFactory.newSAXParser().getXMLReader();
             return new SAXSource(reader, new InputSource(input));
         } catch (ParserConfigurationException | SAXException e) {
-            throw new UncheckedCrfException(e);
+            throw new IllegalStateException("The XML parser could not be hardened: " + e.getMessage(), e);
         }
     }
 
@@ -905,21 +921,26 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *
      * @param rootElementName the configured root element local name
      * @return the structural schema bytes, with the root declaration renamed if necessary
-     * @throws UncheckedCrfException if the resource is missing, cannot be read, or does not contain
-     *         exactly one default root element declaration to substitute
+     * @throws IllegalStateException if the resource is missing, or does not contain exactly one default
+     *         root element declaration to substitute
+     * @throws UncheckedIOException if the resource cannot be read
      */
     private static byte[] loadStructuralSchema(String rootElementName) {
         byte[] schemaBytes;
         try (InputStream resource = XmlTrainingData.class.getResourceAsStream(STRUCTURAL_SCHEMA_RESOURCE)) {
             if (resource == null) {
-                throw new UncheckedCrfException(
+                throw new IllegalStateException(
                         "The structural schema resource '" + STRUCTURAL_SCHEMA_RESOURCE
                                 + "' was not found on the classpath."
                 );
             }
             schemaBytes = resource.readAllBytes();
         } catch (IOException e) {
-            throw new UncheckedCrfException(e);
+            throw new UncheckedIOException(
+                    "The structural schema resource '" + STRUCTURAL_SCHEMA_RESOURCE + "' could not be read: "
+                            + e.getMessage(),
+                    e
+            );
         }
 
         if (XmlTrainingDataConfiguration.DEFAULT_ROOT_ELEMENT_NAME.equals(rootElementName)) {
@@ -929,7 +950,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         String target = "<xs:element name=\"" + XmlTrainingDataConfiguration.DEFAULT_ROOT_ELEMENT_NAME + "\">";
         int index = original.indexOf(target);
         if (index < 0 || index != original.lastIndexOf(target)) {
-            throw new UncheckedCrfException(
+            throw new IllegalStateException(
                     "Expected exactly one root element declaration (" + target + ") in the structural schema "
                             + "resource '" + STRUCTURAL_SCHEMA_RESOURCE + "' but found "
                             + (index < 0 ? "none" : "more than one") + "; the resource may have been reformatted."
@@ -938,6 +959,25 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
         String schema = original.substring(0, index) + "<xs:element name=\"" + rootElementName + "\">"
                 + original.substring(index + target.length());
         return schema.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Returns the I/O failure that {@code exception} wraps.
+     *
+     * <p>
+     * The reader reports a failed read and a badly encoded document the same way, as a nested
+     * {@link IOException}. An encoding problem is a fault in the document, so it is not returned.
+     *
+     * @param exception the reader's failure
+     * @return the I/O failure, or {@code null} if the document itself is at fault
+     */
+    private static @Nullable IOException nestedInputFailure(XMLStreamException exception) {
+        Throwable nested = exception.getNestedException();
+        if (nested instanceof IOException failure && !(failure instanceof CharConversionException)
+                && !(failure instanceof UnsupportedEncodingException)) {
+            return failure;
+        }
+        return null;
     }
 
     /**
@@ -979,8 +1019,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * permitted (an open vocabulary) rather than rejected.
      *
      * @return a schema that validates a document against both the structure and the tag vocabulary
-     * @throws IllegalStateException if the tag set is empty
-     * @throws UncheckedCrfException if either schema cannot be compiled
+     * @throws EmptyTagSetException if the tag set is empty
+     * @throws SchemaCompilationException if either schema cannot be compiled
      */
     private Schema newValidationSchema() {
         ByteArrayOutputStream tagSchemaBuffer = new ByteArrayOutputStream();
@@ -993,14 +1033,17 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
             schemaFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
             schemaFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         } catch (SAXException e) {
-            throw new UncheckedCrfException(e);
+            throw new IllegalStateException("The schema factory could not be hardened: " + e.getMessage(), e);
         }
         Source[] sources = {new StreamSource(new ByteArrayInputStream(structuralSchema)),
                         new StreamSource(new ByteArrayInputStream(tagSchemaBuffer.toByteArray()))};
         try {
             return schemaFactory.newSchema(sources);
         } catch (SAXException e) {
-            throw new UncheckedCrfException(e);
+            throw new SchemaCompilationException(
+                    "The training data schema could not be compiled: " + e.getMessage(),
+                    e
+            );
         }
     }
 
@@ -1098,8 +1141,28 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                     .spliteratorUnknownSize(iterator, Spliterator.ORDERED | Spliterator.NONNULL);
             return StreamSupport.stream(spliterator, false).onClose(() -> closeReader(reader));
         } catch (XMLStreamException e) {
-            throw new UncheckedCrfException(e);
+            throw readFailure(e);
         }
+    }
+
+    /**
+     * Translates a reader's failure into the exception to throw for it.
+     *
+     * @param exception the reader's failure
+     * @return an {@link UncheckedIOException} for a failed read, and otherwise an
+     *         {@link InvalidTrainingDataException}
+     */
+    private static RuntimeException readFailure(XMLStreamException exception) {
+        IOException inputFailure = nestedInputFailure(exception);
+        if (inputFailure != null) {
+            return new UncheckedIOException(
+                    "Could not read the training data: " + inputFailure.getMessage(),
+                    inputFailure
+            );
+        }
+        // The JDK puts a line break before "Message:", which would split the CLI's one-line error.
+        String message = Objects.requireNonNullElse(exception.getMessage(), "unknown error").replace('\n', ' ');
+        return new InvalidTrainingDataException("The training data is not well-formed XML: " + message, exception);
     }
 
     /**
@@ -1123,10 +1186,11 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @param input the input stream to read the document from
      * @return the header, or an empty optional if the root's first child is not a {@code Provenance}
      *         element
-     * @throws UncheckedCrfException if the document cannot be parsed up to the end of the header,
-     *         carries a DOCTYPE declaration, or has a header with an unknown or duplicate element, a
-     *         source without a name, an element nested in a text value, an unparseable date, stray
-     *         text, an unexpected attribute, or a character that XML 1.0 does not allow
+     * @throws InvalidTrainingDataException if the document cannot be parsed up to the end of the
+     *         header, carries a DOCTYPE declaration, or has a header with an unknown or duplicate
+     *         element, a source without a name, an element nested in a text value, an unparseable date,
+     *         stray text, an unexpected attribute, or a character that XML 1.0 does not allow
+     * @throws UncheckedIOException if the document cannot be read
      */
     public Optional<Provenance> readProvenance(InputStream input) {
         return readProvenanceHeader(input, false);
@@ -1141,7 +1205,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @param path the path to the training data file
      * @return the header, or an empty optional if the file has none
      * @throws IOException if the file cannot be opened or closed
-     * @throws UncheckedCrfException if the file or its header is malformed
+     * @throws InvalidTrainingDataException if the file or its header is malformed
+     * @throws UncheckedIOException if a read from the open file fails
      */
     public Optional<Provenance> readProvenance(Path path) throws IOException {
         try (InputStream input = Files.newInputStream(path)) {
@@ -1157,8 +1222,10 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *        {@code Provenance} element among the later children
      * @return the header, or an empty optional if the root's first child is not a {@code Provenance}
      *         element
-     * @throws UncheckedCrfException if the document cannot be parsed as far as it is read, carries a
-     *         DOCTYPE declaration, has a malformed header, or fails the check of the later children
+     * @throws InvalidTrainingDataException if the document cannot be parsed as far as it is read,
+     *         carries a DOCTYPE declaration, has a malformed header, or fails the check of the later
+     *         children
+     * @throws UncheckedIOException if the document cannot be read
      */
     private static Optional<Provenance> readProvenanceHeader(InputStream input, boolean checkLaterChildren) {
         try {
@@ -1167,7 +1234,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 int event = reader.next();
                 while (event != XMLStreamConstants.START_ELEMENT) {
                     if (event == XMLStreamConstants.DTD) {
-                        throw new UncheckedCrfException(DOCTYPE_REJECTED_MESSAGE);
+                        throw new InvalidTrainingDataException(DOCTYPE_REJECTED_MESSAGE);
                     }
                     event = reader.next();
                 }
@@ -1185,7 +1252,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 closeReader(reader);
             }
         } catch (XMLStreamException e) {
-            throw new UncheckedCrfException(e);
+            throw readFailure(e);
         }
     }
 
@@ -1204,9 +1271,10 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      *
      * @param input the input stream to read the document from
      * @return the header, or an empty optional if the document has none
-     * @throws UncheckedCrfException if {@link #readProvenance(InputStream)} would reject the document,
-     *         the header is not the root's first child, there is a second header, or the XML is
-     *         malformed before the root closes
+     * @throws InvalidTrainingDataException if {@link #readProvenance(InputStream)} would reject the
+     *         document, the header is not the root's first child, there is a second header, or the XML
+     *         is malformed before the root closes
+     * @throws UncheckedIOException if the document cannot be read
      */
     public Optional<Provenance> readProvenanceStrictly(InputStream input) {
         return readProvenanceHeader(input, true);
@@ -1223,8 +1291,9 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @param path the path to the training data file
      * @return the header, or an empty optional if the file has none
      * @throws IOException if the file cannot be opened or closed
-     * @throws UncheckedCrfException if the file or its header is malformed, or the header is misplaced
-     *         or repeated
+     * @throws InvalidTrainingDataException if the file or its header is malformed, or the header is
+     *         misplaced or repeated
+     * @throws UncheckedIOException if a read from the open file fails
      */
     public Optional<Provenance> readProvenanceStrictly(Path path) throws IOException {
         try (InputStream input = Files.newInputStream(path)) {
@@ -1251,6 +1320,11 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * are declared in no namespace, matching the bare tag elements the writer emits by default. A
      * document whose tags sit in a different namespace than the instance is configured for does not
      * validate.
+     *
+     * @throws EmptyTagSetException if the tag set is empty
+     * @throws InvalidTrainingDataException if the document is invalid
+     * @throws SchemaCompilationException if the schema cannot be compiled
+     * @throws UncheckedIOException if the document cannot be read
      */
     @Override
     public void validate(InputStream input) {
@@ -1262,15 +1336,17 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
             validator.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
             validator.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         } catch (SAXException e) {
-            throw new UncheckedCrfException(e);
+            throw new IllegalStateException("The validator could not be hardened: " + e.getMessage(), e);
         }
         validator.setErrorHandler(errorHandler);
         try {
             validator.validate(hardenedSource(input));
         } catch (SAXException e) {
             errorHandler.recordFatal(e);
+        } catch (CharConversionException | UnsupportedEncodingException e) {
+            throw new InvalidTrainingDataException("The training data is not well-formed XML: " + e.getMessage(), e);
         } catch (IOException e) {
-            throw new UncheckedCrfException(e);
+            throw new UncheckedIOException("Could not read the training data: " + e.getMessage(), e);
         }
         errorHandler.throwIfInvalid();
     }
@@ -1291,8 +1367,9 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @param path the file path to validate, also used in error messages
      * @param rootElementName the expected root element local name
      * @throws IOException if the file cannot be read
-     * @throws UncheckedCrfException if the file is malformed before reaching a start element, carries a
-     *         DOCTYPE declaration, contains no start element, or has an unexpected root element
+     * @throws InvalidTrainingDataException if the file is malformed before reaching a start element,
+     *         carries a DOCTYPE declaration, contains no start element, or has an unexpected root
+     *         element
      */
     private static void validateAppendable(Path path, String rootElementName) throws IOException {
         XMLInputFactory factory = newHardenedInputFactory();
@@ -1301,13 +1378,17 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
             try {
                 reader = factory.createXMLStreamReader(input);
             } catch (XMLStreamException e) {
-                throw new UncheckedCrfException("Cannot append to '" + path + "': malformed XML.", e);
+                IOException inputFailure = nestedInputFailure(e);
+                if (inputFailure != null) {
+                    throw inputFailure;
+                }
+                throw new InvalidTrainingDataException("Cannot append to '" + path + "': malformed XML.", e);
             }
             try {
                 while (reader.hasNext()) {
                     int event = reader.next();
                     if (event == XMLStreamConstants.DTD) {
-                        throw new UncheckedCrfException(
+                        throw new InvalidTrainingDataException(
                                 "Cannot append to '" + path + "': DOCTYPE declarations are not allowed."
                         );
                     }
@@ -1317,7 +1398,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                         if (!CRF_SCHEMA_NAMESPACE_URI.equals(namespace) || !rootElementName.equals(localName)) {
                             String namespacePart = (namespace == null || namespace.isEmpty()) ? ""
                                     : "{" + namespace + "}";
-                            throw new UncheckedCrfException(
+                            throw new InvalidTrainingDataException(
                                     "Cannot append to '" + path + "': expected root <crf:" + rootElementName
                                             + "> in namespace '" + CRF_SCHEMA_NAMESPACE_URI + "' but found <"
                                             + namespacePart + localName + ">."
@@ -1326,9 +1407,13 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                         return;
                     }
                 }
-                throw new UncheckedCrfException("Cannot append to '" + path + "': no root element found.");
+                throw new InvalidTrainingDataException("Cannot append to '" + path + "': no root element found.");
             } catch (XMLStreamException e) {
-                throw new UncheckedCrfException("Cannot append to '" + path + "': malformed XML.", e);
+                IOException inputFailure = nestedInputFailure(e);
+                if (inputFailure != null) {
+                    throw inputFailure;
+                }
+                throw new InvalidTrainingDataException("Cannot append to '" + path + "': malformed XML.", e);
             } finally {
                 try {
                     reader.close();
@@ -1349,8 +1434,8 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * access.
      *
      * @return the schema that validates documents against the structure and the tag vocabulary
-     * @throws IllegalStateException if the tag set is empty
-     * @throws UncheckedCrfException if either schema cannot be compiled
+     * @throws EmptyTagSetException if the tag set is empty
+     * @throws SchemaCompilationException if either schema cannot be compiled
      */
     private Schema validationSchema() {
         Schema schema = validationSchema;

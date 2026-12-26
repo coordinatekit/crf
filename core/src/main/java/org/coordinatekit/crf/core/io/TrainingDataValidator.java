@@ -15,11 +15,11 @@
  */
 package org.coordinatekit.crf.core.io;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.NullMarked;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -49,8 +49,8 @@ public interface TrainingDataValidator {
      * The stream is read but not closed; the caller retains ownership.
      *
      * @param input the input stream to read the training data document from
-     * @throws org.coordinatekit.crf.core.UncheckedCrfException if the document is invalid or cannot be
-     *         read
+     * @throws InvalidTrainingDataException if the document is invalid
+     * @throws UncheckedIOException if the document cannot be read
      * @throws IllegalStateException if the validator is not properly configured (e.g., an empty tag
      *         set)
      */
@@ -64,7 +64,8 @@ public interface TrainingDataValidator {
      * {@link #validate(InputStream)}.
      *
      * @param file the path of the training data document to validate
-     * @throws UncheckedCrfException if the document is invalid or cannot be read
+     * @throws InvalidTrainingDataException if the document is invalid
+     * @throws UncheckedIOException if the document cannot be read
      * @throws IllegalStateException if the validator is not properly configured (e.g., an empty tag
      *         set)
      */
@@ -72,7 +73,7 @@ public interface TrainingDataValidator {
         try (InputStream input = Files.newInputStream(file)) {
             validate(input);
         } catch (IOException e) {
-            throw new UncheckedCrfException(e);
+            throw new UncheckedIOException("Could not read the training data file: " + e.getMessage(), e);
         }
     }
 }

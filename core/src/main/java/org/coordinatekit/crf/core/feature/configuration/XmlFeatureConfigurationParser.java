@@ -15,7 +15,6 @@
  */
 package org.coordinatekit.crf.core.feature.configuration;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.Nullable;
 import org.xml.sax.ErrorHandler;
 import org.xml.sax.InputSource;
@@ -160,18 +159,24 @@ public final class XmlFeatureConfigurationParser implements FeatureConfiguration
                 schemaFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
                 schemaFactory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
             } catch (SAXException exception) {
-                throw new UncheckedCrfException(exception);
+                throw new IllegalStateException(
+                        "The schema factory could not be hardened: " + exception.getMessage(),
+                        exception
+                );
             }
             try (InputStream resource = XmlFeatureConfigurationParser.class.getResourceAsStream(SCHEMA_RESOURCE)) {
                 if (resource == null) {
-                    throw new UncheckedCrfException(
+                    throw new IllegalStateException(
                             "The feature-configuration schema resource '" + SCHEMA_RESOURCE
                                     + "' was not found on the classpath."
                     );
                 }
                 return schemaFactory.newSchema(new StreamSource(resource));
             } catch (IOException | SAXException e) {
-                throw new UncheckedCrfException(e);
+                throw new IllegalStateException(
+                        "The feature-configuration schema could not be compiled: " + e.getMessage(),
+                        e
+                );
             }
         }
     }
@@ -251,7 +256,7 @@ public final class XmlFeatureConfigurationParser implements FeatureConfiguration
      *
      * @param input the untrusted input stream to read the document from
      * @return a SAX source backed by a hardened reader
-     * @throws UncheckedCrfException if the hardened parser cannot be configured
+     * @throws IllegalStateException if the hardened parser cannot be configured
      */
     private static SAXSource hardenedSource(InputStream input) {
         SAXParserFactory parserFactory = SAXParserFactory.newInstance();
@@ -264,7 +269,10 @@ public final class XmlFeatureConfigurationParser implements FeatureConfiguration
             XMLReader reader = parserFactory.newSAXParser().getXMLReader();
             return new SAXSource(reader, new InputSource(input));
         } catch (ParserConfigurationException | SAXException exception) {
-            throw new UncheckedCrfException(exception);
+            throw new IllegalStateException(
+                    "The XML parser could not be hardened: " + exception.getMessage(),
+                    exception
+            );
         }
     }
 
@@ -500,7 +508,10 @@ public final class XmlFeatureConfigurationParser implements FeatureConfiguration
             validator.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
             validator.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         } catch (SAXException exception) {
-            throw new UncheckedCrfException(exception);
+            throw new IllegalStateException(
+                    "The validator could not be hardened: " + exception.getMessage(),
+                    exception
+            );
         }
         validator.setErrorHandler(new FailFastErrorHandler(source));
         try {

@@ -15,13 +15,13 @@
  */
 package org.coordinatekit.crf.mallet.tag;
 
+import org.coordinatekit.crf.core.util.DeserializationException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
@@ -45,12 +45,12 @@ import java.util.stream.Stream;
  * Tests {@link MalletCrfTaggerLoader}: its registration as the sole {@link CrfTaggerLoader}
  * service, that {@link MalletCrfTaggerLoader#load} returns a working tagger when handed the
  * parts-of-speech model's components, that a missing model surfaces as an {@link IOException}, and
- * that a file that is not a model surfaces as an {@link UncheckedCrfException}.
+ * that a file that is not a model surfaces as an {@link DeserializationException}.
  */
 class MalletCrfTaggerLoaderTest {
     record InvalidModelParameters(String name, String content, Class<? extends IOException> expectedCause) {}
 
-    static Stream<InvalidModelParameters> load__invalidModelThrowsUncheckedCrfException() {
+    static Stream<InvalidModelParameters> load__invalidModelThrowsDeserializationException() {
         return Stream.of(
                 new InvalidModelParameters("empty_file", "", EOFException.class),
                 new InvalidModelParameters("text_file", "this is not a model", StreamCorruptedException.class)
@@ -59,7 +59,7 @@ class MalletCrfTaggerLoaderTest {
 
     @MethodSource
     @ParameterizedTest
-    void load__invalidModelThrowsUncheckedCrfException(
+    void load__invalidModelThrowsDeserializationException(
             InvalidModelParameters parameters,
             @TempDir Path temporaryDirectory
     ) throws IOException {
@@ -68,8 +68,8 @@ class MalletCrfTaggerLoaderTest {
         MalletCrfTaggerLoader loader = new MalletCrfTaggerLoader();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        DeserializationException exception = assertThrows(
+                DeserializationException.class,
                 () -> loader.load(
                         model,
                         PartsOfSpeechModel.INSTANCE.featureExtractor(),

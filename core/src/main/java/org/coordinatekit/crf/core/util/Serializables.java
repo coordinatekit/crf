@@ -15,7 +15,6 @@
  */
 package org.coordinatekit.crf.core.util;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -65,7 +64,7 @@ public final class Serializables {
      * @param file the path to the file containing the serialized object
      * @return the deserialized object
      * @throws IOException if an I/O error occurs while reading from the file
-     * @throws UncheckedCrfException if the class of the serialized object cannot be found, or if the
+     * @throws DeserializationException if the class of the serialized object cannot be found, or if the
      *         deserialized object is not assignable to {@code clazz}
      */
     public static <T> T deserialize(Class<T> clazz, Path file) throws IOException {
@@ -88,7 +87,7 @@ public final class Serializables {
      * @return the deserialized object
      * @throws IOException if an I/O error occurs while reading from the file, or if the stream contains
      *         a class rejected by {@code filter}
-     * @throws UncheckedCrfException if the class of the serialized object cannot be found, or if the
+     * @throws DeserializationException if the class of the serialized object cannot be found, or if the
      *         deserialized object is not assignable to {@code clazz}
      */
     public static <T> T deserialize(Class<T> clazz, Path file, ObjectInputFilter filter) throws IOException {
@@ -106,14 +105,14 @@ public final class Serializables {
             }
             Object object = s.readObject();
             if (object != null && !clazz.isInstance(object)) {
-                throw new UncheckedCrfException(
+                throw new DeserializationException(
                         "Deserialized object of type " + object.getClass().getName() + " is not assignable to "
                                 + clazz.getName() + "."
                 );
             }
             return clazz.cast(object);
         } catch (ClassNotFoundException e) {
-            throw new UncheckedCrfException(e);
+            throw new DeserializationException("The serialized object's class was not found: " + e.getMessage(), e);
         }
     }
 

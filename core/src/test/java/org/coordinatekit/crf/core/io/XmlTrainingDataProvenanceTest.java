@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.core.io;
 
 import org.coordinatekit.crf.core.StringTagProvider;
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -388,8 +387,8 @@ class XmlTrainingDataProvenanceTest {
         XmlTrainingData<String> data = data();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.readProvenance(inputStream(parameters.xml()))
         );
 
@@ -497,10 +496,10 @@ class XmlTrainingDataProvenanceTest {
         assertEquals(Optional.ofNullable(parameters.expected()), actual);
     }
 
-    record UnparseableParameters(String name, String xml, Consumer<UncheckedCrfException> assertion) {}
+    record UnparseableParameters(String name, String xml, Consumer<InvalidTrainingDataException> assertion) {}
 
     static Stream<UnparseableParameters> readProvenance__unparseable() {
-        Consumer<UncheckedCrfException> parserFailure = exception -> assertInstanceOf(
+        Consumer<InvalidTrainingDataException> parserFailure = exception -> assertInstanceOf(
                 XMLStreamException.class,
                 exception.getCause()
         );
@@ -526,8 +525,8 @@ class XmlTrainingDataProvenanceTest {
         XmlTrainingData<String> data = data();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.readProvenance(inputStream(parameters.xml()))
         );
 
@@ -594,8 +593,8 @@ class XmlTrainingDataProvenanceTest {
         XmlTrainingData<String> data = data();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.readProvenanceStrictly(inputStream(parameters.xml()))
         );
 
@@ -626,8 +625,8 @@ class XmlTrainingDataProvenanceTest {
         XmlTrainingData<String> data = data();
 
         // ACT //
-        UncheckedCrfException exception = assertThrows(
-                UncheckedCrfException.class,
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
                 () -> data.readProvenanceStrictly(inputStream(parameters.xml()))
         );
 

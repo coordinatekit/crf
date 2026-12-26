@@ -15,6 +15,9 @@
  */
 package org.coordinatekit.crf.core.feature;
 
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.Test;
+import java.io.UncheckedIOException;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.core.InputSequence;
 import org.jspecify.annotations.Nullable;
@@ -51,6 +54,72 @@ class XPathFeatureExtractorTest {
                 <child>direct</child>
             </root>
             """;
+
+    record BuilderExceptionParameters(String name, Executable action, String expectedMessagePrefix) {}
+
+    static Stream<BuilderExceptionParameters> builder__exception() {
+        return Stream
+                .of(
+                        new BuilderExceptionParameters(
+                                "malformed_xml",
+                                () -> XPathFeatureExtractor.builder(stringResource("<root>").get(), "/root/item")
+                                        .build(),
+                                "The dictionary is not well-formed XML: "
+                        ),
+                        new BuilderExceptionParameters(
+                                "unsupported_encoding",
+                                () -> XPathFeatureExtractor
+                                        .builder(
+                                                stringResource("<?xml version=\"1.0\" encoding=\"bogus\"?><root/>")
+                                                        .get(),
+                                                "/root/item"
+                                        )
+                                        .build(),
+                                "The dictionary is not well-formed XML: "
+                        ),
+                        new BuilderExceptionParameters(
+                                "invalid_expression",
+                                () -> XPathFeatureExtractor.builder(stringResource("<root/>").get(), "///").build(),
+                                "The dictionary XPath expression is invalid: "
+                        )
+                );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void builder__exception(BuilderExceptionParameters parameters) {
+        // ACT //
+        InvalidDictionaryException exception = assertThrows(InvalidDictionaryException.class, parameters.action());
+
+        // ASSERT //
+        String message = exception.getMessage();
+        assertNotNull(message);
+        assertTrue(message.startsWith(parameters.expectedMessagePrefix()), "unexpected message: " + message);
+    }
+
+    @Test
+    void builder__failingInputStream() {
+        // ARRANGE //
+        IOException failure = new IOException("disk error");
+        InputStream input = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                throw failure;
+            }
+        };
+        XPathFeatureExtractor.Builder builder = XPathFeatureExtractor.builder(input, "/root/item");
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(UncheckedIOException.class, builder::build);
+
+        // ASSERT //
+        assertSame(failure, exception.getCause());
+    }
 
     static Supplier<InputStream> classpathResource(String resourceName) {
         InputStream inputStream = XPathFeatureExtractorTest.class.getResourceAsStream(resourceName);

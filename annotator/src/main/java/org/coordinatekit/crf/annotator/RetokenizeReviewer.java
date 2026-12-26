@@ -487,8 +487,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
      *         path, or {@code outputFile} already exists and is non-empty
      * @throws IOException if reading the input or writing the output fails
-     * @throws org.coordinatekit.crf.core.UncheckedCrfException if the input or its provenance header is
-     *         malformed, or the input has a misplaced or second header
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input or its provenance
+     *         header is malformed, or the input has a misplaced or second header
      */
     public void review(Path inputFile, Path outputFile) throws IOException {
         Objects.requireNonNull(inputFile, "inputFile must not be null");

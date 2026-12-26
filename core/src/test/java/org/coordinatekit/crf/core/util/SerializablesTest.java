@@ -15,7 +15,6 @@
  */
 package org.coordinatekit.crf.core.util;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -119,7 +118,7 @@ class SerializablesTest {
                         "class_not_found",
                         Object.class,
                         Path.of("classNotFound.ser"),
-                        UncheckedCrfException.class,
+                        DeserializationException.class,
                         null
                 ),
                 new DeserializeExceptionParameters(
@@ -133,7 +132,7 @@ class SerializablesTest {
                         "wrong_type",
                         String.class,
                         Path.of("testObject.ser"),
-                        UncheckedCrfException.class,
+                        DeserializationException.class,
                         null
                 )
         );

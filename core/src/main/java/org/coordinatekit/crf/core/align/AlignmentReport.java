@@ -15,7 +15,7 @@
  */
 package org.coordinatekit.crf.core.align;
 
-import org.coordinatekit.crf.core.UncheckedCrfException;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -68,8 +68,8 @@ public interface AlignmentReport<T extends Comparable<T>> {
      *
      * @return a lazy, ordered stream of every sequence's alignment result
      * @throws IOException if the source file cannot be read
-     * @throws UncheckedCrfException if the XML sequencer reads a file that is not well-formed CRF
-     *         training XML
+     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
+     *         CRF training XML
      */
     Stream<SequenceAlignment<T>> sequences() throws IOException;
 
