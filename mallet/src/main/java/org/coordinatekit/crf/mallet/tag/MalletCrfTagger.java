@@ -78,8 +78,8 @@ public final class MalletCrfTagger<T extends Comparable<T>> implements CrfTagger
      * @param tagProvider the provider that decodes tag names from the model into typed tag values
      * @param tokenizer the tokenizer used to split input text into tokens
      * @throws IOException if the model file cannot be read
-     * @throws DeserializationException if the model class cannot be found, or the file holds an object
-     *         that is not a model
+     * @throws DeserializationException if the file is not a serialized model, or it contains a class
+     *         that is missing or not allowed in a model
      */
     public MalletCrfTagger(
             FeatureExtractor featureExtractor,

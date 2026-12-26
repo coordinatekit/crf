@@ -18,10 +18,13 @@ package org.coordinatekit.crf.core.util;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.io.ObjectStreamException;
+import java.io.UTFDataFormatException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -63,9 +66,10 @@ public final class Serializables {
      * @param clazz the class of the object to deserialize
      * @param file the path to the file containing the serialized object
      * @return the deserialized object
-     * @throws IOException if an I/O error occurs while reading from the file
-     * @throws DeserializationException if the class of the serialized object cannot be found, or if the
-     *         deserialized object is not assignable to {@code clazz}
+     * @throws IOException if the file cannot be read
+     * @throws DeserializationException if the file is empty or is not a valid serialized object, if the
+     *         class of the serialized object cannot be found, or if the object is not assignable to
+     *         {@code clazz}
      */
     public static <T> T deserialize(Class<T> clazz, Path file) throws IOException {
         return read(clazz, file, null);
@@ -76,19 +80,19 @@ public final class Serializables {
      *
      * <p>
      * The filter is installed on the stream before any object is read, so a rejected class fails fast
-     * with an {@link java.io.InvalidClassException} (a subtype of {@link IOException}) before its
-     * deserialization side effects run. The filter is required so the hardened path cannot silently
-     * degrade to an unfiltered read.
+     * with a {@link DeserializationException}, caused by an {@link java.io.InvalidClassException},
+     * before its deserialization side effects run. The filter is required so the hardened path cannot
+     * silently degrade to an unfiltered read.
      *
      * @param <T> the type of the object to deserialize
      * @param clazz the class of the object to deserialize
      * @param file the path to the file containing the serialized object
      * @param filter the deserialization allowlist to apply to the stream
      * @return the deserialized object
-     * @throws IOException if an I/O error occurs while reading from the file, or if the stream contains
-     *         a class rejected by {@code filter}
-     * @throws DeserializationException if the class of the serialized object cannot be found, or if the
-     *         deserialized object is not assignable to {@code clazz}
+     * @throws IOException if the file cannot be read
+     * @throws DeserializationException if the file is empty or is not a valid serialized object, if the
+     *         class of the serialized object cannot be found, if the object is not assignable to
+     *         {@code clazz}, or if the stream contains a class rejected by {@code filter}
      */
     public static <T> T deserialize(Class<T> clazz, Path file, ObjectInputFilter filter) throws IOException {
         Objects.requireNonNull(filter, "The filter parameter may not be null.");
@@ -113,6 +117,8 @@ public final class Serializables {
             return clazz.cast(object);
         } catch (ClassNotFoundException e) {
             throw new DeserializationException("The serialized object's class was not found: " + e.getMessage(), e);
+        } catch (EOFException | ObjectStreamException | UTFDataFormatException e) {
+            throw new DeserializationException("The file could not be deserialized: " + e, e);
         }
     }
 

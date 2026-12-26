@@ -21,12 +21,9 @@ import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
-import org.coordinatekit.crf.core.util.DeserializationException;
 import org.jspecify.annotations.NullMarked;
 
-import java.io.EOFException;
 import java.io.IOException;
-import java.io.ObjectStreamException;
 import java.nio.file.Path;
 
 /**
@@ -56,11 +53,7 @@ public final class MalletCrfTaggerLoader implements CrfTaggerLoader {
             TagProvider<T> tagProvider,
             Tokenizer tokenizer
     ) throws IOException {
-        try {
-            return new MalletCrfTagger<>(featureExtractor, featureFormat, modelPath, tagProvider, tokenizer);
-        } catch (EOFException | ObjectStreamException exception) {
-            throw new DeserializationException("the file is not a valid MALLET CRF model", exception);
-        }
+        return new MalletCrfTagger<>(featureExtractor, featureFormat, modelPath, tagProvider, tokenizer);
     }
 
     @Override

@@ -15,7 +15,6 @@
  */
 package org.coordinatekit.crf.mallet.tag;
 
-import org.coordinatekit.crf.core.util.DeserializationException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -26,6 +25,7 @@ import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.util.DeserializationException;
 import org.coordinatekit.crf.mallet.model.PartsOfSpeechModel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -45,15 +45,30 @@ import java.util.stream.Stream;
  * Tests {@link MalletCrfTaggerLoader}: its registration as the sole {@link CrfTaggerLoader}
  * service, that {@link MalletCrfTaggerLoader#load} returns a working tagger when handed the
  * parts-of-speech model's components, that a missing model surfaces as an {@link IOException}, and
- * that a file that is not a model surfaces as an {@link DeserializationException}.
+ * that a file that is not a model surfaces as a {@link DeserializationException}.
  */
 class MalletCrfTaggerLoaderTest {
-    record InvalidModelParameters(String name, String content, Class<? extends IOException> expectedCause) {}
+    record InvalidModelParameters(
+            String name,
+            String content,
+            String expectedMessage,
+            Class<? extends IOException> expectedCause
+    ) {}
 
     static Stream<InvalidModelParameters> load__invalidModelThrowsDeserializationException() {
         return Stream.of(
-                new InvalidModelParameters("empty_file", "", EOFException.class),
-                new InvalidModelParameters("text_file", "this is not a model", StreamCorruptedException.class)
+                new InvalidModelParameters(
+                        "empty_file",
+                        "",
+                        "The file could not be deserialized: java.io.EOFException",
+                        EOFException.class
+                ),
+                new InvalidModelParameters(
+                        "text_file",
+                        "this is not a model",
+                        "The file could not be deserialized: java.io.StreamCorruptedException: invalid stream header: 74686973",
+                        StreamCorruptedException.class
+                )
         );
     }
 
@@ -80,7 +95,7 @@ class MalletCrfTaggerLoaderTest {
         );
 
         // ASSERT //
-        assertEquals("the file is not a valid MALLET CRF model", exception.getMessage());
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
         assertInstanceOf(parameters.expectedCause(), exception.getCause());
     }
 

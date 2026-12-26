@@ -20,7 +20,7 @@ import org.jspecify.annotations.NullMarked;
 
 /**
  * Thrown when a file does not deserialize into the expected object, such as a file that is not a
- * model, or one that holds an object of another type.
+ * serialized object, or one that holds an object of another type.
  */
 @NullMarked
 public final class DeserializationException extends RuntimeException implements CrfInputException {

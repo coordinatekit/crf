@@ -23,13 +23,16 @@ import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.TagScore;
 import org.coordinatekit.crf.core.tag.TaggedPositionedToken;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.util.DeserializationException;
 import org.coordinatekit.crf.core.util.Serializables;
 import org.coordinatekit.crf.mallet.model.PartsOfSpeechModel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.InvalidClassException;
 import java.io.Serializable;
+import java.io.StreamCorruptedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -38,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -72,8 +76,8 @@ class MalletCrfTaggerTest {
         try {
             Serializables.serialize(new DisallowedPayload(), maliciousPath);
 
-            assertThrows(
-                    IOException.class,
+            DeserializationException exception = assertThrows(
+                    DeserializationException.class,
                     () -> new MalletCrfTagger<>(
                             PartsOfSpeechModel.INSTANCE.featureExtractor(),
                             PartsOfSpeechModel.INSTANCE.featureFormat(),
@@ -82,6 +86,7 @@ class MalletCrfTaggerTest {
                             new WhitespaceTokenizer()
                     )
             );
+            assertInstanceOf(InvalidClassException.class, exception.getCause());
         } finally {
             Files.deleteIfExists(maliciousPath);
         }
@@ -93,8 +98,8 @@ class MalletCrfTaggerTest {
         try {
             Files.writeString(tempFile, "not a valid serialized CRF model");
 
-            assertThrows(
-                    Exception.class,
+            DeserializationException exception = assertThrows(
+                    DeserializationException.class,
                     () -> new MalletCrfTagger<>(
                             PartsOfSpeechModel.INSTANCE.featureExtractor(),
                             PartsOfSpeechModel.INSTANCE.featureFormat(),
@@ -103,6 +108,7 @@ class MalletCrfTaggerTest {
                             new WhitespaceTokenizer()
                     )
             );
+            assertInstanceOf(StreamCorruptedException.class, exception.getCause());
         } finally {
             Files.deleteIfExists(tempFile);
         }

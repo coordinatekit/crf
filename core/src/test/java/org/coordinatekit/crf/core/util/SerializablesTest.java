@@ -22,17 +22,22 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InvalidClassException;
 import java.io.ObjectInputFilter;
 import java.io.ObjectStreamException;
 import java.io.Serializable;
+import java.io.StreamCorruptedException;
+import java.io.UTFDataFormatException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SerializablesTest {
@@ -73,6 +78,13 @@ class SerializablesTest {
                     0x70 // TC_NULL (no superclass)
     };
 
+    private static final byte[] CORRUPTED_STRING_SERIALIZATION = {(byte) 0xAC, (byte) 0xED, // STREAM_MAGIC
+                    0x00, 0x05, // STREAM_VERSION
+                    0x74, // TC_STRING
+                    0x00, 0x01, // string length (1)
+                    (byte) 0xFF // invalid UTF-8 byte
+    };
+
     @TempDir
     static Path temporaryDirectory;
 
@@ -81,7 +93,8 @@ class SerializablesTest {
             @Nullable Class<?> clazz,
             @Nullable Path file,
             Class<? extends Exception> expectedClass,
-            @Nullable String expectedMessage
+            @Nullable String expectedMessage,
+            @Nullable Class<? extends Throwable> expectedCause
     ) {}
 
     static Stream<DeserializeExceptionParameters> deserialize__exception() {
@@ -91,20 +104,23 @@ class SerializablesTest {
                         null,
                         Path.of("testObject.ser"),
                         NullPointerException.class,
-                        "The clazz parameter may not be null."
+                        "The clazz parameter may not be null.",
+                        null
                 ),
                 new DeserializeExceptionParameters(
                         "null_file",
                         Object.class,
                         null,
                         NullPointerException.class,
-                        "The file parameter may not be null."
+                        "The file parameter may not be null.",
+                        null
                 ),
                 new DeserializeExceptionParameters(
                         "missing_file",
                         Object.class,
                         Path.of("nonexistent.ser"),
                         IOException.class,
+                        null,
                         null
                 ),
                 new DeserializeExceptionParameters(
@@ -112,6 +128,7 @@ class SerializablesTest {
                         Object.class,
                         Path.of("empty"),
                         IOException.class,
+                        null,
                         null
                 ),
                 new DeserializeExceptionParameters(
@@ -119,20 +136,39 @@ class SerializablesTest {
                         Object.class,
                         Path.of("classNotFound.ser"),
                         DeserializationException.class,
-                        null
+                        "The serialized object's class was not found: com.fake.Missing",
+                        ClassNotFoundException.class
+                ),
+                new DeserializeExceptionParameters(
+                        "corrupted_string",
+                        Object.class,
+                        Path.of("corruptedString.ser"),
+                        DeserializationException.class,
+                        "The file could not be deserialized: java.io.UTFDataFormatException",
+                        UTFDataFormatException.class
+                ),
+                new DeserializeExceptionParameters(
+                        "empty_file",
+                        Object.class,
+                        Path.of("emptyFile.ser"),
+                        DeserializationException.class,
+                        "The file could not be deserialized: java.io.EOFException",
+                        EOFException.class
                 ),
                 new DeserializeExceptionParameters(
                         "invalid_stream_header",
                         Object.class,
                         Path.of("file.txt"),
-                        ObjectStreamException.class,
-                        null
+                        DeserializationException.class,
+                        "The file could not be deserialized: java.io.StreamCorruptedException: invalid stream header: 54686520",
+                        StreamCorruptedException.class
                 ),
                 new DeserializeExceptionParameters(
                         "wrong_type",
                         String.class,
                         Path.of("testObject.ser"),
                         DeserializationException.class,
+                        "Deserialized object of type org.coordinatekit.crf.core.util.SerializablesTest$TestObject is not assignable to java.lang.String.",
                         null
                 )
         );
@@ -152,6 +188,11 @@ class SerializablesTest {
 
         if (parameters.expectedMessage() != null) {
             assertEquals(parameters.expectedMessage(), exception.getMessage(), parameters.name());
+        }
+        if (parameters.expectedCause() != null) {
+            assertInstanceOf(parameters.expectedCause(), exception.getCause(), parameters.name());
+        } else {
+            assertNull(exception.getCause(), parameters.name());
         }
     }
 
@@ -173,7 +214,16 @@ class SerializablesTest {
         var file = temporaryDirectory.resolve("testObject.ser");
         ObjectInputFilter rejectAll = ObjectInputFilter.Config.createFilter("!*");
 
-        assertThrows(InvalidClassException.class, () -> Serializables.deserialize(TestObject.class, file, rejectAll));
+        DeserializationException exception = assertThrows(
+                DeserializationException.class,
+                () -> Serializables.deserialize(TestObject.class, file, rejectAll)
+        );
+
+        assertEquals(
+                "The file could not be deserialized: java.io.InvalidClassException: filter status: REJECTED",
+                exception.getMessage()
+        );
+        assertInstanceOf(InvalidClassException.class, exception.getCause());
     }
 
     @Test
@@ -215,7 +265,7 @@ class SerializablesTest {
                 new SerializeExceptionParameters(
                         "unserializable_object",
                         new Object(),
-                        Path.of("nonexistent.ser"),
+                        Path.of("unserializable.ser"),
                         ObjectStreamException.class,
                         null
                 )
@@ -266,6 +316,8 @@ class SerializablesTest {
     static void setup() throws IOException {
         Files.createDirectories(temporaryDirectory.resolve("empty"));
         Files.write(temporaryDirectory.resolve("classNotFound.ser"), CLASS_NOT_FOUND_SERIALIZATION);
+        Files.write(temporaryDirectory.resolve("corruptedString.ser"), CORRUPTED_STRING_SERIALIZATION);
+        Files.createFile(temporaryDirectory.resolve("emptyFile.ser"));
         Files.writeString(temporaryDirectory.resolve("file.txt"), "The quick brown fox jumps over the lazy dog.");
         Serializables.serialize(new TestObject("hello", 42), temporaryDirectory.resolve("testObject.ser"));
     }
