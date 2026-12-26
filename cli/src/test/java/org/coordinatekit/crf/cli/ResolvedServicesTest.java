@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.core.InputSequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
@@ -38,10 +39,13 @@ import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
 import org.coordinatekit.crf.mallet.tag.MalletCrfTaggerLoader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -60,34 +64,42 @@ class ResolvedServicesTest {
     };
 
     @Test
-    void loadTagger__bundledLoaderReportsUnreadableModel() {
+    void loadTagger__bundledLoaderReportsInvalidModel(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
-        // mallet is bundled on the CLI classpath, so resolve() discovers MalletCrfTaggerLoader and the
-        // no-loader branch is unreachable here; a missing model now fails at load time instead.
+        Path model = Files.createFile(tempDirectory.resolve("empty.crf"));
         ResolvedServices resolvedServices = ResolvedServices.builder().tagProvider(TAG_PROVIDER).resolve();
 
         // ACT //
         CrfStartupException exception = assertThrows(
                 CrfStartupException.class,
-                () -> resolvedServices.loadTagger(Path.of("does-not-exist.crf"))
+                () -> resolvedServices.loadTagger(model)
         );
 
         // ASSERT //
-        assertMessageContains(exception, "failed to load", "does-not-exist.crf");
+        assertEquals(
+                "failed to load the model from " + model + ": the file is not a valid MALLET CRF model",
+                exception.getMessage()
+        );
     }
 
-    record LoadFailureParameters(String name, Exception thrown) {}
+    record LoadFailureParameters(String name, RuntimeException thrown, String expectedReason) {}
 
     static Stream<LoadFailureParameters> loadTagger__loadFailuresWrappedAsStartupException() {
         return Stream.of(
-                new LoadFailureParameters("io_exception", new IOException("disk gone")),
                 new LoadFailureParameters(
-                        "class_not_found_unchecked",
-                        new UncheckedCrfException(new ClassNotFoundException("cc.mallet.fst.CRF"))
+                        "unchecked_crf_exception",
+                        new UncheckedCrfException("bad model"),
+                        "bad model"
                 ),
                 new LoadFailureParameters(
-                        "wrong_type_class_cast",
-                        new ClassCastException("class java.lang.String cannot be cast to class cc.mallet.fst.CRF")
+                        "input_marker",
+                        new ReviewPreconditionException("bad model input"),
+                        "bad model input"
+                ),
+                new LoadFailureParameters(
+                        "configuration_marker",
+                        new CrfStartupException("bad loader setup"),
+                        "bad loader setup"
                 )
         );
     }
@@ -110,12 +122,12 @@ class ResolvedServicesTest {
         );
 
         // ASSERT //
-        assertMessageContains(exception, "failed to load", "model.bin");
+        assertEquals("failed to load the model from model.bin: " + parameters.expectedReason(), exception.getMessage());
         assertSame(parameters.thrown(), exception.getCause(), "the boundary should preserve the cause");
     }
 
     @Test
-    void loadTagger__loadsViaTaggerLoader() {
+    void loadTagger__loadsViaTaggerLoader() throws IOException {
         // ARRANGE //
         FeatureExtractor featureExtractor = (sequence, position) -> Set.of();
         ResolvedServices resolvedServices = ResolvedServices.builder()
@@ -132,7 +144,7 @@ class ResolvedServicesTest {
     }
 
     @Test
-    void loadTagger__modelUsesFullFeatureExtractor() {
+    void loadTagger__modelUsesFullFeatureExtractor() throws IOException {
         // ARRANGE //
         FeatureExtractor fullFeatureExtractor = (sequence, position) -> Set.of();
         TestCrfTaggerLoader loader = TestCrfTaggerLoader.returning(UNUSED_TAGGER);
@@ -155,7 +167,7 @@ class ResolvedServicesTest {
     }
 
     @Test
-    void loadTagger__modelWithoutFeatureExtractorLoads() {
+    void loadTagger__modelWithoutFeatureExtractorLoads() throws IOException {
         // ARRANGE //
         TestCrfTaggerLoader loader = TestCrfTaggerLoader.returning(UNUSED_TAGGER);
         ResolvedServices resolvedServices = ResolvedServices.builder()
@@ -178,12 +190,42 @@ class ResolvedServicesTest {
     }
 
     @Test
-    void loadTagger__nullModelReturnsNull() {
+    void loadTagger__nullModelReturnsNull() throws IOException {
         // ARRANGE //
         ResolvedServices resolvedServices = ResolvedServices.builder().tagProvider(TAG_PROVIDER).resolve();
 
         // ACT & ASSERT //
         assertNull(resolvedServices.loadTagger(null));
+    }
+
+    record UnrecognizedFailureParameters(String name, Exception thrown) {}
+
+    static Stream<UnrecognizedFailureParameters> loadTagger__unrecognizedFailurePropagates() {
+        return Stream.of(
+                new UnrecognizedFailureParameters("class_cast", new ClassCastException("broken loader")),
+                new UnrecognizedFailureParameters("defect", new IllegalStateException("broken invariant")),
+                new UnrecognizedFailureParameters("io_exception", new IOException("disk gone")),
+                new UnrecognizedFailureParameters(
+                        "unchecked_io_exception",
+                        new UncheckedIOException(new IOException("disk gone"))
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void loadTagger__unrecognizedFailurePropagates(UnrecognizedFailureParameters parameters) {
+        // ARRANGE //
+        ResolvedServices resolvedServices = ResolvedServices.builder()
+                .tagProvider(TAG_PROVIDER)
+                .taggerLoader(TestCrfTaggerLoader.throwing(parameters.thrown()))
+                .resolve();
+
+        // ACT //
+        Exception propagated = assertThrows(Exception.class, () -> resolvedServices.loadTagger(Path.of("model.bin")));
+
+        // ASSERT //
+        assertSame(parameters.thrown(), propagated);
     }
 
     @Test

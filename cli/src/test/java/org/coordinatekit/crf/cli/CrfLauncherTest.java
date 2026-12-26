@@ -19,15 +19,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.coordinatekit.crf.core.StringTagProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
 
 /**
  * Tests the {@link CrfLauncher} routing: how the root {@code crf} command dispatches to its
  * subcommands and what it does when no subcommand, an unknown subcommand, or {@code --help} is
  * given, plus the fail-fast startup behavior when no {@code TagProvider} is registered (no service
- * provider is on the test classpath). Driven through the public {@link CrfLauncher#run(String[])}
- * entry against the captured standard streams.
+ * provider is on the test classpath), and how a defect in a service surfaces. Tests drive the
+ * public {@link CrfLauncher#run(String[])} entry against the captured standard streams, except the
+ * defect test, which supplies its own services through
+ * {@link CrfLauncher#commandLine(ResolvedServices.Builder)}.
  */
 class CrfLauncherTest {
     /** The escape that opens every ANSI control sequence; its absence proves uncolored output. */
@@ -38,6 +50,31 @@ class CrfLauncherTest {
 
     @RegisterExtension
     final CapturedStandardStreams streams = new CapturedStandardStreams();
+
+    @Test
+    void commandLine__defectPrintsStackTraceAndReturnsOne(@TempDir Path temporaryDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.txt"));
+        Path model = Files.createFile(temporaryDirectory.resolve("model.bin"));
+        ResolvedServices.Builder servicesBuilder = ResolvedServices.builder()
+                .tagProvider(new StringTagProvider(Set.of("NN"), "NN"))
+                .taggerLoader(TestCrfTaggerLoader.throwing(new IllegalStateException("broken loader")));
+        CommandLine commandLine = CrfLauncher.commandLine(servicesBuilder);
+        StringWriter sink = new StringWriter();
+        commandLine.setErr(new PrintWriter(sink, true));
+
+        // ACT //
+        int exitCode = commandLine.execute("annotate", "-i", input.toString(), "-o", "out.xml", "-m", model.toString());
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        String stderr = sink.toString();
+        assertTrue(
+                stderr.contains("java.lang.IllegalStateException: broken loader"),
+                "stderr should name the defect; was: " + stderr
+        );
+        assertTrue(stderr.contains("\tat "), "stderr should carry the stack trace; was: " + stderr);
+    }
 
     @Test
     void run__annotateHelpOmitsBanner() {
@@ -53,9 +90,12 @@ class CrfLauncherTest {
     }
 
     @Test
-    void run__annotateWithoutTagProviderFailsFast() {
+    void run__annotateWithoutTagProviderFailsFast(@TempDir Path temporaryDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.txt"));
+
         // ACT //
-        int exitCode = CrfLauncher.run(new String[] {"annotate", "-i", "in.txt", "-o", "out.xml"});
+        int exitCode = CrfLauncher.run(new String[] {"annotate", "-i", input.toString(), "-o", "out.xml"});
 
         // ASSERT //
         assertEquals(1, exitCode);
@@ -105,9 +145,12 @@ class CrfLauncherTest {
     }
 
     @Test
-    void run__retokenizeWithoutTagProviderFailsFast() {
+    void run__retokenizeWithoutTagProviderFailsFast(@TempDir Path temporaryDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.xml"));
+
         // ACT //
-        int exitCode = CrfLauncher.run(new String[] {"retokenize", "-i", "in.xml", "-o", "out.xml"});
+        int exitCode = CrfLauncher.run(new String[] {"retokenize", "-i", input.toString(), "-o", "out.xml"});
 
         // ASSERT //
         assertEquals(1, exitCode);

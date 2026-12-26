@@ -33,6 +33,7 @@ import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
 import org.coordinatekit.crf.annotator.RetokenizeConfiguration;
 import org.coordinatekit.crf.annotator.RetokenizeReviewer;
+import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.TaggingResult;
 import org.coordinatekit.crf.core.InputSequence;
@@ -61,6 +62,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -194,6 +196,43 @@ class ResolvedServicesFactoryTest {
         );
     }
 
+    record LoadFailureParameters(String name, RuntimeException thrown, String expectedReason) {}
+
+    static Stream<LoadFailureParameters> applyFeatureConfiguration__loadFailuresWrappedAsStartupException() {
+        return Stream.of(
+                new LoadFailureParameters("input_marker", new ReviewPreconditionException("bad input"), "bad input"),
+                new LoadFailureParameters("configuration_marker", new CrfStartupException("bad setup"), "bad setup"),
+                new LoadFailureParameters(
+                        "unchecked_crf_exception",
+                        new UncheckedCrfException("malformed XML"),
+                        "malformed XML"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void applyFeatureConfiguration__loadFailuresWrappedAsStartupException(LoadFailureParameters parameters) {
+        // ARRANGE //
+        ResolvedServices.Builder builder = ResolvedServices.builder();
+        Path file = Path.of("features.xml");
+
+        // ACT //
+        CrfStartupException exception = assertThrows(
+                CrfStartupException.class,
+                () -> ResolvedServicesFactory.applyFeatureConfiguration(builder, file, ignored -> {
+                    throw parameters.thrown();
+                })
+        );
+
+        // ASSERT //
+        assertEquals(
+                "failed to load feature configuration from " + file + ": " + parameters.expectedReason(),
+                exception.getMessage()
+        );
+        assertSame(parameters.thrown(), exception.getCause(), "the boundary should preserve the cause");
+    }
+
     @Test
     void applyFeatureConfiguration__malformedFileTranslatesToStartupException(@TempDir Path tempDirectory)
             throws IOException {
@@ -233,6 +272,36 @@ class ResolvedServicesFactoryTest {
 
         // ASSERT //
         assertSame(FEATURE_EXTRACTOR, builder.resolve().fullFeatureExtractor());
+    }
+
+    record UnrecognizedFailureParameters(String name, RuntimeException thrown) {}
+
+    static Stream<UnrecognizedFailureParameters> applyFeatureConfiguration__unrecognizedFailurePropagates() {
+        return Stream.of(
+                new UnrecognizedFailureParameters("defect", new IllegalStateException("broken invariant")),
+                new UnrecognizedFailureParameters(
+                        "unchecked_io_exception",
+                        new UncheckedIOException(new IOException("disk gone"))
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void applyFeatureConfiguration__unrecognizedFailurePropagates(UnrecognizedFailureParameters parameters) {
+        // ARRANGE //
+        ResolvedServices.Builder builder = ResolvedServices.builder();
+
+        // ACT //
+        RuntimeException propagated = assertThrows(
+                RuntimeException.class,
+                () -> ResolvedServicesFactory.applyFeatureConfiguration(builder, Path.of("features.xml"), ignored -> {
+                    throw parameters.thrown();
+                })
+        );
+
+        // ASSERT //
+        assertSame(parameters.thrown(), propagated);
     }
 
     @Test

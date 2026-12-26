@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.cli;
 
+import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
@@ -308,10 +309,11 @@ final class ResolvedServices {
      * @param modelPath the serialized model to load, or {@code null} to run without tag suggestions
      * @return the loaded tagger, or {@code null} if {@code modelPath} is {@code null}
      * @throws CrfStartupException if a model was supplied but no {@link CrfTaggerLoader} is available,
-     *         or the model cannot be read or is not a valid model
+     *         or loading fails with a {@link CrfException} or an {@link UncheckedCrfException}
+     * @throws IOException if reading the model fails
      */
     @Nullable
-    CrfTagger<?> loadTagger(@Nullable Path modelPath) {
+    CrfTagger<?> loadTagger(@Nullable Path modelPath) throws IOException {
         if (modelPath == null) {
             return null;
         }
@@ -327,11 +329,11 @@ final class ResolvedServices {
                 : emptyFeatureExtractor();
         try {
             return taggerLoader.load(modelPath, resolvedFeatureExtractor, featureFormat, tagProvider, tokenizer);
-        } catch (IOException | UncheckedCrfException | ClassCastException exception) {
-            throw new CrfStartupException(
-                    "failed to load the model from " + modelPath + ": " + exception.getMessage(),
-                    exception
-            );
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+                throw exception;
+            }
+            throw CrfStartupException.loadFailure("the model from " + modelPath, exception);
         }
     }
 

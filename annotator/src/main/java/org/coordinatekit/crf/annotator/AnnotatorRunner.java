@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.CrfException;
+import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 import org.jspecify.annotations.NullMarked;
@@ -47,9 +49,9 @@ import java.util.Objects;
  * Exit codes:
  *
  * <ul>
- * <li>{@code 0} — annotation completed;</li>
- * <li>{@code 1} — interactive-terminal precondition failed, the terminal could not be opened, or
- * {@link Annotator#annotate(Path, Path)} threw an {@link IOException}.</li>
+ * <li>{@code 0}: annotation completed;</li>
+ * <li>{@code 1}: the interactive-terminal precondition failed, or the run failed with a
+ * {@link CrfException} or {@link UncheckedCrfException}.</li>
  * </ul>
  */
 @NullMarked
@@ -86,11 +88,18 @@ public final class AnnotatorRunner {
      * Opens an interactive system terminal and runs the annotator produced by {@code factory}. Returns
      * a process exit code suitable for {@link System#exit(int)}.
      *
+     * <p>
+     * A rejected terminal, and a {@link CrfException} or {@link UncheckedCrfException} from the run,
+     * are reported on standard error and returned as exit code {@code 1}. Any other exception
+     * propagates to the caller unchanged.
+     *
      * @param configuration the parser-free annotate configuration
      * @param factory the factory that constructs the annotator from the configuration and terminal
      * @return the process exit code
+     * @throws IOException if the terminal cannot be opened or closed, or reading the input or writing
+     *         the output fails
      */
-    public static int run(AnnotatorConfiguration configuration, AnnotatorFactory factory) {
+    public static int run(AnnotatorConfiguration configuration, AnnotatorFactory factory) throws IOException {
         Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(factory, "factory must not be null");
 
@@ -114,8 +123,10 @@ public final class AnnotatorRunner {
      * @param factory the factory that constructs the annotator from the configuration and terminal
      * @param terminal the JLine terminal to run against
      * @return the process exit code
+     * @throws IOException if reading the input or writing the output fails
      */
-    static int run(AnnotatorConfiguration configuration, AnnotatorFactory factory, Terminal terminal) {
+    static int run(AnnotatorConfiguration configuration, AnnotatorFactory factory, Terminal terminal)
+            throws IOException {
         Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(factory, "factory must not be null");
         Objects.requireNonNull(terminal, "terminal must not be null");

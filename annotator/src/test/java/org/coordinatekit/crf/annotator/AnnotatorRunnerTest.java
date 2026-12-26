@@ -23,6 +23,8 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokensOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -97,12 +100,14 @@ class AnnotatorRunnerTest {
     }
 
     @Test
-    void run__ioExceptionReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
+    void run__inputNotUtf8ReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
-        Path missingInput = tempDirectory.resolve("does-not-exist.txt");
+        Path inputFile = tempDirectory.resolve("in.txt");
+        Path outputFile = tempDirectory.resolve("out.xml");
+        Files.write(inputFile, new byte[] {'t', 'h', 'e', ' ', (byte) 0xFF, '\n'});
         AnnotatorConfiguration configuration = AnnotatorConfiguration.builder()
-                .input(missingInput)
-                .output(tempDirectory.resolve("out.xml"))
+                .input(inputFile)
+                .output(outputFile)
                 .build();
 
         // ACT //
@@ -113,9 +118,8 @@ class AnnotatorRunnerTest {
 
         // ASSERT //
         assertEquals(1, exitCode);
-        String stderr = streams.err();
-        assertTrue(stderr.contains("Annotation failed:"), "expected stderr to report the failure; was: " + stderr);
-        assertTrue(stderr.contains(missingInput.toString()), "expected stderr to include the underlying message");
+        assertEquals("Annotation failed: " + inputFile + " is not valid UTF-8" + System.lineSeparator(), streams.err());
+        assertFalse(Files.exists(outputFile), "the output must not be opened for an unreadable input");
     }
 
     @Test
@@ -144,5 +148,24 @@ class AnnotatorRunnerTest {
                 stderr.contains("XMLStreamException"),
                 "expected stderr to identify the parse-failure path, not the precondition path; was: " + stderr
         );
+    }
+
+    @Test
+    void run__missingInputPropagates(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path missingInput = tempDirectory.resolve("does-not-exist.txt");
+        AnnotatorConfiguration configuration = AnnotatorConfiguration.builder()
+                .input(missingInput)
+                .output(tempDirectory.resolve("out.xml"))
+                .build();
+
+        // ACT & ASSERT //
+        try (Terminal terminal = quietTerminal()) {
+            assertThrows(
+                    NoSuchFileException.class,
+                    () -> AnnotatorRunner.run(configuration, annotatorFactory(), terminal)
+            );
+        }
+        assertEquals("", streams.err(), "an I/O failure is left to the caller to report");
     }
 }

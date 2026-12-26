@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
@@ -74,18 +75,17 @@ final class TerminalSupport {
      * {@link #runInTerminal}, and closes the terminal it opened.
      *
      * <p>
-     * A failure to open the terminal maps to exit {@code 1} with a {@code "Failed to open terminal: …"}
-     * message. The interactive-terminal precondition and the action's failure mapping are delegated to
-     * {@link #runInTerminal}; a failure to close the opened terminal maps to exit {@code 1} with
-     * {@code failureLabel + " failed: …"}.
+     * The interactive-terminal precondition and the action's failure mapping are delegated to
+     * {@link #runInTerminal}. The terminal is closed even when the action's exception propagates.
      *
      * @param commandLabel the command name used in the interactive-terminal precondition message
      * @param failureLabel the label prefixing a run-failure message
      * @param supplier supplies the JLine terminal to run against
      * @param err the writer for diagnostic output
      * @param action the work to run inside the opened terminal
-     * @return {@code 0} on success, {@code 1} on an open failure, a rejected terminal, a thrown
-     *         {@link IOException}, or a lazy parse failure ({@link UncheckedCrfException})
+     * @return {@code 0} on success, {@code 1} on a rejected terminal or a failure that
+     *         {@link #runInTerminal} recognizes
+     * @throws IOException if the terminal cannot be opened or closed, or {@code action} throws one
      */
     static int runInteractive(
             String commandLabel,
@@ -93,20 +93,9 @@ final class TerminalSupport {
             TerminalSupplier supplier,
             PrintWriter err,
             InteractiveAction action
-    ) {
-        Terminal terminal;
-        try {
-            terminal = supplier.get();
-        } catch (IOException exception) {
-            err.println("Failed to open terminal: " + exception.getMessage());
-            return 1;
-        }
-
-        try (terminal) {
+    ) throws IOException {
+        try (Terminal terminal = supplier.get()) {
             return runInTerminal(commandLabel, failureLabel, terminal, err, action);
-        } catch (IOException exception) {
-            err.println(failureLabel + " failed: " + exception.getMessage());
-            return 1;
         }
     }
 
@@ -118,16 +107,20 @@ final class TerminalSupport {
      * <p>
      * JLine "dumb" terminal types are rejected with
      * {@code commandLabel + " requires an interactive terminal; got terminal type: …"} and exit
-     * {@code 1}. An {@link IOException} or a lazy parse failure ({@link UncheckedCrfException}) thrown
-     * by {@code action} maps to exit {@code 1} with {@code failureLabel + " failed: …"}.
+     * {@code 1}.
+     *
+     * <p>
+     * A recognized failure thrown by {@code action} maps to exit {@code 1} with
+     * {@code failureLabel + " failed: …"}. Recognized failures are {@link CrfException} and
+     * {@link UncheckedCrfException}. Any other exception propagates to the caller unchanged.
      *
      * @param commandLabel the command name used in the interactive-terminal precondition message
      * @param failureLabel the label prefixing a run-failure message
      * @param terminal the already-open JLine terminal to run against
      * @param err the writer for diagnostic output
      * @param action the work to run inside the terminal
-     * @return {@code 0} on success, {@code 1} on a rejected terminal, a thrown {@link IOException}, or
-     *         a lazy parse failure ({@link UncheckedCrfException})
+     * @return {@code 0} on success, {@code 1} on a rejected terminal or a recognized failure
+     * @throws IOException if {@code action} throws one
      */
     static int runInTerminal(
             String commandLabel,
@@ -135,7 +128,7 @@ final class TerminalSupport {
             Terminal terminal,
             PrintWriter err,
             InteractiveAction action
-    ) {
+    ) throws IOException {
         String type = terminal.getType();
         if (Terminal.TYPE_DUMB.equals(type) || Terminal.TYPE_DUMB_COLOR.equals(type)) {
             err.println(commandLabel + " requires an interactive terminal; got terminal type: " + type);
@@ -143,7 +136,10 @@ final class TerminalSupport {
         }
         try {
             return action.run(terminal);
-        } catch (IOException | UncheckedCrfException exception) {
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfException) && !(exception instanceof UncheckedCrfException)) {
+                throw exception;
+            }
             err.println(failureLabel + " failed: " + exception.getMessage());
             return 1;
         }

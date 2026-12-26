@@ -21,25 +21,69 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.coordinatekit.crf.core.UncheckedCrfException;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.mallet.model.PartsOfSpeechModel;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.StreamCorruptedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.ServiceLoader;
+import java.util.stream.Stream;
 
 /**
  * Tests {@link MalletCrfTaggerLoader}: its registration as the sole {@link CrfTaggerLoader}
  * service, that {@link MalletCrfTaggerLoader#load} returns a working tagger when handed the
- * parts-of-speech model's components, and that an unreadable model path surfaces as an
- * {@link IOException}.
+ * parts-of-speech model's components, that a missing model surfaces as an {@link IOException}, and
+ * that a file that is not a model surfaces as an {@link UncheckedCrfException}.
  */
 class MalletCrfTaggerLoaderTest {
+    record InvalidModelParameters(String name, String content, Class<? extends IOException> expectedCause) {}
+
+    static Stream<InvalidModelParameters> load__invalidModelThrowsUncheckedCrfException() {
+        return Stream.of(
+                new InvalidModelParameters("empty_file", "", EOFException.class),
+                new InvalidModelParameters("text_file", "this is not a model", StreamCorruptedException.class)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void load__invalidModelThrowsUncheckedCrfException(
+            InvalidModelParameters parameters,
+            @TempDir Path temporaryDirectory
+    ) throws IOException {
+        // ARRANGE //
+        Path model = Files.writeString(temporaryDirectory.resolve("model.crf"), parameters.content());
+        MalletCrfTaggerLoader loader = new MalletCrfTaggerLoader();
+
+        // ACT //
+        UncheckedCrfException exception = assertThrows(
+                UncheckedCrfException.class,
+                () -> loader.load(
+                        model,
+                        PartsOfSpeechModel.INSTANCE.featureExtractor(),
+                        PartsOfSpeechModel.INSTANCE.featureFormat(),
+                        PartsOfSpeechModel.INSTANCE.tagProvider(),
+                        new WhitespaceTokenizer()
+                )
+        );
+
+        // ASSERT //
+        assertEquals("the file is not a valid MALLET CRF model", exception.getMessage());
+        assertInstanceOf(parameters.expectedCause(), exception.getCause());
+    }
+
     @Test
     void load__missingModelThrowsIoException() {
         // ARRANGE //

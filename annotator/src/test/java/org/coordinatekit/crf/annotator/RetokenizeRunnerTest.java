@@ -26,6 +26,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeInput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeSequences;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -127,6 +129,25 @@ class RetokenizeRunnerTest {
     }
 
     @Test
+    void run__missingInputPropagates(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path missingInput = tempDirectory.resolve("does-not-exist.xml");
+        RetokenizeConfiguration configuration = RetokenizeConfiguration.builder()
+                .input(missingInput)
+                .output(tempDirectory.resolve("out.xml"))
+                .build();
+
+        // ACT & ASSERT //
+        try (Terminal terminal = quietTerminal()) {
+            assertThrows(
+                    NoSuchFileException.class,
+                    () -> RetokenizeRunner.run(configuration, reviewerFactory(), terminal)
+            );
+        }
+        assertEquals("", streams.err(), "an I/O failure is left to the caller to report");
+    }
+
+    @Test
     void run__nonEmptyOutputRejected(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         Path inputFile = writeInput(tempDirectory, words(List.of("Smith,", "Jones"), List.of("NN", "NN")));
@@ -150,30 +171,5 @@ class RetokenizeRunnerTest {
         String stderr = streams.err();
         assertTrue(stderr.contains("Retokenize failed:"), "expected stderr to report the failure; was: " + stderr);
         assertTrue(stderr.contains("must be absent or empty"), "expected stderr to explain the precondition");
-    }
-
-    @Test
-    void run__reviewIOExceptionReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
-        // ARRANGE //
-        Path missingInput = tempDirectory.resolve("does-not-exist.xml");
-        RetokenizeConfiguration configuration = RetokenizeConfiguration.builder()
-                .input(missingInput)
-                .output(tempDirectory.resolve("out.xml"))
-                .build();
-
-        // ACT //
-        int exitCode;
-        try (Terminal terminal = quietTerminal()) {
-            exitCode = RetokenizeRunner.run(configuration, reviewerFactory(), terminal);
-        }
-
-        // ASSERT //
-        assertEquals(1, exitCode);
-        String stderr = streams.err();
-        assertTrue(stderr.contains("Retokenize failed:"), "expected stderr to report the failure; was: " + stderr);
-        assertTrue(
-                stderr.contains(missingInput.getFileName().toString()),
-                "stderr should identify the missing input; was: " + stderr
-        );
     }
 }

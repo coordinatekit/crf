@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.core.io;
 
+import org.coordinatekit.crf.core.UncheckedCrfException;
+
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -38,8 +40,8 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      *
      * <p>
      * If the file is missing or empty, the implementation initializes it with the format's envelope. If
-     * the file already exists, it is validated against the expected format; an {@link IOException} is
-     * thrown without modifying the file if validation fails.
+     * the file already exists, it is validated against the expected format; an
+     * {@link UncheckedCrfException} is thrown without modifying the file if validation fails.
      *
      * <p>
      * The returned writer must be closed to finalize the file. The file is a valid document only after
@@ -47,7 +49,8 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      *
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new sequences
-     * @throws IOException if the file cannot be opened, validated, or prepared for append
+     * @throws IOException if the file cannot be opened, read, or prepared for append
+     * @throws UncheckedCrfException if the existing file fails validation
      */
     TrainingSequenceWriter<T> appendingWriter(Path output) throws IOException;
 }
