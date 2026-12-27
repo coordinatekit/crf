@@ -26,13 +26,14 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.TOTAL_LIK
 
 /**
  * Lays out a {@link TaggingViewModel} into a JLine {@link AttributedStringBuilder}: the header, the
- * token table (low-confidence rows highlighted), an optional wrapping feature table, an optional
- * total-likelihood line, and the footer prompt. This is the only place the sequence screen's
- * styling and {@link TerminalTable} assembly live; all the content it lays out is pre-derived on
- * the view model.
+ * token table (low-confidence rows highlighted, with a model column when any row has a suggestion),
+ * an optional wrapping feature table, an optional total-likelihood line, and the footer prompt.
+ * This is the only place the sequence screen's styling and {@link TerminalTable} assembly live; all
+ * the content it lays out is pre-derived on the view model.
  */
 final class SequenceScreenRenderer {
     private static final String FEATURES_COLUMN = "Features";
+    private static final String MODEL_COLUMN = "Model";
     private static final String TOKEN_COLUMN = "Token";
 
     private final int maxTokenDisplayWidth;
@@ -63,10 +64,20 @@ final class SequenceScreenRenderer {
                 .column(TOKEN_COLUMN, maxTokenDisplayWidth)
                 .column(TAG_COLUMN)
                 .column(CONFIDENCE_COLUMN);
+        boolean hasSuggestions = viewModel.tokenRows().stream().anyMatch(row -> row.suggestedTag() != null);
+        if (hasSuggestions) {
+            tokenTable.column(MODEL_COLUMN);
+        }
         for (TaggingViewModel.TokenRow row : viewModel.tokenRows()) {
             AttributedStyle style = row.lowConfidence() ? AttributedStyle.BOLD.foreground(AttributedStyle.YELLOW)
                     : AttributedStyle.DEFAULT;
-            tokenTable.row(style, row.number(), row.token(), row.tagText(), row.confidenceText());
+            if (hasSuggestions) {
+                String suggestion = row.suggestedTag() == null ? ""
+                        : row.suggestedTag() + " " + row.suggestedTagScore();
+                tokenTable.row(style, row.number(), row.token(), row.tagText(), row.confidenceText(), suggestion);
+            } else {
+                tokenTable.row(style, row.number(), row.token(), row.tagText(), row.confidenceText());
+            }
         }
         tokenTable.build().appendTo(builder);
 

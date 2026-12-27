@@ -210,37 +210,13 @@ public final class AnnotatorModels {
             @Nullable ToDoubleFunction<List<T>> probabilityFunction
     ) {
         Objects.requireNonNull(taggedSequence, "taggedSequence must not be null");
-        validateSequenceBounds(sequenceNumber, totalSequences);
-        if (taggedSequence.size() == 0) {
-            throw new IllegalArgumentException("taggedSequence must not be empty");
-        }
-        validateDisplayFeatures(features, verboseFeatures, taggedSequence.size());
-
-        List<AnnotatorToken<T>> tokens = new ArrayList<>(taggedSequence.size());
-        int index = 0;
-        for (TaggedPositionedToken<T> token : taggedSequence) {
-            SortedSet<TagScore<T>> tagScores = token.tagScores();
-            Map<T, @Nullable Double> scoreMap = new LinkedHashMap<>();
-            for (TagScore<T> tagScore : tagScores) {
-                scoreMap.put(tagScore.tag(), tagScore.score());
-            }
-            tokens.add(
-                    new DefaultAnnotatorToken<>(
-                            token.token(),
-                            displayFeaturesAt(features, index),
-                            token.tag(),
-                            tagScores.first().score(),
-                            scoreMap,
-                            displayFeaturesAt(verboseFeatures, index)
-                    )
-            );
-            index++;
-        }
-        return new DefaultAnnotatorSequence<>(
+        return annotatorSequence(
                 sequenceNumber,
                 totalSequences,
-                tokens,
-                FeatureAvailability.of(features != null, verboseFeatures != null),
+                taggedSequence,
+                taggedSequence.stream().map(TaggedPositionedToken::tag).toList(),
+                features,
+                verboseFeatures,
                 probabilityFunction
         );
     }
@@ -318,6 +294,87 @@ public final class AnnotatorModels {
                 annotatorTokens,
                 FeatureAvailability.of(features != null, verboseFeatures != null),
                 null
+        );
+    }
+
+    /**
+     * Creates an {@link AnnotatorSequence} that starts from stored tags and carries a tagger's scores
+     * for comparison.
+     *
+     * <p>
+     * Each token's {@link AnnotatorToken#initialTag() initial tag} is its entry in {@code storedTags},
+     * and its {@link AnnotatorToken#initialConfidence() initial confidence} is the score the tagger
+     * gave that tag. A stored tag the tagger did not score is added with a score of {@code 0.0}.
+     *
+     * <p>
+     * The tokens, tag scores, display features, and probability function are carried over as described
+     * on {@link #annotatorSequence(int, int, Sequence, List, List, ToDoubleFunction)}.
+     *
+     * @param sequenceNumber the 1-based position of this sequence within the overall annotation batch
+     * @param totalSequences the total number of sequences in the overall annotation batch
+     * @param taggedSequence the tagger's output for the sequence
+     * @param storedTags the tag each token starts from, in token order
+     * @param features the per-token key display features, or {@code null} when not configured
+     * @param verboseFeatures the per-token verbose display features, or {@code null} when not
+     *        configured
+     * @param probabilityFunction the function scoring arbitrary taggings of the sequence, or
+     *        {@code null} when no model backs the sequence
+     * @param <T> the tag type
+     * @return a new annotator sequence
+     * @throws IllegalArgumentException if {@code sequenceNumber < 1},
+     *         {@code totalSequences < sequenceNumber}, {@code taggedSequence} is empty, or the size of
+     *         {@code storedTags} or either feature list differs from the token count
+     */
+    public static <T extends Comparable<T>> AnnotatorSequence<T> annotatorSequence(
+            int sequenceNumber,
+            int totalSequences,
+            Sequence<TaggedPositionedToken<T>> taggedSequence,
+            List<T> storedTags,
+            @Nullable List<Set<Feature>> features,
+            @Nullable List<Set<Feature>> verboseFeatures,
+            @Nullable ToDoubleFunction<List<T>> probabilityFunction
+    ) {
+        Objects.requireNonNull(taggedSequence, "taggedSequence must not be null");
+        Objects.requireNonNull(storedTags, "storedTags must not be null");
+        validateSequenceBounds(sequenceNumber, totalSequences);
+        if (taggedSequence.size() == 0) {
+            throw new IllegalArgumentException("taggedSequence must not be empty");
+        }
+        if (storedTags.size() != taggedSequence.size()) {
+            throw new IllegalArgumentException(
+                    "storedTags must have one entry per token, got: storedTags=" + storedTags.size() + ", tokens="
+                            + taggedSequence.size()
+            );
+        }
+        validateDisplayFeatures(features, verboseFeatures, taggedSequence.size());
+
+        List<AnnotatorToken<T>> tokens = new ArrayList<>(taggedSequence.size());
+        int index = 0;
+        for (TaggedPositionedToken<T> token : taggedSequence) {
+            Map<T, @Nullable Double> scoreMap = new LinkedHashMap<>();
+            for (TagScore<T> tagScore : token.tagScores()) {
+                scoreMap.put(tagScore.tag(), tagScore.score());
+            }
+            T storedTag = storedTags.get(index);
+            scoreMap.putIfAbsent(storedTag, 0.0);
+            tokens.add(
+                    new DefaultAnnotatorToken<>(
+                            token.token(),
+                            displayFeaturesAt(features, index),
+                            storedTag,
+                            scoreMap.get(storedTag),
+                            scoreMap,
+                            displayFeaturesAt(verboseFeatures, index)
+                    )
+            );
+            index++;
+        }
+        return new DefaultAnnotatorSequence<>(
+                sequenceNumber,
+                totalSequences,
+                tokens,
+                FeatureAvailability.of(features != null, verboseFeatures != null),
+                probabilityFunction
         );
     }
 

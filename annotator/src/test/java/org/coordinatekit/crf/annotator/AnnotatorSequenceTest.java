@@ -287,6 +287,26 @@ class AnnotatorSequenceTest {
                         ),
                         IllegalArgumentException.class,
                         "verboseFeatures must have one entry per token, got: verboseFeatures=2, tokens=1"
+                ),
+                new ExceptionParameters(
+                        "withStoredTags_sizeMismatch",
+                        () -> annotatorSequence(
+                                1,
+                                1,
+                                singleTokenTaggedSequence(),
+                                List.of(TestTag.ALPHA, TestTag.BETA),
+                                null,
+                                null,
+                                null
+                        ),
+                        IllegalArgumentException.class,
+                        "storedTags must have one entry per token, got: storedTags=2, tokens=1"
+                ),
+                new ExceptionParameters(
+                        "withStoredTags_nullStoredTags",
+                        () -> annotatorSequence(1, 1, singleTokenTaggedSequence(), null, null, null, null),
+                        NullPointerException.class,
+                        "storedTags must not be null"
                 )
         );
     }
@@ -299,6 +319,79 @@ class AnnotatorSequenceTest {
 
         // ASSERT //
         assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    record StoredTagsParameters(
+            String name,
+            Map<TestTag, Double> scores,
+            TestTag storedTag,
+            double expectedInitialConfidence,
+            List<Map.Entry<TestTag, Double>> expectedScores
+    ) {}
+
+    static Stream<StoredTagsParameters> annotatorSequence__storedTags() {
+        return Stream.of(
+                new StoredTagsParameters(
+                        "model_disagrees",
+                        scoreMap(TestTag.ALPHA, 0.97, TestTag.BETA, 0.02),
+                        TestTag.BETA,
+                        0.02,
+                        List.of(Map.entry(TestTag.ALPHA, 0.97), Map.entry(TestTag.BETA, 0.02))
+                ),
+                new StoredTagsParameters(
+                        "unknown_stored_tag",
+                        scoreMap(TestTag.ALPHA, 0.9, TestTag.BETA, 0.1),
+                        TestTag.GAMMA,
+                        0.0,
+                        List.of(
+                                Map.entry(TestTag.ALPHA, 0.9),
+                                Map.entry(TestTag.BETA, 0.1),
+                                Map.entry(TestTag.GAMMA, 0.0)
+                        )
+                ),
+                new StoredTagsParameters(
+                        "tie_with_the_top_score",
+                        scoreMap(TestTag.ALPHA, 0.5, TestTag.BETA, 0.5),
+                        TestTag.BETA,
+                        0.5,
+                        List.of(Map.entry(TestTag.ALPHA, 0.5), Map.entry(TestTag.BETA, 0.5))
+                ),
+                new StoredTagsParameters(
+                        "no_disagreement",
+                        scoreMap(TestTag.ALPHA, 0.9, TestTag.BETA, 0.1),
+                        TestTag.ALPHA,
+                        0.9,
+                        List.of(Map.entry(TestTag.ALPHA, 0.9), Map.entry(TestTag.BETA, 0.1))
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void annotatorSequence__storedTags(StoredTagsParameters parameters) {
+        // ARRANGE //
+        TaggedSequence<TestTag> tagged = new TaggedSequence<>(
+                List.of("token"),
+                List.of(Set.of()),
+                List.of(parameters.scores())
+        );
+
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = annotatorSequence(
+                1,
+                1,
+                tagged,
+                List.of(parameters.storedTag()),
+                null,
+                null,
+                null
+        );
+
+        // ASSERT //
+        AnnotatorToken<TestTag> token = sequence.tokens().getFirst();
+        assertEquals(parameters.storedTag(), token.initialTag());
+        assertEquals(parameters.expectedInitialConfidence(), token.initialConfidence());
+        assertEquals(parameters.expectedScores(), List.copyOf(token.alternativeTagScores().entrySet()));
     }
 
     private static void assertToken(

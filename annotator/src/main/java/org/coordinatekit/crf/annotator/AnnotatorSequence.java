@@ -20,6 +20,7 @@ import org.coordinatekit.crf.core.TagProvider;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.ToDoubleFunction;
 
 /**
  * A view-model describing a single sequence to present to a user for tagging.
@@ -29,15 +30,19 @@ import java.util.List;
  * token, each bundling the data the user-interface needs to render and edit that token.
  *
  * <p>
- * Instances are constructed via one of the two factory methods on {@link AnnotatorModels}, chosen
- * by whether a tagger is available: {@link AnnotatorModels#annotatorSequence(int, int, Sequence)
- * annotatorSequence(..., taggedSequence)} for the with-tagger path, or
+ * Instances are constructed via one of the factory methods on {@link AnnotatorModels}:
+ * {@link AnnotatorModels#annotatorSequence(int, int, Sequence) annotatorSequence(...,
+ * taggedSequence)} for the with-tagger path,
  * {@link AnnotatorModels#annotatorSequence(int, int, List, TagProvider) annotatorSequence(...,
- * tokens, tagProvider)} for the no-tagger path.
+ * tokens, tagProvider)} for the no-tagger path, or
+ * {@link AnnotatorModels#annotatorSequence(int, int, Sequence, List, List, List, ToDoubleFunction)
+ * annotatorSequence(..., taggedSequence, storedTags, ...)} to start from stored tags while keeping
+ * the tagger's scores for comparison.
  *
  * @param <T> the tag type
  * @see AnnotatorModels#annotatorSequence(int, int, Sequence)
  * @see AnnotatorModels#annotatorSequence(int, int, List, TagProvider)
+ * @see AnnotatorModels#annotatorSequence(int, int, Sequence, List, List, List, ToDoubleFunction)
  */
 public interface AnnotatorSequence<T extends Comparable<T>> {
     /**

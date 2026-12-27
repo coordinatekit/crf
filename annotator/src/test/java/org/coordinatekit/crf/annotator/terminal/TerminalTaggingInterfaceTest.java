@@ -43,6 +43,7 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
+import org.jline.utils.AttributedString;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -646,6 +647,58 @@ class TerminalTaggingInterfaceTest {
     }
 
     @Test
+    void present__showsModelSuggestionBesideStoredTag() throws Exception {
+        // ARRANGE //
+        var tagged = new TaggedSequence<>(
+                List.of("The", "fox", "jumps"),
+                List.of(Set.of(), Set.of(), Set.of()),
+                List.of(
+                        scoreMap(PartOfSpeech.Determiner, 0.99, PartOfSpeech.Noun, 0.01),
+                        scoreMap(PartOfSpeech.Noun, 0.97, PartOfSpeech.Verb, 0.03),
+                        scoreMap(PartOfSpeech.Verb, 0.97, PartOfSpeech.Noun, 0.02)
+                )
+        );
+        var sequence = annotatorSequence(
+                1,
+                1,
+                tagged,
+                List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Noun),
+                null,
+                null,
+                null
+        );
+
+        // ACT //
+        var interaction = run("3\n1\nA\n", sequence);
+
+        // ASSERT //
+        String firstScreen = sequenceScreenRegion(interaction.output());
+        assertTrue(
+                AttributedString.stripAnsi(firstScreen)
+                        .lines()
+                        .anyMatch(line -> line.matches("##\\s+Token\\s+Tag\\s+Confidence\\s+Model\\s*")),
+                "expected the Model column header"
+        );
+        String firstRow = thirdTokenRow(firstScreen);
+        assertTrue(firstRow.contains(BOLD_YELLOW), "expected the disagreeing row to be highlighted");
+        assertTrue(AttributedString.stripAnsi(firstRow).endsWith("Verb 0.9700"), "expected the model suggestion");
+
+        // The last sequence header in the output belongs to the sequence screen redrawn after the edit.
+        String editedRow = thirdTokenRow(
+                interaction.output().substring(interaction.output().lastIndexOf("Sequence 1 of 1"))
+        );
+        assertFalse(editedRow.contains(BOLD_YELLOW), "expected the edited row not to be highlighted");
+        assertTrue(editedRow.contains("0.9700 (was 0.0200)"), "expected the original confidence");
+        assertTrue(AttributedString.stripAnsi(editedRow).endsWith("Verb 0.9700"), "expected the suggestion to remain");
+
+        assertEquals(TaggingAction.ACCEPT, interaction.result().action());
+        assertEquals(
+                List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Verb),
+                interaction.result().finalTags()
+        );
+    }
+
+    @Test
     void present__totalLikelihoodTracksSessionAndOriginal() throws Exception {
         // ARRANGE //
         // A scorer that depends on its argument, so the original and current totals diverge after an edit.
@@ -731,6 +784,14 @@ class TerminalTaggingInterfaceTest {
         Map<PartOfSpeech, Double> secondScores = scoreMap(PartOfSpeech.Noun, 0.95, PartOfSpeech.Verb, 0.05);
         var tagged = new TaggedSequence<>(tokens, features, List.of(firstScores, secondScores));
         return annotatorSequence(1, 1, tagged);
+    }
+
+    /** Returns the first rendered token row numbered 3, with its styling intact. */
+    private static String thirdTokenRow(String screen) {
+        return screen.lines()
+                .filter(line -> AttributedString.stripAnsi(line).startsWith("3 "))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("third token row not found in output"));
     }
 
     static Stream<ThresholdParameters> thresholdAffectsStyledRowCount() {

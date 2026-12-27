@@ -25,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -233,6 +234,12 @@ final class TaggingViewModels {
      * low-confidence highlight follows the current value.
      *
      * <p>
+     * A row carries a suggestion when the token's top-scoring tag scores strictly higher than the
+     * {@link AnnotatorToken#initialConfidence() initial confidence}, and neither score is {@code null}.
+     * The comparison is against the initial tag and not the current one, so edits neither add, remove,
+     * nor change a suggestion.
+     *
+     * <p>
      * The total-likelihood line is {@code null} (omitted) when {@code currentTotal} is {@code null},
      * the no-model case. Otherwise it shows the current total, appending {@code (was originalTotal)}
      * when {@code currentTags} differs from the sequence's initial tags.
@@ -270,13 +277,27 @@ final class TaggingViewModels {
             tagsChanged |= changed;
             Double current = token.alternativeTagScores().get(currentTag);
             boolean lowConfidence = current != null && current < threshold;
+            String suggestedTag = null;
+            String suggestedTagScore = null;
+            Iterator<Map.Entry<T, @Nullable Double>> scores = token.alternativeTagScores().entrySet().iterator();
+            if (scores.hasNext()) {
+                Map.Entry<T, @Nullable Double> top = scores.next();
+                Double topScore = top.getValue();
+                Double initialConfidence = token.initialConfidence();
+                if (topScore != null && initialConfidence != null && topScore > initialConfidence) {
+                    suggestedTag = tagToString(tagProvider, top.getKey());
+                    suggestedTagScore = formatConfidence(topScore);
+                }
+            }
             tokenRows.add(
                     new TaggingViewModel.TokenRow(
                             String.valueOf(index + 1),
                             token.token(),
                             tagToString(tagProvider, currentTag),
                             formatWithOriginal(current, token.initialConfidence(), changed),
-                            lowConfidence
+                            lowConfidence,
+                            suggestedTag,
+                            suggestedTagScore
                     )
             );
         }
