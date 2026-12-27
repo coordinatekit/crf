@@ -67,14 +67,17 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFea
  * stored tag scoring {@code 0.79} flags its sequence and one scoring {@code 0.80} does not.
  *
  * <p>
- * The output holds <em>exactly one sequence per input sequence, in document order</em>. Only a
- * flagged sequence that the user accepts with different tags is changed, and its excluded text is
- * kept as stored.
+ * The output of a completed review holds <em>exactly one sequence per input sequence, in document
+ * order</em>. Only a flagged sequence that the user accepts with different tags is changed, and its
+ * excluded text is kept as stored. A review that throws partway can leave a well-formed output that
+ * holds only the sequences written so far, and so looks complete.
  *
  * <p>
- * Every stored sequence must tokenize the way the tagger tokenizes it, or its tags cannot be
- * scored. A file with any mismatch fails with {@link MisalignedTrainingDataException} before
- * anything is presented or written. {@link RetokenizeReviewer} repairs such a file.
+ * The tagger must accept the surface of every stored sequence and split it into the stored tokens,
+ * or the stored tags cannot be scored. A file with any rejected or mismatched sequence fails with
+ * {@link UnreviewableTrainingDataException} before anything is presented or written.
+ * {@link RetokenizeReviewer} repairs a token mismatch. It repairs neither a rejected sequence nor
+ * missing spacing.
  *
  * <p>
  * The caller supplies the training data format, as a {@link TrainingDataSequencer} that reads the
@@ -298,11 +301,10 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
 
     /**
      * Mutable tally of the second pass. Every input sequence increments exactly one of
-     * {@link #aboveThreshold}, {@link #beforeStart}, {@link #changed}, {@link #confirmed},
-     * {@link #copiedAfterExit}, and {@link #skipped}.
+     * {@link #beforeStart}, {@link #changed}, {@link #confirmed}, {@link #copiedAfterExit},
+     * {@link #skipped}, and {@link #unflagged}.
      */
     private static final class ReviewSummary {
-        int aboveThreshold;
         int beforeStart;
         int changed;
         int confirmed;
@@ -313,6 +315,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         int stoppedAt;
         /** The number of flagged sequences at or after the start. */
         final int toPresent;
+        int unflagged;
 
         ReviewSummary(int toPresent) {
             this.toPresent = toPresent;
@@ -329,8 +332,21 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * @param firstMismatch the first mismatched sequence
      * @param firstUnspacedMismatch the first mismatched sequence that has several tokens and no
      *        excluded text
+     * @param rejected the number of sequences whose surface the tagger rejects
+     * @param firstRejected the first rejected sequence
+     * @param firstRejection the tagger's exception for the first rejected sequence, or {@code null}
+     *        when none is rejected
      */
-    private record Scan(int total, BitSet flagged, int mismatched, int firstMismatch, int firstUnspacedMismatch) {}
+    private record Scan(
+            int total,
+            BitSet flagged,
+            int mismatched,
+            int firstMismatch,
+            int firstUnspacedMismatch,
+            int rejected,
+            int firstRejected,
+            @Nullable RuntimeException firstRejection
+    ) {}
 
     private final @Nullable FeatureExtractor featureExtractor;
     private final CrfTagger<T> tagger;
@@ -376,8 +392,8 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         message.append(
                 String.format(
                         Locale.getDefault(),
-                        "%,d above the threshold, %,d confirmed, %,d changed, %,d skipped",
-                        summary.aboveThreshold,
+                        "%,d not flagged, %,d confirmed, %,d changed, %,d skipped",
+                        summary.unflagged,
                         summary.confirmed,
                         summary.changed,
                         summary.skipped
@@ -391,12 +407,11 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
             message.append(
                     String.format(
                             Locale.getDefault(),
-                            "Stopped at sequence %,d of %,d. To continue, review %s with --start-at %s.",
+                            "Stopped at sequence %,d of %,d. To continue, review %s and start at sequence %,d.",
                             summary.stoppedAt,
                             total,
                             outputFile,
-                            // Not %,d or %d: the value is pasted back into a command.
-                            Integer.toString(summary.stoppedAt)
+                            summary.stoppedAt
                     )
             ).append(System.lineSeparator());
         }
@@ -426,27 +441,6 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                 && sequence.segments().stream().noneMatch(segment -> segment.kind() == SegmentKind.EXCLUDED);
     }
 
-    private MisalignedTrainingDataException misaligned(Path inputFile, Scan scan) {
-        String message = String.format(
-                Locale.getDefault(),
-                "%,d of %,d sequences in %s do not match the model's tokenizer (first: sequence %,d)."
-                        + " Run `crf retokenize` on the file first.",
-                scan.mismatched(),
-                scan.total(),
-                inputFile,
-                scan.firstMismatch()
-        );
-        if (scan.firstUnspacedMismatch() > 0) {
-            message += String.format(
-                    Locale.getDefault(),
-                    " Sequence %,d has no text between its tokens, so the file may be missing their spacing,"
-                            + " which retokenizing cannot restore.",
-                    scan.firstUnspacedMismatch()
-            );
-        }
-        return new MisalignedTrainingDataException(message);
-    }
-
     private TaggingResult<T> present(
             TrainingSequence<T> sequence,
             List<T> storedTags,
@@ -470,17 +464,18 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * Reviews the input file against the model, writing a complete dataset to the output file.
      *
      * <p>
-     * The input is read in full before anything is written, to check that every sequence matches the
-     * tagger's tokenization and to find the flagged ones. It is then rewritten. Each flagged sequence
-     * at or after {@code startAt} is presented through the {@link TaggingInterface}. On
-     * {@link TaggingAction#ACCEPT ACCEPT} with different tags it is written with the new tags and its
-     * stored excluded text. On {@code ACCEPT} with the stored tags, or on {@link TaggingAction#SKIP
-     * SKIP}, it is written as stored. On {@link TaggingAction#EXIT EXIT} it and every later sequence
-     * are written as stored. Every written sequence is flushed immediately.
+     * The input is read in full before anything is written, to check that every sequence can be scored
+     * and to find the flagged ones. It is then rewritten. Each flagged sequence at or after
+     * {@code startAt} is presented through the {@link TaggingInterface}. On {@link TaggingAction#ACCEPT
+     * ACCEPT} with different tags it is written with the new tags and its stored excluded text. On
+     * {@code ACCEPT} with the stored tags, or on {@link TaggingAction#SKIP SKIP}, it is written as
+     * stored. On {@link TaggingAction#EXIT EXIT} it and every later sequence are written as stored.
+     * Every written sequence is flushed immediately.
      *
      * <p>
      * A one-line summary is written to the configured {@link Terminal} when the pass completes. After
-     * an exit, a second line gives the {@code startAt} that resumes the review from the output file.
+     * an exit, a second line names the output file and the sequence number to pass as {@code startAt}
+     * to resume from it.
      *
      * <p>
      * When the sequencer can read provenance, the input's provenance is carried over to the output. It
@@ -496,8 +491,8 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      *         path, {@code outputFile} already exists and is non-empty, or {@code startAt} is beyond
      *         the last sequence; a {@code startAt} of {@code 1} is accepted for a file with no
      *         sequences
-     * @throws MisalignedTrainingDataException if the tagger does not reproduce the tokens of any stored
-     *         sequence, or rejects its surface
+     * @throws UnreviewableTrainingDataException if the tagger rejects the surface of any stored
+     *         sequence or does not reproduce its tokens
      * @throws IOException if the input cannot be opened or closed, or the output cannot be checked or
      *         written
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input or its provenance
@@ -527,8 +522,8 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                     )
             );
         }
-        if (scan.mismatched() > 0) {
-            throw misaligned(inputFile, scan);
+        if (scan.rejected() > 0 || scan.mismatched() > 0) {
+            throw unreviewable(inputFile, scan);
         }
 
         ReviewSummary summary = new ReviewSummary(scan.flagged().get(startAt - 1, scan.total()).cardinality());
@@ -557,7 +552,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
             return Outcome.proceed(sequence);
         }
         if (!flagged.get(index)) {
-            summary.aboveThreshold++;
+            summary.unflagged++;
             return Outcome.proceed(sequence);
         }
 
@@ -588,13 +583,30 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
     private Scan scan(Path inputFile) throws IOException {
         BitSet flagged = new BitSet();
         int firstMismatch = 0;
+        int firstRejected = 0;
+        @Nullable
+        RuntimeException firstRejection = null;
         int firstUnspacedMismatch = 0;
         int mismatched = 0;
+        int rejected = 0;
         int total = 0;
         try (Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(inputFile)) {
             for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); total++) {
                 TrainingSequence<T> sequence = sequences.next();
-                TaggedTokenization<T> tagged = tagAsStored(sequence);
+                TaggedTokenization<T> tagged;
+                try {
+                    tagged = tagAsStored(sequence);
+                } catch (RuntimeException exception) {
+                    if (!(exception instanceof CrfInputException)) {
+                        throw exception;
+                    }
+                    rejected++;
+                    if (firstRejection == null) {
+                        firstRejected = total + 1;
+                        firstRejection = exception;
+                    }
+                    continue;
+                }
                 if (tagged != null) {
                     flagged.set(total, isFlagged(sequence, tagged.taggedSequence()));
                     continue;
@@ -608,29 +620,82 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                 }
             }
         }
-        return new Scan(total, flagged, mismatched, firstMismatch, firstUnspacedMismatch);
+        return new Scan(
+                total,
+                flagged,
+                mismatched,
+                firstMismatch,
+                firstUnspacedMismatch,
+                rejected,
+                firstRejected,
+                firstRejection
+        );
     }
 
     /**
      * Tags the surface of a stored sequence.
      *
      * @param sequence the stored sequence
-     * @return the tagging, or {@code null} when the tagger rejects the surface or splits it into other
-     *         tokens than the stored ones
+     * @return the tagging, or {@code null} when the tagger splits the surface into other tokens than
+     *         the stored ones
      */
     private @Nullable TaggedTokenization<T> tagAsStored(TrainingSequence<T> sequence) {
-        String surface = sequence.surface();
-        TaggedTokenization<T> tagged;
-        try {
-            tagged = tagger.tag(surface);
-        } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfInputException)) {
-                throw exception;
-            }
-            return null;
-        }
+        TaggedTokenization<T> tagged = tagger.tag(sequence.surface());
         List<String> storedTokens = sequence.stream().map(PositionedToken::token).toList();
         List<String> taggedTokens = tagged.taggedSequence().stream().map(PositionedToken::token).toList();
         return taggedTokens.equals(storedTokens) ? tagged : null;
+    }
+
+    private UnreviewableTrainingDataException unreviewable(Path inputFile, Scan scan) {
+        StringBuilder message = new StringBuilder();
+        RuntimeException rejection = scan.firstRejection();
+        if (rejection != null) {
+            message.append(
+                    String.format(
+                            Locale.getDefault(),
+                            "%,d of %,d sequences in %s were rejected by the tagger (first: sequence %,d)",
+                            scan.rejected(),
+                            scan.total(),
+                            inputFile,
+                            scan.firstRejected()
+                    )
+            );
+            String reason = rejection.getMessage();
+            if (reason != null) {
+                message.append(": ").append(reason.replaceAll("\\R+", " "));
+            }
+        }
+        if (scan.mismatched() > 0) {
+            if (!message.isEmpty()) {
+                // The tagger's reason may or may not end its own sentence.
+                if (".!?".indexOf(message.charAt(message.length() - 1)) < 0) {
+                    message.append('.');
+                }
+                message.append(' ');
+            }
+            message.append(
+                    String.format(
+                            Locale.getDefault(),
+                            "%,d of %,d sequences in %s do not match the model's tokenizer (first: sequence %,d)."
+                                    + " Retokenize the file first.",
+                            scan.mismatched(),
+                            scan.total(),
+                            inputFile,
+                            scan.firstMismatch()
+                    )
+            );
+        }
+        if (scan.firstUnspacedMismatch() > 0) {
+            message.append(
+                    String.format(
+                            Locale.getDefault(),
+                            " Sequence %,d has no text between its tokens, so the file may be missing their spacing,"
+                                    + " which retokenizing cannot restore.",
+                            scan.firstUnspacedMismatch()
+                    )
+            );
+        }
+        return rejection == null ? new UnreviewableTrainingDataException(message.toString())
+                : new UnreviewableTrainingDataException(message.toString(), rejection);
     }
 }

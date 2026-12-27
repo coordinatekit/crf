@@ -14,14 +14,16 @@
  * limitations under the License.
  */
 /**
- * Interactive annotation: the public tagging contract and the orchestrator that drives it.
+ * Interactive annotation: the public tagging contract and the orchestrators that drive it.
  *
  * <p>
- * The {@link org.coordinatekit.crf.annotator.Annotator} ties together the I/O surface from
- * {@code core} (tokenization, the training data format interfaces) with the
- * {@link org.coordinatekit.crf.annotator.TaggingInterface} presentation contract, walking an input
- * file line-by-line and persisting each accepted sequence to the output file. The default
- * presentation implementation is
+ * Three orchestrators tie the I/O surface from {@code core} (tokenization, the training data format
+ * interfaces) to the {@link org.coordinatekit.crf.annotator.TaggingInterface} presentation
+ * contract. The {@link org.coordinatekit.crf.annotator.Annotator} reads plain text line by line and
+ * persists each accepted sequence to the output file. The other two rewrite training data into a
+ * new file: {@link org.coordinatekit.crf.annotator.RetokenizeReviewer} brings stored sequences in
+ * line with a tokenizer, and {@link org.coordinatekit.crf.annotator.TrainingDataReviewer} corrects
+ * labels that a model disagrees with. The default presentation implementation is
  * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
  * JLine terminal and lives in the {@code terminal} subpackage.
  */

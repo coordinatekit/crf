@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.FixedTagger;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
@@ -28,6 +29,7 @@ import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.jline.terminal.Terminal;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
@@ -72,10 +74,15 @@ import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TrainingDataReviewerTest {
+    private static final class SilentRejection extends RuntimeException implements CrfInputException {
+        private static final long serialVersionUID = 1L;
+    }
+
     record BuilderExceptionParameters(
             String name,
             Executable action,
@@ -229,7 +236,7 @@ class TrainingDataReviewerTest {
         // ASSERT //
         assertEquals(List.of(), readOutput(output));
         assertEquals(
-                lines("Reviewed 0 sequence(s): 0 above the threshold, 0 confirmed, 0 changed, 0 skipped."),
+                lines("Reviewed 0 sequence(s): 0 not flagged, 0 confirmed, 0 changed, 0 skipped."),
                 terminalOutput.toString(StandardCharsets.UTF_8)
         );
     }
@@ -439,15 +446,18 @@ class TrainingDataReviewerTest {
             String name,
             List<TrainingSequence<String>> sequences,
             int startAt,
-            Function<Path, String> expectedMessage
+            Function<Path, String> expectedMessage,
+            @Nullable String expectedCause
     ) {}
 
     static Stream<ReviewMismatchParameters> review__mismatch() {
         TrainingSequence<String> aligned = words(List.of("the", "dog"), List.of("DT", "NN"));
         TrainingSequence<String> rejected = words(List.of("why?"), List.of("NN"));
+        TrainingSequence<String> rejectedAgain = words(List.of("who?"), List.of("NN"));
+        TrainingSequence<String> silent = words(List.of("hush"), List.of("NN"));
         TrainingSequence<String> split = words(List.of("Smith,"), List.of("NN"));
         TrainingSequence<String> unspaced = TrainingSequence.ofTokens(List.of("the", "dog"), List.of("DT", "NN"));
-        String advice = " Run `crf retokenize` on the file first.";
+        String advice = " Retokenize the file first.";
         String spacing = " has no text between its tokens, so the file may be missing their spacing, which"
                 + " retokenizing cannot restore.";
         return Stream.of(
@@ -456,14 +466,16 @@ class TrainingDataReviewerTest {
                         List.of(split, aligned),
                         2,
                         input -> "1 of 2 sequences in " + input
-                                + " do not match the model's tokenizer (first: sequence 1)." + advice
+                                + " do not match the model's tokenizer (first: sequence 1)." + advice,
+                        null
                 ),
                 new ReviewMismatchParameters(
                         "different_tokens",
                         List.of(aligned, split),
                         1,
                         input -> "1 of 2 sequences in " + input
-                                + " do not match the model's tokenizer (first: sequence 2)." + advice
+                                + " do not match the model's tokenizer (first: sequence 2)." + advice,
+                        null
                 ),
                 new ReviewMismatchParameters(
                         "no_excluded_text",
@@ -471,7 +483,8 @@ class TrainingDataReviewerTest {
                         1,
                         input -> "1 of 1 sequences in " + input
                                 + " do not match the model's tokenizer (first: sequence 1)." + advice + " Sequence 1"
-                                + spacing
+                                + spacing,
+                        null
                 ),
                 new ReviewMismatchParameters(
                         "no_excluded_text_after_the_first_mismatch",
@@ -479,14 +492,49 @@ class TrainingDataReviewerTest {
                         1,
                         input -> "2 of 3 sequences in " + input
                                 + " do not match the model's tokenizer (first: sequence 1)." + advice + " Sequence 3"
-                                + spacing
+                                + spacing,
+                        null
                 ),
                 new ReviewMismatchParameters(
                         "rejected_surface",
                         List.of(rejected),
                         1,
                         input -> "1 of 1 sequences in " + input
-                                + " do not match the model's tokenizer (first: sequence 1)." + advice
+                                + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
+                        "cannot tag why?\nat all"
+                ),
+                new ReviewMismatchParameters(
+                        "two_rejected_names_the_first",
+                        List.of(aligned, rejected, rejectedAgain),
+                        1,
+                        input -> "2 of 3 sequences in " + input
+                                + " were rejected by the tagger (first: sequence 2): cannot tag why? at all",
+                        "cannot tag why?\nat all"
+                ),
+                new ReviewMismatchParameters(
+                        "rejected_before_the_start",
+                        List.of(rejected, aligned),
+                        2,
+                        input -> "1 of 2 sequences in " + input
+                                + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
+                        "cannot tag why?\nat all"
+                ),
+                new ReviewMismatchParameters(
+                        "rejected_without_a_reason",
+                        List.of(silent),
+                        1,
+                        input -> "1 of 1 sequences in " + input + " were rejected by the tagger (first: sequence 1)",
+                        null
+                ),
+                new ReviewMismatchParameters(
+                        "rejected_and_mismatched",
+                        List.of(split, rejected),
+                        1,
+                        input -> "1 of 2 sequences in " + input
+                                + " were rejected by the tagger (first: sequence 2): cannot tag why? at all. 1 of 2"
+                                + " sequences in " + input + " do not match the model's tokenizer (first: sequence 1)."
+                                + advice,
+                        "cannot tag why?\nat all"
                 )
         );
     }
@@ -499,31 +547,40 @@ class TrainingDataReviewerTest {
         Path output = tempDirectory.resolve("output.xml");
         Map<String, Double> doubtful = Map.of("NN", 0.1);
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        TrainingDataReviewer<String> reviewer = reviewerBuilder(
-                new FixedTagger(
-                        Map.of(
-                                "the dog",
-                                List.of(doubtful, doubtful),
-                                "thedog",
-                                List.of(doubtful),
-                                "Smith,",
-                                List.of(doubtful, doubtful),
-                                "why?",
-                                List.of(doubtful)
-                        )
-                ),
-                ui,
-                quietTerminal()
-        ).build();
+        FixedTagger fixed = new FixedTagger(
+                Map.of(
+                        "the dog",
+                        List.of(doubtful, doubtful),
+                        "thedog",
+                        List.of(doubtful),
+                        "Smith,",
+                        List.of(doubtful, doubtful)
+                )
+        );
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(surface -> {
+            if (surface.startsWith("wh")) {
+                throw new InvalidTrainingDataException("cannot tag " + surface + "\nat all");
+            }
+            if (surface.equals("hush")) {
+                throw new SilentRejection();
+            }
+            return fixed.tag(surface);
+        }, ui, quietTerminal()).build();
 
         // ACT //
-        MisalignedTrainingDataException exception = assertThrows(
-                MisalignedTrainingDataException.class,
+        UnreviewableTrainingDataException exception = assertThrows(
+                UnreviewableTrainingDataException.class,
                 () -> reviewer.review(input, output, parameters.startAt())
         );
 
         // ASSERT //
         assertEquals(parameters.expectedMessage().apply(input), exception.getMessage());
+        Throwable cause = exception.getCause();
+        if (parameters.name().equals("rejected_without_a_reason")) {
+            assertInstanceOf(SilentRejection.class, cause);
+        } else {
+            assertEquals(parameters.expectedCause(), cause == null ? null : cause.getMessage());
+        }
         assertTrue(ui.presented.isEmpty(), "nothing is presented");
         assertFalse(Files.exists(output), "no output file after a mismatch");
     }
@@ -563,9 +620,9 @@ class TrainingDataReviewerTest {
         );
         assertEquals(
                 lines(
-                        "Reviewed 7 sequence(s): 1 before the start, 1 above the threshold, 1 confirmed, 1 changed,"
+                        "Reviewed 7 sequence(s): 1 before the start, 1 not flagged, 1 confirmed, 1 changed,"
                                 + " 1 skipped, 2 copied after exit.",
-                        "Stopped at sequence 6 of 7. To continue, review " + output + " with --start-at 6."
+                        "Stopped at sequence 6 of 7. To continue, review " + output + " and start at sequence 6."
                 ),
                 terminalOutput.toString(StandardCharsets.UTF_8)
         );
@@ -662,7 +719,8 @@ class TrainingDataReviewerTest {
         stopped.results.add(accept("DT", "NN"));
         stopped.results.add(taggingResult(EXIT, List.of()));
         reviewerBuilder(tagger, stopped, capturingTerminal(terminalOutput)).build().review(input, first, 1);
-        Matcher matcher = Pattern.compile("--start-at (\\d+)").matcher(terminalOutput.toString(StandardCharsets.UTF_8));
+        Matcher matcher = Pattern.compile("start at sequence (\\d+)")
+                .matcher(terminalOutput.toString(StandardCharsets.UTF_8));
         assertTrue(matcher.find(), "expected a stop line");
         ScriptedTaggingInterface<String> resumed = new ScriptedTaggingInterface<>();
         resumed.results.add(taggingResult(SKIP, List.of()));
@@ -684,13 +742,13 @@ class TrainingDataReviewerTest {
                         "first_sequence",
                         1,
                         List.of("the w0", "the w1", "the w2"),
-                        "Reviewed 3 sequence(s): 0 above the threshold, 0 confirmed, 0 changed, 3 skipped."
+                        "Reviewed 3 sequence(s): 0 not flagged, 0 confirmed, 0 changed, 3 skipped."
                 ),
                 new ReviewStartAtParameters(
                         "last_sequence",
                         3,
                         List.of("the w2"),
-                        "Reviewed 3 sequence(s): 2 before the start, 0 above the threshold, 0 confirmed, 0 changed,"
+                        "Reviewed 3 sequence(s): 2 before the start, 0 not flagged, 0 confirmed, 0 changed,"
                                 + " 1 skipped."
                 )
         );
@@ -723,7 +781,7 @@ class TrainingDataReviewerTest {
     }
 
     @Test
-    void review__stopLineDoesNotGroupStartAt(@TempDir Path tempDirectory) throws IOException {
+    void review__stopLineGroupsStartAt(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         List<TrainingSequence<String>> sequences = sequences(1_001);
         Path input = writeSequences(tempDirectory.resolve("input.xml"), sequences);
@@ -745,9 +803,9 @@ class TrainingDataReviewerTest {
         assertEquals(
                 lines(
                         "Reviewed " + grouped + " sequence(s): " + String.format("%,d", 1_000)
-                                + " above the threshold, 0 confirmed, 0 changed, 0 skipped, 1 copied after exit.",
+                                + " not flagged, 0 confirmed, 0 changed, 0 skipped, 1 copied after exit.",
                         "Stopped at sequence " + grouped + " of " + grouped + ". To continue, review " + output
-                                + " with --start-at 1001."
+                                + " and start at sequence " + grouped + "."
                 ),
                 terminalOutput.toString(StandardCharsets.UTF_8)
         );
@@ -867,9 +925,7 @@ class TrainingDataReviewerTest {
         assertEquals(sequence.surface(), written.getFirst().surface(), "excluded text is kept as stored");
         assertTrue(
                 terminalOutput.toString(StandardCharsets.UTF_8)
-                        .startsWith(
-                                lines("Reviewed 1 sequence(s): 0 above the threshold, " + parameters.expectedCounts())
-                        ),
+                        .startsWith(lines("Reviewed 1 sequence(s): 0 not flagged, " + parameters.expectedCounts())),
                 "was: " + terminalOutput.toString(StandardCharsets.UTF_8)
         );
     }

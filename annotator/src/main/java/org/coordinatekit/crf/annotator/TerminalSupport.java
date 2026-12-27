@@ -29,8 +29,9 @@ import java.io.PrintWriter;
  * <p>
  * Each runner opens an interactive terminal, rejects JLine "dumb" terminal types (which signal a
  * non-TTY context such as CI scripts, piped input, or {@code nohup}-style backgrounding), runs its
- * work inside the terminal, and maps an open or run failure to exit code {@code 1}. That skeleton
- * lives here so each runner only supplies its command-specific labels and the action to run.
+ * work inside the terminal, and maps a {@link CrfException} from that work to exit code {@code 1}.
+ * A failure to open or close the terminal propagates as an {@link IOException}. That skeleton lives
+ * here so each runner only supplies its command-specific labels and the action to run.
  *
  * <p>
  * This class imports no command-line parser; the picocli commands in the {@code cli} module own all
