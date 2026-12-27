@@ -48,6 +48,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Matcher;
@@ -75,6 +76,7 @@ import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -442,149 +444,6 @@ class TrainingDataReviewerTest {
         assertEquals(parameters.expectedFlagged() ? 1 : 0, ui.presented.size());
     }
 
-    record ReviewMismatchParameters(
-            String name,
-            List<TrainingSequence<String>> sequences,
-            int startAt,
-            Function<Path, String> expectedMessage,
-            @Nullable String expectedCause
-    ) {}
-
-    static Stream<ReviewMismatchParameters> review__mismatch() {
-        TrainingSequence<String> aligned = words(List.of("the", "dog"), List.of("DT", "NN"));
-        TrainingSequence<String> rejected = words(List.of("why?"), List.of("NN"));
-        TrainingSequence<String> rejectedAgain = words(List.of("who?"), List.of("NN"));
-        TrainingSequence<String> silent = words(List.of("hush"), List.of("NN"));
-        TrainingSequence<String> split = words(List.of("Smith,"), List.of("NN"));
-        TrainingSequence<String> unspaced = TrainingSequence.ofTokens(List.of("the", "dog"), List.of("DT", "NN"));
-        String advice = " Retokenize the file first.";
-        String spacing = " has no text between its tokens, so the file may be missing their spacing, which"
-                + " retokenizing cannot restore.";
-        return Stream.of(
-                new ReviewMismatchParameters(
-                        "before_the_start",
-                        List.of(split, aligned),
-                        2,
-                        input -> "1 of 2 sequences in " + input
-                                + " do not match the model's tokenizer (first: sequence 1)." + advice,
-                        null
-                ),
-                new ReviewMismatchParameters(
-                        "different_tokens",
-                        List.of(aligned, split),
-                        1,
-                        input -> "1 of 2 sequences in " + input
-                                + " do not match the model's tokenizer (first: sequence 2)." + advice,
-                        null
-                ),
-                new ReviewMismatchParameters(
-                        "no_excluded_text",
-                        List.of(unspaced),
-                        1,
-                        input -> "1 of 1 sequences in " + input
-                                + " do not match the model's tokenizer (first: sequence 1)." + advice + " Sequence 1"
-                                + spacing,
-                        null
-                ),
-                new ReviewMismatchParameters(
-                        "no_excluded_text_after_the_first_mismatch",
-                        List.of(split, aligned, unspaced),
-                        1,
-                        input -> "2 of 3 sequences in " + input
-                                + " do not match the model's tokenizer (first: sequence 1)." + advice + " Sequence 3"
-                                + spacing,
-                        null
-                ),
-                new ReviewMismatchParameters(
-                        "rejected_surface",
-                        List.of(rejected),
-                        1,
-                        input -> "1 of 1 sequences in " + input
-                                + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
-                        "cannot tag why?\nat all"
-                ),
-                new ReviewMismatchParameters(
-                        "two_rejected_names_the_first",
-                        List.of(aligned, rejected, rejectedAgain),
-                        1,
-                        input -> "2 of 3 sequences in " + input
-                                + " were rejected by the tagger (first: sequence 2): cannot tag why? at all",
-                        "cannot tag why?\nat all"
-                ),
-                new ReviewMismatchParameters(
-                        "rejected_before_the_start",
-                        List.of(rejected, aligned),
-                        2,
-                        input -> "1 of 2 sequences in " + input
-                                + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
-                        "cannot tag why?\nat all"
-                ),
-                new ReviewMismatchParameters(
-                        "rejected_without_a_reason",
-                        List.of(silent),
-                        1,
-                        input -> "1 of 1 sequences in " + input + " were rejected by the tagger (first: sequence 1)",
-                        null
-                ),
-                new ReviewMismatchParameters(
-                        "rejected_and_mismatched",
-                        List.of(split, rejected),
-                        1,
-                        input -> "1 of 2 sequences in " + input
-                                + " were rejected by the tagger (first: sequence 2): cannot tag why? at all. 1 of 2"
-                                + " sequences in " + input + " do not match the model's tokenizer (first: sequence 1)."
-                                + advice,
-                        "cannot tag why?\nat all"
-                )
-        );
-    }
-
-    @MethodSource
-    @ParameterizedTest
-    void review__mismatch(ReviewMismatchParameters parameters, @TempDir Path tempDirectory) throws IOException {
-        // ARRANGE //
-        Path input = writeSequences(tempDirectory.resolve("input.xml"), parameters.sequences());
-        Path output = tempDirectory.resolve("output.xml");
-        Map<String, Double> doubtful = Map.of("NN", 0.1);
-        ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        FixedTagger fixed = new FixedTagger(
-                Map.of(
-                        "the dog",
-                        List.of(doubtful, doubtful),
-                        "thedog",
-                        List.of(doubtful),
-                        "Smith,",
-                        List.of(doubtful, doubtful)
-                )
-        );
-        TrainingDataReviewer<String> reviewer = reviewerBuilder(surface -> {
-            if (surface.startsWith("wh")) {
-                throw new InvalidTrainingDataException("cannot tag " + surface + "\nat all");
-            }
-            if (surface.equals("hush")) {
-                throw new SilentRejection();
-            }
-            return fixed.tag(surface);
-        }, ui, quietTerminal()).build();
-
-        // ACT //
-        UnreviewableTrainingDataException exception = assertThrows(
-                UnreviewableTrainingDataException.class,
-                () -> reviewer.review(input, output, parameters.startAt())
-        );
-
-        // ASSERT //
-        assertEquals(parameters.expectedMessage().apply(input), exception.getMessage());
-        Throwable cause = exception.getCause();
-        if (parameters.name().equals("rejected_without_a_reason")) {
-            assertInstanceOf(SilentRejection.class, cause);
-        } else {
-            assertEquals(parameters.expectedCause(), cause == null ? null : cause.getMessage());
-        }
-        assertTrue(ui.presented.isEmpty(), "nothing is presented");
-        assertFalse(Files.exists(output), "no output file after a mismatch");
-    }
-
     @Test
     void review__mixedInputKeepsOrderAndCountsEverySequence(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
@@ -672,6 +531,109 @@ class TrainingDataReviewerTest {
         // The model prefers VB for the second token, but the stored tag is where editing starts.
         assertEquals(List.of("DT", "NN"), initialTagsOf(first));
         assertEquals(0.0, first.probabilityOf(List.of("DT", "NN")), "bound to the tagging's probability function");
+    }
+
+    record ReviewRejectedSequenceParameters(
+            String name,
+            List<TrainingSequence<String>> sequences,
+            int startAt,
+            Function<Path, String> expectedMessage,
+            int expectedRejectedCount,
+            int expectedFirstRejected,
+            Class<? extends Exception> expectedCauseClass,
+            @Nullable String expectedCauseMessage
+    ) {}
+
+    static Stream<ReviewRejectedSequenceParameters> review__rejectedSequence() {
+        TrainingSequence<String> aligned = words(List.of("the", "dog"), List.of("DT", "NN"));
+        TrainingSequence<String> rejected = words(List.of("why?"), List.of("NN"));
+        TrainingSequence<String> rejectedAgain = words(List.of("who?"), List.of("NN"));
+        TrainingSequence<String> silent = words(List.of("hush"), List.of("NN"));
+        TrainingSequence<String> split = words(List.of("Smith,"), List.of("NN"));
+        return Stream.of(
+                new ReviewRejectedSequenceParameters(
+                        "rejected_and_mismatched",
+                        List.of(split, rejected),
+                        1,
+                        input -> "1 of 2 sequences in " + input
+                                + " were rejected by the tagger (first: sequence 2): cannot tag why? at all",
+                        1,
+                        2,
+                        InvalidTrainingDataException.class,
+                        "cannot tag why?\nat all"
+                ),
+                new ReviewRejectedSequenceParameters(
+                        "rejected_before_the_start",
+                        List.of(rejected, aligned),
+                        2,
+                        input -> "1 of 2 sequences in " + input
+                                + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
+                        1,
+                        1,
+                        InvalidTrainingDataException.class,
+                        "cannot tag why?\nat all"
+                ),
+                new ReviewRejectedSequenceParameters(
+                        "rejected_surface",
+                        List.of(rejected),
+                        1,
+                        input -> "1 of 1 sequences in " + input
+                                + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
+                        1,
+                        1,
+                        InvalidTrainingDataException.class,
+                        "cannot tag why?\nat all"
+                ),
+                new ReviewRejectedSequenceParameters(
+                        "rejected_without_a_reason",
+                        List.of(silent),
+                        1,
+                        input -> "1 of 1 sequences in " + input + " were rejected by the tagger (first: sequence 1)",
+                        1,
+                        1,
+                        SilentRejection.class,
+                        null
+                ),
+                new ReviewRejectedSequenceParameters(
+                        "two_rejected_names_the_first",
+                        List.of(aligned, rejected, rejectedAgain),
+                        1,
+                        input -> "2 of 3 sequences in " + input
+                                + " were rejected by the tagger (first: sequence 2): cannot tag why? at all",
+                        2,
+                        2,
+                        InvalidTrainingDataException.class,
+                        "cannot tag why?\nat all"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void review__rejectedSequence(ReviewRejectedSequenceParameters parameters, @TempDir Path tempDirectory)
+            throws IOException {
+        // ARRANGE //
+        Path input = writeSequences(tempDirectory.resolve("input.xml"), parameters.sequences());
+        Path output = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(taggerMismatchingOrRejecting(), ui, quietTerminal())
+                .build();
+
+        // ACT //
+        RejectedSequenceException exception = assertThrows(
+                RejectedSequenceException.class,
+                () -> reviewer.review(input, output, parameters.startAt())
+        );
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage().apply(input), exception.getMessage());
+        assertEquals(parameters.expectedRejectedCount(), exception.rejectedCount());
+        assertEquals(parameters.expectedFirstRejected(), exception.firstRejected());
+        assertEquals(parameters.sequences().size(), exception.totalCount());
+        Throwable cause = assertInstanceOf(parameters.expectedCauseClass(), exception.getCause());
+        assertEquals(parameters.expectedCauseMessage(), cause.getMessage());
+        assertTrue(ui.presented.isEmpty(), "nothing is presented");
+        assertFalse(Files.exists(output), "no output file after a rejection");
     }
 
     @Test
@@ -809,6 +771,95 @@ class TrainingDataReviewerTest {
                 ),
                 terminalOutput.toString(StandardCharsets.UTF_8)
         );
+    }
+
+    record ReviewTokenMismatchParameters(
+            String name,
+            List<TrainingSequence<String>> sequences,
+            int startAt,
+            Function<Path, String> expectedMessage,
+            int expectedMismatchedCount,
+            int expectedFirstMismatched,
+            OptionalInt expectedFirstUnspaced
+    ) {}
+
+    static Stream<ReviewTokenMismatchParameters> review__tokenMismatch() {
+        TrainingSequence<String> aligned = words(List.of("the", "dog"), List.of("DT", "NN"));
+        TrainingSequence<String> split = words(List.of("Smith,"), List.of("NN"));
+        TrainingSequence<String> unspaced = TrainingSequence.ofTokens(List.of("the", "dog"), List.of("DT", "NN"));
+        String spacing = " has no text between its tokens. Check that the file kept its spacing, then retokenize it.";
+        return Stream.of(
+                new ReviewTokenMismatchParameters(
+                        "before_the_start",
+                        List.of(split, aligned),
+                        2,
+                        input -> "1 of 2 sequences in " + input
+                                + " do not match the model's tokenizer (first: sequence 1)."
+                                + " Retokenize the file first.",
+                        1,
+                        1,
+                        OptionalInt.empty()
+                ),
+                new ReviewTokenMismatchParameters(
+                        "different_tokens",
+                        List.of(aligned, split),
+                        1,
+                        input -> "1 of 2 sequences in " + input
+                                + " do not match the model's tokenizer (first: sequence 2)."
+                                + " Retokenize the file first.",
+                        1,
+                        2,
+                        OptionalInt.empty()
+                ),
+                new ReviewTokenMismatchParameters(
+                        "no_excluded_text",
+                        List.of(unspaced),
+                        1,
+                        input -> "1 of 1 sequences in " + input
+                                + " do not match the model's tokenizer (first: sequence 1)." + " Sequence 1" + spacing,
+                        1,
+                        1,
+                        OptionalInt.of(1)
+                ),
+                new ReviewTokenMismatchParameters(
+                        "no_excluded_text_after_the_first_mismatch",
+                        List.of(split, aligned, unspaced),
+                        1,
+                        input -> "2 of 3 sequences in " + input
+                                + " do not match the model's tokenizer (first: sequence 1)." + " Sequence 3" + spacing,
+                        2,
+                        1,
+                        OptionalInt.of(3)
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void review__tokenMismatch(ReviewTokenMismatchParameters parameters, @TempDir Path tempDirectory)
+            throws IOException {
+        // ARRANGE //
+        Path input = writeSequences(tempDirectory.resolve("input.xml"), parameters.sequences());
+        Path output = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(taggerMismatchingOrRejecting(), ui, quietTerminal())
+                .build();
+
+        // ACT //
+        TokenMismatchException exception = assertThrows(
+                TokenMismatchException.class,
+                () -> reviewer.review(input, output, parameters.startAt())
+        );
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage().apply(input), exception.getMessage());
+        assertEquals(parameters.expectedMismatchedCount(), exception.mismatchedCount());
+        assertEquals(parameters.expectedFirstMismatched(), exception.firstMismatched());
+        assertEquals(parameters.expectedFirstUnspaced(), exception.firstUnspaced());
+        assertEquals(parameters.sequences().size(), exception.totalCount());
+        assertNull(exception.getCause());
+        assertTrue(ui.presented.isEmpty(), "nothing is presented");
+        assertFalse(Files.exists(output), "no output file after a mismatch");
     }
 
     record ReviewWiresFeatureExtractorsParameters(
@@ -978,6 +1029,29 @@ class TrainingDataReviewerTest {
             scores.put(sequence.surface(), tagScores);
         }
         return new FixedTagger(scores, new WhitespaceTokenizer());
+    }
+
+    private static CrfTagger<String> taggerMismatchingOrRejecting() {
+        Map<String, Double> doubtful = Map.of("NN", 0.1);
+        FixedTagger fixed = new FixedTagger(
+                Map.of(
+                        "the dog",
+                        List.of(doubtful, doubtful),
+                        "thedog",
+                        List.of(doubtful),
+                        "Smith,",
+                        List.of(doubtful, doubtful)
+                )
+        );
+        return surface -> {
+            if (surface.startsWith("wh")) {
+                throw new InvalidTrainingDataException("cannot tag " + surface + "\nat all");
+            }
+            if (surface.equals("hush")) {
+                throw new SilentRejection();
+            }
+            return fixed.tag(surface);
+        };
     }
 
     private static String textOf(AnnotatorSequence<String> sequence) {

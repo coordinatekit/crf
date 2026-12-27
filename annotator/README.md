@@ -101,10 +101,12 @@ review. Earlier sequences are written as stored. After an exit, the closing
 message gives the number to start at when reviewing the output file.
 
 The tagger must accept the text of every stored sequence and split it into the
-stored tokens. If it rejects or splits any sequence differently, including one
-before the start, the review throws `UnreviewableTrainingDataException` before
-anything is presented or written. Retokenizing repairs a different split, but
-neither a rejected sequence nor spacing that was never stored.
+stored tokens. Every sequence is checked, including those before the start, and
+nothing is presented or written if one fails. The review throws
+`RejectedSequenceException` if the tagger rejects any sequence, and otherwise
+`TokenMismatchException` if it splits any differently. Retokenizing repairs a
+different split, but neither a rejected sequence nor spacing that was never
+stored.
 
 A completed review writes one sequence for each input sequence, in order. A
 review that throws partway can leave a well-formed output holding only the

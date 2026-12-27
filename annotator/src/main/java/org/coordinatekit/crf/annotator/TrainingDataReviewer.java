@@ -74,8 +74,9 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFea
  *
  * <p>
  * The tagger must accept the surface of every stored sequence and split it into the stored tokens,
- * or the stored tags cannot be scored. A file with any rejected or mismatched sequence fails with
- * {@link UnreviewableTrainingDataException} before anything is presented or written.
+ * or the stored tags cannot be scored. A file with any rejected sequence fails with
+ * {@link RejectedSequenceException}, and otherwise one with any mismatched sequence fails with
+ * {@link TokenMismatchException}, before anything is presented or written.
  * {@link RetokenizeReviewer} repairs a token mismatch. It repairs neither a rejected sequence nor
  * missing spacing.
  *
@@ -493,8 +494,9 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      *         path, {@code outputFile} already exists and is non-empty, or {@code startAt} is beyond
      *         the last sequence; a {@code startAt} of {@code 1} is accepted for a file with no
      *         sequences
-     * @throws UnreviewableTrainingDataException if the tagger rejects the surface of any stored
-     *         sequence or does not reproduce its tokens
+     * @throws RejectedSequenceException if the tagger rejects the surface of any stored sequence
+     * @throws TokenMismatchException if the tagger rejects no sequence but splits any into other tokens
+     *         than the stored ones
      * @throws IOException if the input cannot be opened or closed, or the output cannot be checked or
      *         written
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input or its provenance
@@ -524,8 +526,23 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                     )
             );
         }
-        if (scan.rejected() > 0 || scan.mismatched() > 0) {
-            throw unreviewable(inputFile, scan);
+        RuntimeException rejection = scan.firstRejection();
+        if (rejection != null) {
+            throw new RejectedSequenceException(
+                    inputFile,
+                    scan.total(),
+                    scan.rejected(),
+                    scan.firstRejected(),
+                    rejection
+            );
+        } else if (scan.mismatched() > 0) {
+            throw new TokenMismatchException(
+                    inputFile,
+                    scan.total(),
+                    scan.mismatched(),
+                    scan.firstMismatch(),
+                    scan.firstUnspacedMismatch()
+            );
         }
 
         ReviewSummary summary = new ReviewSummary(scan.flagged().get(startAt - 1, scan.total()).cardinality());
@@ -646,58 +663,5 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         List<String> storedTokens = sequence.stream().map(PositionedToken::token).toList();
         List<String> taggedTokens = tagged.taggedSequence().stream().map(PositionedToken::token).toList();
         return taggedTokens.equals(storedTokens) ? tagged : null;
-    }
-
-    private UnreviewableTrainingDataException unreviewable(Path inputFile, Scan scan) {
-        StringBuilder message = new StringBuilder();
-        RuntimeException rejection = scan.firstRejection();
-        if (rejection != null) {
-            message.append(
-                    String.format(
-                            Locale.getDefault(),
-                            "%,d of %,d sequences in %s were rejected by the tagger (first: sequence %,d)",
-                            scan.rejected(),
-                            scan.total(),
-                            inputFile,
-                            scan.firstRejected()
-                    )
-            );
-            String reason = rejection.getMessage();
-            if (reason != null) {
-                message.append(": ").append(reason.replaceAll("\\R+", " "));
-            }
-        }
-        if (scan.mismatched() > 0) {
-            if (!message.isEmpty()) {
-                // The tagger's reason may or may not end its own sentence.
-                if (".!?".indexOf(message.charAt(message.length() - 1)) < 0) {
-                    message.append('.');
-                }
-                message.append(' ');
-            }
-            message.append(
-                    String.format(
-                            Locale.getDefault(),
-                            "%,d of %,d sequences in %s do not match the model's tokenizer (first: sequence %,d)."
-                                    + " Retokenize the file first.",
-                            scan.mismatched(),
-                            scan.total(),
-                            inputFile,
-                            scan.firstMismatch()
-                    )
-            );
-        }
-        if (scan.firstUnspacedMismatch() > 0) {
-            message.append(
-                    String.format(
-                            Locale.getDefault(),
-                            " Sequence %,d has no text between its tokens, so the file may be missing their spacing,"
-                                    + " which retokenizing cannot restore.",
-                            scan.firstUnspacedMismatch()
-                    )
-            );
-        }
-        return rejection == null ? new UnreviewableTrainingDataException(message.toString())
-                : new UnreviewableTrainingDataException(message.toString(), rejection);
     }
 }
