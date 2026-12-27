@@ -18,11 +18,13 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.annotator.TrainingDataRewriter.Outcome;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
+import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.TrainingDataSequencer;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
@@ -129,6 +132,67 @@ class TrainingDataRewriterTest {
 
         // ASSERT //
         assertNull(actual);
+    }
+
+    record RewriteExceptionParameters(
+            String name,
+            String outputName,
+            @Nullable Provenance provenance,
+            Class<? extends Exception> expectedClass,
+            Function<Path, String> expectedMessage
+    ) {}
+
+    static Stream<RewriteExceptionParameters> rewrite__exception() {
+        return Stream.of(
+                new RewriteExceptionParameters(
+                        "output_equal_to_input",
+                        "input.lines",
+                        null,
+                        ReviewPreconditionException.class,
+                        output -> "input and output must be different paths: " + output
+                ),
+                new RewriteExceptionParameters(
+                        "output_not_empty",
+                        "output.lines",
+                        null,
+                        ReviewPreconditionException.class,
+                        output -> "output must be absent or empty: " + output
+                ),
+                new RewriteExceptionParameters(
+                        "provenance_the_streamer_cannot_write",
+                        "output.lines",
+                        Provenance.builder().addSource(ProvenanceSource.builder("Portal").build()).build(),
+                        IllegalArgumentException.class,
+                        output -> "provenance was given, but the streamer cannot write it"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void rewrite__exception(RewriteExceptionParameters parameters, @TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeThreeLines(tempDirectory);
+        Path outputFile = tempDirectory.resolve(parameters.outputName());
+        if (!outputFile.equals(inputFile)) {
+            Files.writeString(outputFile, "DT=the");
+        }
+        String contentBefore = Files.readString(outputFile);
+
+        // ACT //
+        Exception exception = assertThrows(
+                parameters.expectedClass(),
+                () -> lineRewriter().rewrite(
+                        inputFile,
+                        outputFile,
+                        parameters.provenance(),
+                        (index, sequence) -> Outcome.proceed(sequence)
+                )
+        );
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage().apply(outputFile), exception.getMessage());
+        assertEquals(contentBefore, Files.readString(outputFile));
     }
 
     @Test
@@ -300,13 +364,13 @@ class TrainingDataRewriterTest {
                         "output_equal_to_input",
                         "input.lines",
                         ReviewPreconditionException.class,
-                        "inputFile and outputFile must be different paths: "
+                        "input and output must be different paths: "
                 ),
                 new ValidateFreshPassExceptionParameters(
                         "output_not_empty",
                         "output.lines",
                         ReviewPreconditionException.class,
-                        "outputFile must be absent or empty for a fresh review pass: "
+                        "output must be absent or empty: "
                 )
         );
     }

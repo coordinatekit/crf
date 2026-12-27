@@ -207,21 +207,31 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
     /**
      * Writes {@code output} from {@code input}, one sequence at a time, as {@code step} decides.
      *
+     * <p>
+     * The arguments are checked before {@code output} is opened, so a rejected call leaves an existing
+     * file as it was.
+     *
      * @param input the training data file to rewrite
-     * @param output the file to write
+     * @param output the file to write, which must be absent or empty and differ from {@code input}
      * @param provenance the provenance to record in the output, or {@code null} to record none
      * @param step called for each sequence until it stops the pass
      * @return the number of sequences copied through after the step stopped the pass, which excludes
      *         the sequence that stopped it
-     * @throws IOException if the input cannot be opened, read, or closed, the output cannot be written,
-     *         or the step fails
+     * @throws ReviewPreconditionException if {@code input} and {@code output} are the same path, or
+     *         {@code output} already exists and is non-empty
+     * @throws IOException if the input cannot be opened, read, or closed, the output cannot be checked
+     *         or written, or the step fails
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input is malformed; a
      *         format may report this with a different
      *         {@link org.coordinatekit.crf.core.CrfInputException}
      * @throws java.io.UncheckedIOException if reading the input fails after it is opened
-     * @throws NullPointerException if {@code provenance} is given and the streamer cannot write it
+     * @throws IllegalArgumentException if {@code provenance} is given and the streamer cannot write it
      */
     int rewrite(Path input, Path output, @Nullable Provenance provenance, SequenceStep<T> step) throws IOException {
+        if (provenance != null && trainingDataProvenanceWriter == null) {
+            throw new IllegalArgumentException("provenance was given, but the streamer cannot write it");
+        }
+        validateFreshPass(input, output);
         int copied = 0;
         try (OutputStream outputStream = Files.newOutputStream(output);
                 TrainingSequenceWriter<T> writer = openWriter(outputStream, provenance);
@@ -247,6 +257,10 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      * Validates the precondition of a fresh rewrite: the input and output must be different paths, and
      * the output must be absent or empty.
      *
+     * <p>
+     * {@link #rewrite} runs this check itself. A caller that does costly or fallible work before
+     * rewriting can also run it ahead of that work.
+     *
      * @param input the training data file to rewrite
      * @param output the file to write
      * @throws ReviewPreconditionException if {@code input} and {@code output} are the same path, or
@@ -255,12 +269,10 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      */
     static void validateFreshPass(Path input, Path output) throws IOException {
         if (input.equals(output)) {
-            throw new ReviewPreconditionException("inputFile and outputFile must be different paths: " + input);
+            throw new ReviewPreconditionException("input and output must be different paths: " + input);
         }
         if (Files.exists(output) && Files.size(output) > 0) {
-            throw new ReviewPreconditionException(
-                    "outputFile must be absent or empty for a fresh review pass: " + output
-            );
+            throw new ReviewPreconditionException("output must be absent or empty: " + output);
         }
     }
 
