@@ -21,8 +21,9 @@ import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
+import org.coordinatekit.crf.core.io.TrainingDataAppender;
+import org.coordinatekit.crf.core.io.TrainingDataSequencer;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
-import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
@@ -63,13 +64,18 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
  * <p>
  * Each non-blank input line is tokenized and presented through the configured
  * {@link TaggingInterface}. When the user accepts a sequence, the resulting tokens, tags, and the
- * excluded character runs the tokenizer dropped around them are appended to the output XML file as
- * a {@code <crf:Sequence>} element and flushed immediately, so a crash leaves a valid (or
- * recoverable) document with every confirmed sequence intact. The captured excluded runs make the
- * written sequence losslessly reconstructable: {@link TrainingSequence#surface()} reproduces the
- * original line exactly. Re-running against the same output file skips any input line whose
- * tokenization matches one already present in the output, compared by a 64-bit content fingerprint
- * of the token list (content-match resume).
+ * excluded character runs the tokenizer dropped around them are appended to the output training
+ * data file and flushed immediately, so a crash leaves every confirmed sequence in the file. The
+ * captured excluded runs make the written sequence losslessly reconstructable:
+ * {@link TrainingSequence#surface()} reproduces the original line exactly. Re-running against the
+ * same output file skips any input line whose tokenization matches one already present in the
+ * output, compared by a 64-bit content fingerprint of the token list (content-match resume).
+ *
+ * <p>
+ * The caller supplies the training data format, as a {@link TrainingDataSequencer} that reads the
+ * output file and a {@link TrainingDataAppender} that writes to it. A format reports an unusable
+ * file with an exception that implements {@link CrfInputException}, which {@link AnnotatorRunner}
+ * prints as one line.
  *
  * <p>
  * When a {@link CrfTagger} is configured it is the authoritative source of tokens and excluded
@@ -113,10 +119,13 @@ public final class Annotator<T extends Comparable<T>> {
      * Builder for {@link Annotator}.
      *
      * <p>
-     * {@link #tagProvider(TagProvider)}, {@link #taggingInterface(TaggingInterface)}, and
-     * {@link #terminal(Terminal)} are required. At least one of {@link #tokenizer(Tokenizer) tokenizer}
-     * or {@link #tagger(CrfTagger) tagger} must be set: a tagger supplies both the tokenization and tag
-     * suggestions, while a tokenizer alone drives the manual-only path — see the class-level Javadoc.
+     * {@link #tagProvider(TagProvider)}, {@link #taggingInterface(TaggingInterface)},
+     * {@link #terminal(Terminal)}, {@link #trainingDataAppender(TrainingDataAppender)}, and
+     * {@link #trainingDataSequencer(TrainingDataSequencer)} are required.
+     * {@link #trainingData(TrainingDataSequencer) trainingData} sets the last two from one object. At
+     * least one of {@link #tokenizer(Tokenizer) tokenizer} or {@link #tagger(CrfTagger) tagger} must be
+     * set: a tagger supplies both the tokenization and tag suggestions, while a tokenizer alone drives
+     * the manual-only path, as the class-level Javadoc describes.
      *
      * @param <T> the tag type
      */
@@ -127,6 +136,8 @@ public final class Annotator<T extends Comparable<T>> {
         private @Nullable TagProvider<T> tagProvider;
         private @Nullable Terminal terminal;
         private @Nullable Tokenizer tokenizer;
+        private @Nullable TrainingDataAppender<T> trainingDataAppender;
+        private @Nullable TrainingDataSequencer<T> trainingDataSequencer;
         private @Nullable FeatureExtractor verboseFeatureExtractor;
 
         private Builder() {}
@@ -137,10 +148,11 @@ public final class Annotator<T extends Comparable<T>> {
          * @return a new {@link Annotator}
          * @throws EmptyTagSetException if the supplied {@link TagProvider#tags()} set is empty
          * @throws IllegalStateException if {@link #tagProvider(TagProvider) tagProvider},
-         *         {@link #taggingInterface(TaggingInterface) taggingInterface}, or
-         *         {@link #terminal(Terminal) terminal} have not been set; or if neither a
-         *         {@link #tokenizer(Tokenizer) tokenizer} nor a {@link #tagger(CrfTagger) tagger} has been
-         *         set
+         *         {@link #taggingInterface(TaggingInterface) taggingInterface}, {@link #terminal(Terminal)
+         *         terminal}, {@link #trainingDataSequencer(TrainingDataSequencer) trainingDataSequencer},
+         *         or {@link #trainingDataAppender(TrainingDataAppender) trainingDataAppender} have not been
+         *         set; or if neither a {@link #tokenizer(Tokenizer) tokenizer} nor a
+         *         {@link #tagger(CrfTagger) tagger} has been set
          */
         public Annotator<T> build() {
             if (tagProvider == null) {
@@ -159,6 +171,10 @@ public final class Annotator<T extends Comparable<T>> {
                 );
             } else if (tokenizer == null && tagger == null) {
                 throw new IllegalStateException("at least one of tokenizer or tagger must be set");
+            } else if (trainingDataSequencer == null) {
+                throw new IllegalStateException("trainingDataSequencer must be set");
+            } else if (trainingDataAppender == null) {
+                throw new IllegalStateException("trainingDataAppender must be set");
             }
 
             return new Annotator<>(this);
@@ -241,6 +257,53 @@ public final class Annotator<T extends Comparable<T>> {
         }
 
         /**
+         * Sets the training data format from one object that both reads and appends, such as
+         * {@link org.coordinatekit.crf.core.io.XmlTrainingData}. This is the same as passing the object to
+         * {@link #trainingDataSequencer(TrainingDataSequencer) trainingDataSequencer} and
+         * {@link #trainingDataAppender(TrainingDataAppender) trainingDataAppender}.
+         *
+         * <p>
+         * A format that uses a tag provider must be given the same one as this builder. Nothing checks that
+         * they match.
+         *
+         * @param <F> the format type
+         * @param trainingData the format of the output file
+         * @return this builder
+         */
+        public <F extends TrainingDataSequencer<T> & TrainingDataAppender<T>> Builder<T> trainingData(F trainingData) {
+            Objects.requireNonNull(trainingData, "trainingData must not be null");
+            this.trainingDataAppender = trainingData;
+            this.trainingDataSequencer = trainingData;
+            return this;
+        }
+
+        /**
+         * Sets the appender that writes accepted sequences to the output file.
+         *
+         * @param trainingDataAppender the appender
+         * @return this builder
+         */
+        public Builder<T> trainingDataAppender(TrainingDataAppender<T> trainingDataAppender) {
+            this.trainingDataAppender = Objects
+                    .requireNonNull(trainingDataAppender, "trainingDataAppender must not be null");
+            return this;
+        }
+
+        /**
+         * Sets the sequencer that reads the existing output file, whose sequences are skipped on resume. It
+         * must read the format that the {@link #trainingDataAppender(TrainingDataAppender) appender}
+         * writes.
+         *
+         * @param trainingDataSequencer the sequencer
+         * @return this builder
+         */
+        public Builder<T> trainingDataSequencer(TrainingDataSequencer<T> trainingDataSequencer) {
+            this.trainingDataSequencer = Objects
+                    .requireNonNull(trainingDataSequencer, "trainingDataSequencer must not be null");
+            return this;
+        }
+
+        /**
          * Sets the feature extractor used to compute the verbose display features shown only by the
          * all-features view of the tagging interface. May be {@code null}; when {@code null} and a
          * {@link #tagger(CrfTagger) tagger} is configured, the all-features view falls back to the tagger's
@@ -264,13 +327,16 @@ public final class Annotator<T extends Comparable<T>> {
     private final TagProvider<T> tagProvider;
     private final Terminal terminal;
     private final @Nullable Tokenizer tokenizer;
+    private final TrainingDataAppender<T> trainingDataAppender;
+    private final TrainingDataSequencer<T> trainingDataSequencer;
     private final @Nullable FeatureExtractor verboseFeatureExtractor;
 
     /**
      * Constructs an annotator from a populated builder.
      *
      * @param builder the builder providing configured fields; {@code tagProvider},
-     *        {@code taggingInterface}, and {@code terminal} must be non-null
+     *        {@code taggingInterface}, {@code terminal}, {@code trainingDataAppender}, and
+     *        {@code trainingDataSequencer} must be non-null
      * @throws NullPointerException if any required builder field is null
      */
     private Annotator(Builder<T> builder) {
@@ -280,6 +346,10 @@ public final class Annotator<T extends Comparable<T>> {
         this.taggingInterface = Objects.requireNonNull(builder.taggingInterface, "taggingInterface must be set");
         this.terminal = Objects.requireNonNull(builder.terminal, "terminal must be set");
         this.tokenizer = builder.tokenizer;
+        this.trainingDataAppender = Objects
+                .requireNonNull(builder.trainingDataAppender, "trainingDataAppender must be set");
+        this.trainingDataSequencer = Objects
+                .requireNonNull(builder.trainingDataSequencer, "trainingDataSequencer must be set");
         this.verboseFeatureExtractor = builder.verboseFeatureExtractor;
     }
 
@@ -301,7 +371,7 @@ public final class Annotator<T extends Comparable<T>> {
      * or after the input is exhausted if no presentation occurred.
      *
      * @param inputFile the file to read input lines from, UTF-8 encoded, one sequence per line
-     * @param outputFile the XML training-data file to append accepted sequences to
+     * @param outputFile the training data file to append accepted sequences to
      * @throws IOException if reading the input, reading the existing output, or writing the output
      *         fails
      * @throws InvalidInputFileException if the input is not valid UTF-8
@@ -313,8 +383,7 @@ public final class Annotator<T extends Comparable<T>> {
         Set<Long> seenHashes = readSeenHashes(outputFile);
         int totalSequences = countNonBlankLines(inputFile);
 
-        XmlTrainingData<T> xml = new XmlTrainingData<>(tagProvider);
-        try (TrainingSequenceWriter<T> writer = xml.appendingWriter(outputFile);
+        try (TrainingSequenceWriter<T> writer = trainingDataAppender.appendingWriter(outputFile);
                 BufferedReader reader = Files.newBufferedReader(inputFile, StandardCharsets.UTF_8)) {
             AnnotationState<T> state = new AnnotationState<>(writer, seenHashes, totalSequences);
             for (String line = readInputLine(reader, inputFile); line != null; line = readInputLine(
@@ -533,11 +602,10 @@ public final class Annotator<T extends Comparable<T>> {
      * used to auto-skip input lines whose tokenization matches a previously accepted sequence. Returns
      * an empty set if the output file does not exist or is empty.
      *
-     * @param outputFile the XML training-data file to scan
+     * @param outputFile the training data file to scan
      * @return a mutable set of {@link #hashTokens(List)} fingerprints for every sequence in the file
      * @throws IOException if the file's size cannot be read, or the file cannot be opened
-     * @throws InvalidTrainingDataException if the file is not well-formed XML or carries a
-     *         {@code DOCTYPE} declaration
+     * @throws InvalidTrainingDataException if the sequencer rejects the file
      * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
     private Set<Long> readSeenHashes(Path outputFile) throws IOException {
@@ -545,7 +613,7 @@ public final class Annotator<T extends Comparable<T>> {
             return new HashSet<>();
         }
         Set<Long> seenHashes = new HashSet<>();
-        try (Stream<TrainingSequence<T>> stream = new XmlTrainingData<>(tagProvider).read(outputFile)) {
+        try (Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(outputFile)) {
             stream.forEach(sequence -> {
                 List<String> tokens = sequence.stream().map(TrainingPositionedToken::token).toList();
                 seenHashes.add(hashTokens(tokens));

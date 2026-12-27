@@ -104,7 +104,7 @@ public final class AnnotatorConfiguration {
         }
 
         /**
-         * Sets the path to the XML output file; created or appended.
+         * Sets the path to the output training data file; created or appended.
          *
          * @param output the output file path
          * @return this builder
@@ -181,7 +181,7 @@ public final class AnnotatorConfiguration {
     }
 
     /**
-     * Returns the path to the XML output file; created or appended.
+     * Returns the path to the output training data file; created or appended.
      *
      * @return the output file path
      */

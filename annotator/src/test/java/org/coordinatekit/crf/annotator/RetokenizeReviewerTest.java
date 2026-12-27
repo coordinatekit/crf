@@ -172,6 +172,7 @@ class RetokenizeReviewerTest {
         assertEquals("a lazy dog", written.get(1).surface());
     }
 
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
     static Stream<BuilderExceptionParameters> builder__exception() {
         return Stream.of(
                 new BuilderExceptionParameters(
@@ -228,6 +229,64 @@ class RetokenizeReviewerTest {
                                         + " `tags()` returns a value on `%s`.",
                                 StringTagProvider.class.getName()
                         )
+                ),
+                new BuilderExceptionParameters(
+                        "no_trainingDataSequencer",
+                        () -> builderWithoutTrainingData().trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataSequencer must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "no_trainingDataStreamer",
+                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataStreamer must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "provenance_reader_alone",
+                        () -> builderWithoutTrainingData().trainingData(new LineTrainingData())
+                                .trainingDataProvenanceReader(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataProvenanceReader and trainingDataProvenanceWriter must be set together"
+                ),
+                new BuilderExceptionParameters(
+                        "provenance_writer_alone",
+                        () -> builderWithoutTrainingData().trainingData(new LineTrainingData())
+                                .trainingDataProvenanceWriter(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataProvenanceReader and trainingDataProvenanceWriter must be set together"
+                ),
+                new BuilderExceptionParameters(
+                        "sequencer_reads_provenance_without_roles",
+                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataSequencer can read provenance, so trainingDataProvenanceReader and"
+                                + " trainingDataProvenanceWriter must be set; pass a method reference such as"
+                                + " `format::read` to drop provenance"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingData",
+                        () -> RetokenizeReviewer.<String>builder().trainingData(null),
+                        NullPointerException.class,
+                        "trainingData must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingDataSequencer",
+                        () -> RetokenizeReviewer.<String>builder().trainingDataSequencer(null),
+                        NullPointerException.class,
+                        "trainingDataSequencer must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingDataStreamer",
+                        () -> RetokenizeReviewer.<String>builder().trainingDataStreamer(null),
+                        NullPointerException.class,
+                        "trainingDataStreamer must not be null"
                 )
         );
     }
@@ -240,6 +299,14 @@ class RetokenizeReviewerTest {
 
         // ASSERT //
         assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    private static RetokenizeReviewer.Builder<String> builderWithoutTrainingData() throws IOException {
+        return RetokenizeReviewer.<String>builder()
+                .tagProvider(TAG_PROVIDER)
+                .taggingInterface(new ScriptedTaggingInterface<>())
+                .terminal(quietTerminal())
+                .tokenizer(new PunctuationTokenizer());
     }
 
     /**
@@ -532,6 +599,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = capturingTerminal(captured)) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(tagging)
                     .terminal(terminal)
                     .tokenizer(commaRejectingTokenizer(new ComponentInputException(parameters.message())))
@@ -579,6 +647,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(new ScriptedTaggingInterface<>())
                     .terminal(terminal)
                     .tokenizer(throwingTokenizer(parameters.failure()))
@@ -634,6 +703,7 @@ class RetokenizeReviewerTest {
     private static RetokenizeReviewer<String> reviewerWith(TaggingInterface<String> tagging, Terminal terminal) {
         return RetokenizeReviewer.<String>builder()
                 .tagProvider(TAG_PROVIDER)
+                .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                 .taggingInterface(tagging)
                 .terminal(terminal)
                 .tokenizer(new PunctuationTokenizer())
@@ -721,6 +791,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = capturingTerminal(captured)) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)
@@ -761,6 +832,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(new ScriptedTaggingInterface<>())
                     .terminal(terminal)
@@ -793,6 +865,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)
@@ -834,6 +907,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)
@@ -882,6 +956,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = capturingTerminal(captured)) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)

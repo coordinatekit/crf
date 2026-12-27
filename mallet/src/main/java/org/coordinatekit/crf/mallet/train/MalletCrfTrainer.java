@@ -54,7 +54,7 @@ import java.util.stream.Stream;
  * <code>
  * FeatureExtractor extractor = ...;
  * TagProvider&lt;String&gt; tagProvider = new StringTagProvider("O");
- * TrainingDataSequencer&lt;String&gt; sequencer = new XmlTrainingDataSequencer&lt;&gt;(tagProvider);
+ * TrainingDataSequencer&lt;String&gt; sequencer = new XmlTrainingData&lt;&gt;(tagProvider);
  *
  * MalletCrfTrainer&lt;String&gt; trainer = new MalletCrfTrainer&lt;&gt;(
  *     extractor, tagProvider, sequencer

@@ -141,6 +141,7 @@ public final class AnnotatorTestSupport {
                     .build();
             return Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(ui)
                     .terminal(sharedTerminal)
                     .tokenizer(new WhitespaceTokenizer())
@@ -259,6 +260,7 @@ public final class AnnotatorTestSupport {
                     .build();
             return RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(ui)
                     .terminal(sharedTerminal)
                     .tokenizer(new PunctuationTokenizer())

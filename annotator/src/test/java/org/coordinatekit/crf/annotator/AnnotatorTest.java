@@ -225,12 +225,14 @@ class AnnotatorTest {
     private static Annotator<String> annotatorWith(TaggingInterface<String> tagging, Terminal terminal) {
         return Annotator.<String>builder()
                 .tagProvider(TAG_PROVIDER)
+                .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                 .taggingInterface(tagging)
                 .terminal(terminal)
                 .tokenizer(new WhitespaceTokenizer())
                 .build();
     }
 
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
     static Stream<BuilderExceptionParameters> builder__exception() {
         return Stream.of(
                 new BuilderExceptionParameters(
@@ -287,6 +289,38 @@ class AnnotatorTest {
                                 .build(),
                         IllegalStateException.class,
                         "at least one of tokenizer or tagger must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "no_trainingDataSequencer",
+                        () -> builderWithoutTrainingData().trainingDataAppender(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataSequencer must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "no_trainingDataAppender",
+                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataAppender must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingData",
+                        () -> Annotator.<String>builder().trainingData(null),
+                        NullPointerException.class,
+                        "trainingData must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingDataAppender",
+                        () -> Annotator.<String>builder().trainingDataAppender(null),
+                        NullPointerException.class,
+                        "trainingDataAppender must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingDataSequencer",
+                        () -> Annotator.<String>builder().trainingDataSequencer(null),
+                        NullPointerException.class,
+                        "trainingDataSequencer must not be null"
                 )
         );
     }
@@ -299,6 +333,14 @@ class AnnotatorTest {
 
         // ASSERT //
         assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    private static Annotator.Builder<String> builderWithoutTrainingData() throws IOException {
+        return Annotator.<String>builder()
+                .tagProvider(TAG_PROVIDER)
+                .taggingInterface(new ScriptedTaggingInterface<>())
+                .terminal(quietTerminal())
+                .tokenizer(new WhitespaceTokenizer());
     }
 
     @Test
@@ -480,6 +522,7 @@ class AnnotatorTest {
                     .apply(
                             Annotator.<String>builder()
                                     .tagProvider(TAG_PROVIDER)
+                                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                                     .taggingInterface(tagging)
                                     .terminal(terminal)
                     )
@@ -590,6 +633,7 @@ class AnnotatorTest {
         try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
             Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(tagging)
                     .terminal(terminal)
                     .tokenizer(tokenizer)
@@ -637,6 +681,7 @@ class AnnotatorTest {
         try (Terminal terminal = quietTerminal()) {
             Annotator<String> annotator = Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(new ScriptedTaggingInterface<>())
                     .terminal(terminal)
                     .tokenizer(tokenizer)
@@ -906,6 +951,7 @@ class AnnotatorTest {
             var builder = Annotator.<String>builder()
                     .tagger(tagger)
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(tagging)
                     .terminal(terminal);
             if (withTokenizer) {
@@ -969,6 +1015,7 @@ class AnnotatorTest {
         try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
             Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(tagging)
                     .terminal(terminal)
                     .tokenizer(new AnnotatorTestSupport.PunctuationTokenizer())
@@ -1026,6 +1073,7 @@ class AnnotatorTest {
         try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
             Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(tagging)
                     .terminal(terminal)
                     .tokenizer(new AnnotatorTestSupport.PunctuationTokenizer())

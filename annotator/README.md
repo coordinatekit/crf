@@ -3,14 +3,15 @@
 A terminal-based interactive annotator that walks a user through tagging
 sequences for CRF training. Reads plain-text sequences line-by-line, presents
 each one in a JLine-rendered table, accepts per-token edits, and appends
-confirmed sequences to an XML training-data file, flushing each one to disk as it
-is accepted. The closing tag is written when the file is closed on exit, so the
-document is completed on a clean exit, not on each acceptance.
+confirmed sequences to a training data file, flushing each one as it is
+accepted. The module accepts any training data format, and the `crf annotate`
+command writes XML. In XML, the closing tag is written when the file is closed on
+exit, so the document is completed on a clean exit, not on each acceptance.
 
 ## When to use this
 
-- You have raw text (one sequence per line) and need to build the `<crf:Sequence>`
-  training XML the rest of the library consumes.
+- You have raw text (one sequence per line) and need to build the training data
+  the rest of the library consumes.
 - You have a preliminary model and want to tag-and-correct rather than tag
   from scratch.
 - You want resumable work across multiple sessions — re-running against the
@@ -33,6 +34,45 @@ and exit-code reference.
 The annotator module itself (`Annotator`, `AnnotatorRunner`,
 `AnnotatorConfiguration`) stays a plain library, so you can still embed the flow
 directly if the `crf` command doesn't fit.
+
+## Supplying a format from Java
+
+`Annotator.builder()` and `RetokenizeReviewer.builder()` have no default format,
+so an embedding application supplies one. When one object handles both reading
+and writing, as `XmlTrainingData` does, pass it to `trainingData`:
+
+```java
+Annotator<String> annotator = Annotator.<String>builder()
+        .tagProvider(tagProvider)
+        .taggingInterface(taggingInterface)
+        .terminal(terminal)
+        .tokenizer(tokenizer)
+        .trainingData(new XmlTrainingData<>(tagProvider))
+        .build();
+```
+
+A retokenize run can read one format and write another. Here `lineFormat` stands
+for an application's own `TrainingDataSequencer`, and the output is XML:
+
+```java
+RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
+        .tagProvider(tagProvider)
+        .taggingInterface(taggingInterface)
+        .terminal(terminal)
+        .tokenizer(tokenizer)
+        .trainingDataSequencer(lineFormat)
+        .trainingDataStreamer(new XmlTrainingData<>(tagProvider))
+        .build();
+```
+
+A sequencer that can read provenance, such as `XmlTrainingData`, also needs
+`trainingDataProvenanceReader` and `trainingDataProvenanceWriter`, which
+`trainingData` sets for a format that implements both. To drop provenance
+instead, pass a method reference such as `xml::read` as the sequencer.
+
+A format that uses a tag provider must be given the same one as the builder. To
+have a file it cannot use reported as one line, a format throws an exception that
+implements `CrfInputException`.
 
 ## Per-sequence actions
 

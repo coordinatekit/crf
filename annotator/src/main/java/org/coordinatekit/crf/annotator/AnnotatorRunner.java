@@ -42,7 +42,7 @@ import java.util.Objects;
  * The interactive-terminal precondition rejects JLine "dumb" terminal types, which JLine returns
  * when stdin/stdout are not attached to a real TTY — as happens under CI scripts, piped input, or
  * {@code nohup}-style backgrounding. A non-interactive context is treated as a hard failure rather
- * than a silent write of garbage to the output XML.
+ * than a silent write of garbage to the output file.
  *
  * <p>
  * Exit codes:
@@ -56,8 +56,8 @@ import java.util.Objects;
 @NullMarked
 public final class AnnotatorRunner {
     /**
-     * Factory that wires the typed beans (tag provider, tokenizer, feature extractor, optional CRF
-     * tagger) into an {@link Annotator}.
+     * Factory that wires the typed beans (tag provider, training data format, tokenizer, feature
+     * extractor, optional CRF tagger) into an {@link Annotator}.
      */
     @FunctionalInterface
     public interface AnnotatorFactory {

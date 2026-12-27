@@ -128,16 +128,17 @@ public class MyFeatureExtractor implements FeatureExtractor<String> {
 ```java
 // Create a tag provider for your label set
 TagProvider<String> crfTagProvider = new StringTagProvider(
-    List.of("PERSON", "LOCATION", "ORGANIZATION", "O")
+    List.of("PERSON", "LOCATION", "ORGANIZATION", "O"),
+    "O"
 );
 
 // Load training data from XML
-XmlTrainingDataSequencer<String> sequencer = new XmlTrainingDataSequencer<>(
-    crfTagProvider,
-    new WhitespaceTokenizer()
-);
+XmlTrainingData<String> xml = new XmlTrainingData<>(crfTagProvider);
 
-List<TrainingSequence<String>> trainingData = sequencer.readTrainingData(inputStream);
+List<TrainingSequence<String>> trainingData;
+try (Stream<TrainingSequence<String>> sequences = xml.read(Path.of("training.xml"))) {
+    trainingData = sequences.toList();
+}
 ```
 
 ### 3. Train a Model
