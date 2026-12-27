@@ -28,6 +28,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,14 +45,20 @@ import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertBrown
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertContainsBrownFoxThenLazyDog;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertMessageContains;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.brownFox;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.lazySleepingDog;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class XmlTrainingDataProvenanceTest {
+    private static final String MINIMAL_HEADER = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source></crf:Provenance>";
+
     private static final String ROOT_OPEN = "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">";
 
     private static final String SEQUENCE = "<crf:Sequence><Adjective>Brown</Adjective><Noun>Fox</Noun></crf:Sequence>";
@@ -139,6 +147,55 @@ class XmlTrainingDataProvenanceTest {
         assertEquals(1, withHeader.size());
         assertBrownFox(withHeader.getFirst());
         assertEquals(withoutHeader.getFirst().segments(), withHeader.getFirst().segments());
+    }
+
+    record ReadProvenanceEncodingExceptionParameters(String name, InputStream input) {}
+
+    static Stream<ReadProvenanceEncodingExceptionParameters> readProvenance__encodingException() {
+        return Stream.of(
+                new ReadProvenanceEncodingExceptionParameters("invalid_utf_8", invalidUtf8Document()),
+                new ReadProvenanceEncodingExceptionParameters("unsupported_encoding", unsupportedEncodingDocument())
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readProvenance__encodingException(ReadProvenanceEncodingExceptionParameters parameters) {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> data.readProvenance(parameters.input())
+        );
+
+        // ASSERT //
+        assertMessageContains(exception, "The training data is not well-formed XML: ");
+    }
+
+    record ReadProvenanceInputFailureParameters(String name, String prefix) {}
+
+    static Stream<ReadProvenanceInputFailureParameters> readProvenance__inputFailure() {
+        return Stream.of(
+                new ReadProvenanceInputFailureParameters("at_start", ""),
+                new ReadProvenanceInputFailureParameters("after_header", ROOT_OPEN + MINIMAL_HEADER)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readProvenance__inputFailure(ReadProvenanceInputFailureParameters parameters) {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+        IOException failure = new IOException("disk error");
+        InputStream input = failingInputStream(parameters.prefix(), failure);
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(UncheckedIOException.class, () -> data.readProvenance(input));
+
+        // ASSERT //
+        assertSame(failure, exception.getCause());
     }
 
     @Test
@@ -320,7 +377,6 @@ class XmlTrainingDataProvenanceTest {
     static Stream<ReadProvenanceParameters> readProvenance__reads() {
         Provenance minimal = Provenance.builder().addSource(ProvenanceSource.builder("Portal").build()).build();
         Provenance empty = Provenance.builder().build();
-        String minimalHeader = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source></crf:Provenance>";
         return Stream.of(
                 new ReadProvenanceParameters("full", document("""
 
@@ -335,7 +391,7 @@ class XmlTrainingDataProvenanceTest {
                                 <crf:Notes>Tagged by hand; units normalized before tagging.</crf:Notes>
                             </crf:Provenance>
                         """ + SEQUENCE), fullProvenance()),
-                new ReadProvenanceParameters("minimal", document(minimalHeader + SEQUENCE), minimal),
+                new ReadProvenanceParameters("minimal", document(MINIMAL_HEADER + SEQUENCE), minimal),
                 new ReadProvenanceParameters("empty_element", document("<crf:Provenance/>"), empty),
                 new ReadProvenanceParameters("absent", document(SEQUENCE), null),
                 new ReadProvenanceParameters("empty_collection", document(""), null),
@@ -467,7 +523,6 @@ class XmlTrainingDataProvenanceTest {
                 XMLStreamException.class,
                 exception.getCause()
         );
-        String minimalHeader = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source></crf:Provenance>";
         return Stream.of(
                 new UnparseableParameters(
                         "truncated_inside_header",
@@ -475,8 +530,8 @@ class XmlTrainingDataProvenanceTest {
                         parserFailure
                 ),
                 new UnparseableParameters("truncated_root_without_children", ROOT_OPEN, parserFailure),
-                new UnparseableParameters("missing_close_tag", ROOT_OPEN + minimalHeader, parserFailure),
-                new UnparseableParameters("malformed_tail", ROOT_OPEN + minimalHeader + "<<<", parserFailure),
+                new UnparseableParameters("missing_close_tag", ROOT_OPEN + MINIMAL_HEADER, parserFailure),
+                new UnparseableParameters("malformed_tail", ROOT_OPEN + MINIMAL_HEADER + "<<<", parserFailure),
                 new UnparseableParameters(
                         "doctype",
                         DOCTYPE_DOCUMENT,

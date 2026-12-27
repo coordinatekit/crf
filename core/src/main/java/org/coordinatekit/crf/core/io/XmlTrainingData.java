@@ -130,6 +130,7 @@ import java.util.stream.StreamSupport;
  * @see TrainingDataProvenanceReader
  * @see TrainingDataProvenanceWriter
  * @see TrainingDataSequencer
+ * @see TrainingDataStreamer
  * @see TrainingDataValidator
  * @see TrainingSchemaGenerator
  */
@@ -1173,6 +1174,11 @@ public class XmlTrainingData<T extends Comparable<T>>
      * The header must be the root's first child, and the document must be complete through its root
      * close tag. The header's elements are matched by local name in any namespace. The order of its
      * children is left to {@link #validate(InputStream)} to check.
+     *
+     * <p>
+     * The whole document is read, so the cost grows with its size. A file that an interrupted session
+     * left without its root close tag is rejected until {@link #appendingWriter(Path)} has resumed and
+     * closed it.
      *
      * <p>
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}

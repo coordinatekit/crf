@@ -22,6 +22,9 @@
  * <ul>
  * <li>{@link org.coordinatekit.crf.core.io.TrainingDataSequencer} - Reads training data from files
  * into streams of training sequences
+ * <li>{@link org.coordinatekit.crf.core.io.TrainingDataStreamer} writes a fresh document to a
+ * stream, and {@link org.coordinatekit.crf.core.io.TrainingDataAppender} appends sequences to a
+ * file.
  * <li>{@link org.coordinatekit.crf.core.io.TrainingDataProvenanceReader} and
  * {@link org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter} read and record where a
  * document's data came from. Support is optional per format, and a format that cannot record
