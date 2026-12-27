@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
@@ -51,6 +52,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokensOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -293,6 +295,32 @@ class TrainingDataFormatTest {
         assertEquals(List.of("Smith", ",", "Jones"), tokensOf(written.getFirst()));
         assertEquals(List.of("NN", "VB", "NN"), tagsOf(written.getFirst()));
         assertEquals("Smith, Jones", written.getFirst().surface());
+    }
+
+    @Test
+    void review__malformedLaterSequenceInSizedStreamCreatesNoOutput(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = Files.createFile(tempDirectory.resolve("input.lines"));
+        Path outputFile = tempDirectory.resolve("output.lines");
+        // A list-backed stream knows its size, so Stream.count() would not parse any of it.
+        TrainingDataSequencer<String> sized = input -> Stream.of("the", "malformed").toList().stream().map(entry -> {
+            if (entry.equals("malformed")) {
+                throw new InvalidTrainingDataException("The entry is malformed.");
+            }
+            return words(List.of(entry), List.of("DT"));
+        });
+
+        try (Terminal terminal = quietTerminal()) {
+            RetokenizeReviewer<String> reviewer = reviewerBuilder(scripted(), terminal).trainingDataSequencer(sized)
+                    .trainingDataStreamer(new LineTrainingData())
+                    .build();
+
+            // ACT //
+            assertThrows(InvalidTrainingDataException.class, () -> reviewer.review(inputFile, outputFile));
+        }
+
+        // ASSERT //
+        assertFalse(Files.exists(outputFile), "the output is not created for input that does not parse");
     }
 
     @Test

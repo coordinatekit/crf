@@ -507,7 +507,13 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      */
     private int countSequences(Path inputFile) throws IOException {
         try (Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(inputFile)) {
-            return (int) stream.count();
+            // Not Stream.count(), which may skip the pipeline of a sized source and so parse nothing. Every
+            // sequence has to be parsed here, so malformed input fails before the output is created.
+            int count = 0;
+            for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); sequences.next()) {
+                count++;
+            }
+            return count;
         }
     }
 
