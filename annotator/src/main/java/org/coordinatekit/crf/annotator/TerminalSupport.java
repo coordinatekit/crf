@@ -23,14 +23,15 @@ import java.io.IOException;
 import java.io.PrintWriter;
 
 /**
- * Shared, parser-free terminal glue for the annotator's runners ({@link AnnotatorRunner} and
- * {@link RetokenizeRunner}).
+ * Shared, parser-free terminal glue for the annotator's runners ({@link AnnotatorRunner},
+ * {@link RetokenizeRunner}, and {@link ReviewRunner}).
  *
  * <p>
- * Both runners open an interactive terminal, reject JLine "dumb" terminal types (which signal a
- * non-TTY context such as CI scripts, piped input, or {@code nohup}-style backgrounding), run their
- * work inside the terminal, and map an open or run failure to exit code {@code 1}. That skeleton
- * lives here so each runner only supplies its command-specific labels and the action to run.
+ * Each runner opens an interactive terminal, rejects JLine "dumb" terminal types (which signal a
+ * non-TTY context such as CI scripts, piped input, or {@code nohup}-style backgrounding), runs its
+ * work inside the terminal, and maps a {@link CrfException} from that work to exit code {@code 1}.
+ * A failure to open or close the terminal propagates as an {@link IOException}. That skeleton lives
+ * here so each runner only supplies its command-specific labels and the action to run.
  *
  * <p>
  * This class imports no command-line parser; the picocli commands in the {@code cli} module own all

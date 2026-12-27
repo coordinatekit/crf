@@ -26,7 +26,7 @@ class ArchitectureTest {
     void architecture__followsConventions() {
         FoundationArchitecture.builder(ArchitectureTest.class)
                 .enable(Rule.PACKAGE_CYCLES)
-                .exclude(Rule.SYSTEM_STREAMS, AnnotatorRunner.class, RetokenizeRunner.class)
+                .exclude(Rule.SYSTEM_STREAMS, AnnotatorRunner.class, RetokenizeRunner.class, ReviewRunner.class)
                 .exceptionMarkerBase("org.coordinatekit.crf.core.CrfException")
                 .exceptionMarkers(
                         "org.coordinatekit.crf.core.CrfConfigurationException",

@@ -20,12 +20,19 @@ import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
+import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
+import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
+import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
+import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataStreamer;
 import org.coordinatekit.crf.core.preprocessing.Segment;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.TrainingSegment;
+import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.tag.TaggedPositionedToken;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.jspecify.annotations.NullMarked;
@@ -36,14 +43,14 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Pure helpers shared by the orchestrators in this package — {@link Annotator} and
- * {@link RetokenizeReviewer}.
+ * Pure helpers shared by the orchestrators in this package: {@link Annotator},
+ * {@link RetokenizeReviewer}, and {@link TrainingDataReviewer}.
  *
  * <p>
  * Each method is stateless: it derives its result solely from its arguments, with no dependence on
- * any orchestrator's configuration. Keeping them here lets both orchestrators present and persist a
- * sequence identically — the display-feature projection, the verbose-feature source priority, and
- * the surface-preserving segment assembly are defined once.
+ * any orchestrator's configuration. Keeping them here lets the orchestrators present, persist, and
+ * validate identically. The display-feature projection, the verbose-feature source priority, the
+ * surface-preserving segment assembly, and the shared builder checks are each defined once.
  */
 @NullMarked
 final class AnnotatorSupport {
@@ -68,6 +75,75 @@ final class AnnotatorSupport {
             features.add(extractor.extractAt(positionedTokens, position));
         }
         return features;
+    }
+
+    /**
+     * Returns a copy of a stored sequence with its tags replaced. Its token text and excluded runs are
+     * kept as stored.
+     *
+     * @param sequence the stored sequence
+     * @param tags the new tags, one per token in order
+     * @param <T> the tag type
+     * @return the retagged sequence
+     * @throws IllegalArgumentException if {@code tags} does not have one tag per token segment
+     */
+    static <T> TrainingSequence<T> replaceTags(TrainingSequence<T> sequence, List<T> tags) {
+        requireTagPerToken(tags.size(), sequence.size());
+        List<TrainingSegment<T>> segments = new ArrayList<>(sequence.segments().size());
+        int tokenIndex = 0;
+        for (TrainingSegment<T> segment : sequence.segments()) {
+            segments.add(segment.kind() == SegmentKind.TOKEN ? token(tags.get(tokenIndex++), segment.text()) : segment);
+        }
+        return TrainingSequence.ofSegments(segments);
+    }
+
+    /**
+     * Checks that a sequencer which reads provenance is paired with a streamer which writes it.
+     *
+     * @param sequencer the sequencer that reads the input file
+     * @param streamer the streamer that writes the output file
+     * @throws IllegalStateException if the sequencer is a {@link TrainingDataProvenanceReader} and the
+     *         streamer is not a {@link TrainingDataProvenanceWriter}
+     */
+    static void requireProvenanceWriter(TrainingDataSequencer<?> sequencer, TrainingDataStreamer<?> streamer) {
+        if (sequencer instanceof TrainingDataProvenanceReader
+                && !(streamer instanceof TrainingDataProvenanceWriter<?>)) {
+            throw new IllegalStateException(
+                    "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
+                            + " method reference such as `format::read` as the sequencer to drop provenance"
+            );
+        }
+    }
+
+    private static void requireTagPerToken(int tagCount, long tokenSegmentCount) {
+        if (tagCount != tokenSegmentCount) {
+            throw new IllegalArgumentException(
+                    String.format(
+                            "Expected one tag per token segment: got %d tags for %d token segments.",
+                            tagCount,
+                            tokenSegmentCount
+                    )
+            );
+        }
+    }
+
+    /**
+     * Checks that a tag provider defines at least one tag.
+     *
+     * @param tagProvider the tag provider to check
+     * @param <T> the tag type
+     * @throws EmptyTagSetException if {@link TagProvider#tags()} is empty
+     */
+    static <T extends Comparable<T>> void requireTags(TagProvider<T> tagProvider) {
+        if (tagProvider.tags().isEmpty()) {
+            throw new EmptyTagSetException(
+                    String.format(
+                            "The tag provider must contain at least one tag. This can be accomplished by ensuring"
+                                    + " `tags()` returns a value on `%s`.",
+                            tagProvider.getClass().getName()
+                    )
+            );
+        }
     }
 
     /**
@@ -114,15 +190,7 @@ final class AnnotatorSupport {
                 .stream()
                 .filter(segment -> segment.kind() == SegmentKind.TOKEN)
                 .count();
-        if (finalTags.size() != tokenSegmentCount) {
-            throw new IllegalArgumentException(
-                    String.format(
-                            "Expected one tag per token segment: got %d tags for %d token segments.",
-                            finalTags.size(),
-                            tokenSegmentCount
-                    )
-            );
-        }
+        requireTagPerToken(finalTags.size(), tokenSegmentCount);
         List<TrainingSegment<T>> segments = new ArrayList<>();
         int tokenIndex = 0;
         for (Segment segment : tokenized.segments()) {

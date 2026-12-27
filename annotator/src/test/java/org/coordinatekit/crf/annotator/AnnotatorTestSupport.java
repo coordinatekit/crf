@@ -18,6 +18,7 @@ package org.coordinatekit.crf.annotator;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
 import org.coordinatekit.crf.core.CrfInputException;
+import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.io.Provenance;
@@ -34,6 +35,10 @@ import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
 import org.coordinatekit.crf.core.preprocessing.TrainingSegment;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
+import org.coordinatekit.crf.core.tag.CrfTagger;
+import org.coordinatekit.crf.core.tag.TaggedSequence;
+import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.utils.AttributedString;
@@ -74,6 +79,36 @@ public final class AnnotatorTestSupport {
 
         public ComponentInputException(@Nullable String message) {
             super(message);
+        }
+    }
+
+    /**
+     * A tagger with canned per-token tag scores keyed by surface, tokenized by
+     * {@link PunctuationTokenizer} unless another tokenizer is given.
+     */
+    public static final class FixedTagger implements CrfTagger<String> {
+        private final Map<String, List<Map<String, Double>>> tagScoresBySurface;
+        private final Tokenizer tokenizer;
+
+        FixedTagger(Map<String, List<Map<String, Double>>> tagScoresBySurface) {
+            this(tagScoresBySurface, new PunctuationTokenizer());
+        }
+
+        FixedTagger(Map<String, List<Map<String, Double>>> tagScoresBySurface, Tokenizer tokenizer) {
+            this.tagScoresBySurface = tagScoresBySurface;
+            this.tokenizer = tokenizer;
+        }
+
+        @Override
+        public TaggedTokenization<String> tag(String input) {
+            List<Map<String, Double>> tagScores = tagScoresBySurface.get(input);
+            if (tagScores == null) {
+                throw new AssertionError("FixedTagger has no scripted response for input: " + input);
+            }
+            Tokenization tokenization = tokenizer.tokenize(input);
+            List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
+            List<Set<Feature>> features = tokens.stream().map(unused -> Set.<Feature>of()).toList();
+            return TaggedTokenizations.of(new TaggedSequence<>(tokens, features, tagScores), tokenization, tags -> 0.0);
         }
     }
 
@@ -393,6 +428,10 @@ public final class AnnotatorTestSupport {
 
     @SafeVarargs
     public static Path writeSequences(Path file, TrainingSequence<String>... sequences) throws IOException {
+        return writeSequences(file, List.of(sequences));
+    }
+
+    public static Path writeSequences(Path file, List<TrainingSequence<String>> sequences) throws IOException {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         try (TrainingSequenceWriter<String> writer = xml.appendingWriter(file)) {
             for (TrainingSequence<String> sequence : sequences) {

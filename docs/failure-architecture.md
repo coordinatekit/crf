@@ -71,15 +71,15 @@ When only one failure is of interest, catch its class directly. For example, `Cr
 
 ### Failures from a stream
 
-Training data is read lazily. The `XmlTrainingData.read` method returns a stream, and a malformed sequence partway through the file throws `InvalidTrainingDataException` when the stream reaches it. A failed read throws `UncheckedIOException` at the same point. The `try` block must therefore cover the code that consumes the stream as well as the call to `read`.
+Training data is read lazily. The `XmlTrainingData.read` method returns a stream, and a malformed sequence partway through the file throws `InvalidTrainingDataException` when the stream reaches it. So does a token under a tag that the `TagProvider` does not list, unless its tag set is empty. A failed read throws `UncheckedIOException` at the same point. The `try` block must therefore cover the code that consumes the stream as well as the call to `read`.
 
 ### Runners and application components
 
-The `AnnotatorRunner.run` and `RetokenizeRunner.run` methods print an expected failure to standard error and return `1`. Any other exception propagates.
+The `AnnotatorRunner.run`, `RetokenizeRunner.run`, and `ReviewRunner.run` methods print an expected failure to standard error and return `1`. Any other exception propagates.
 
 Components supplied by the application, such as a `Tokenizer` or a `FeatureExtractor`, can throw exceptions of their own. The library does not translate them, except for an `IllegalArgumentException` from a `FeatureExtractorFactory`, which becomes a `FeatureConfigurationException` that names the feature extractor's type. A component can implement `CrfInputException` or `CrfConfigurationException` on its own unchecked exceptions, and code that tests for the markers, including the runners, then reports them as expected failures.
 
-An input failure from a `Tokenizer` or a `CrfTagger` does not end the run. The `annotate` command warns and skips the line, and the `retokenize` command warns and copies the sequence through unchanged. A configuration failure ends the run.
+An input failure from a `Tokenizer` or a `CrfTagger` does not end an `annotate` or `retokenize` run. The `annotate` command warns and skips the line, and the `retokenize` command warns and copies the sequence through unchanged. The same failure from a `CrfTagger` fails a `TrainingDataReviewer` review before anything is written, because a sequence the tagger rejects has no scores. The review throws `RejectedSequenceException`, which quotes the tagger's reason. A configuration failure ends the run.
 
 The Javadoc for each method lists the exceptions it throws.
 

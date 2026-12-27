@@ -37,8 +37,9 @@ directly if the `crf` command doesn't fit.
 
 ## Supplying a format from Java
 
-`Annotator.builder()` and `RetokenizeReviewer.builder()` have no default format,
-so an embedding application supplies one. When one object handles both reading
+`Annotator.builder()`, `RetokenizeReviewer.builder()`, and
+`TrainingDataReviewer.builder()` have no default format, so an embedding
+application supplies one. When one object handles both reading
 and writing, as `XmlTrainingData` does, pass it to `trainingData`:
 
 ```java
@@ -74,6 +75,43 @@ A format that uses a tag provider must be given the same one as the builder. To
 have a file it cannot use reported as one line, a format throws an exception that
 implements `CrfInputException`.
 
+## Reviewing labels
+
+A `TrainingDataReviewer` looks for stored tags that a model disagrees with and
+writes a corrected copy of the training data:
+
+```java
+TrainingDataReviewer<String> reviewer = TrainingDataReviewer.<String>builder()
+        .tagProvider(tagProvider)
+        .tagger(tagger)
+        .taggingInterface(taggingInterface)
+        .terminal(terminal)
+        .trainingData(new XmlTrainingData<>(tagProvider))
+        .build();
+reviewer.review(inputFile, outputFile, 1);
+```
+
+A sequence is presented when the model gives any of its stored tags a probability
+strictly below the threshold. The default is `0.80`, so a tag scoring `0.79`
+flags its sequence and one scoring `0.80` does not. Set another value with
+`threshold`.
+
+The last argument of `review` is the 1-based number of the first sequence to
+review. Earlier sequences are written as stored. After an exit, the closing
+message gives the number to start at when reviewing the output file.
+
+The tagger must accept the text of every stored sequence and split it into the
+stored tokens. Every sequence is checked, including those before the start, and
+nothing is presented or written if one fails. The review throws
+`RejectedSequenceException` if the tagger rejects any sequence, and otherwise
+`TokenMismatchException` if it splits any differently. Retokenizing repairs a
+different split, but neither a rejected sequence nor spacing that was never
+stored.
+
+A completed review writes one sequence for each input sequence, in order. A
+review that throws partway can leave a well-formed output holding only the
+sequences written so far, which looks complete.
+
 ## Per-sequence actions
 
 The sequence screen accepts a single key plus `<enter>`:
@@ -83,6 +121,9 @@ The sequence screen accepts a single key plus `<enter>`:
 - `S` — skip; the line is re-presented next run.
 - `U` — undo the last per-token edit.
 - `X` — exit; previously accepted sequences are preserved.
+
+In a label review, `S` writes the sequence as stored, and `X` writes it and every
+later sequence as stored.
 
 The edit screen accepts:
 

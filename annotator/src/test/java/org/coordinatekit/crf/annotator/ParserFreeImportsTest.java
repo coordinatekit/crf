@@ -35,7 +35,14 @@ import java.util.stream.Stream;
  */
 class ParserFreeImportsTest {
     static Stream<String> parserFreeClass__importsNoPicocli() {
-        return Stream.of("AnnotatorConfiguration", "RetokenizeConfiguration", "AnnotatorRunner", "RetokenizeRunner");
+        return Stream.of(
+                "AnnotatorConfiguration",
+                "RetokenizeConfiguration",
+                "ReviewConfiguration",
+                "AnnotatorRunner",
+                "RetokenizeRunner",
+                "ReviewRunner"
+        );
     }
 
     @MethodSource

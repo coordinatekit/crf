@@ -15,14 +15,13 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.FixedTagger;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
-import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
-import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
@@ -32,10 +31,6 @@ import org.coordinatekit.crf.core.preprocessing.Segments;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
-import org.coordinatekit.crf.core.tag.CrfTagger;
-import org.coordinatekit.crf.core.tag.TaggedSequence;
-import org.coordinatekit.crf.core.tag.TaggedTokenization;
-import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -52,7 +47,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
@@ -85,36 +79,6 @@ class RetokenizeReviewerTest {
             Class<? extends Exception> expectedClass,
             String expectedMessage
     ) {}
-
-    /**
-     * A tagger with canned per-token tag scores keyed by surface, tokenized by
-     * {@link PunctuationTokenizer}.
-     */
-    private static final class FixedTagger implements CrfTagger<String> {
-        private final Map<String, List<Map<String, Double>>> tagScoresBySurface;
-        private final Tokenizer tokenizer;
-
-        FixedTagger(Map<String, List<Map<String, Double>>> tagScoresBySurface) {
-            this(tagScoresBySurface, new PunctuationTokenizer());
-        }
-
-        FixedTagger(Map<String, List<Map<String, Double>>> tagScoresBySurface, Tokenizer tokenizer) {
-            this.tagScoresBySurface = tagScoresBySurface;
-            this.tokenizer = tokenizer;
-        }
-
-        @Override
-        public TaggedTokenization<String> tag(String input) {
-            List<Map<String, Double>> tagScores = tagScoresBySurface.get(input);
-            if (tagScores == null) {
-                throw new AssertionError("FixedTagger has no scripted response for input: " + input);
-            }
-            Tokenization tokenization = tokenizer.tokenize(input);
-            List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
-            List<Set<Feature>> features = tokens.stream().map(unused -> Set.<Feature>of()).toList();
-            return TaggedTokenizations.of(new TaggedSequence<>(tokens, features, tagScores), tokenization, tags -> 0.0);
-        }
-    }
 
     record PreconditionParameters(
             String name,
