@@ -15,54 +15,26 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.Stream;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
- * Guards the format-free seam: no main source in this module may import {@code XmlTrainingData}, so
- * the caller chooses the training data format. (Javadoc may still link to it by its fully qualified
- * name.)
+ * Guards the format-free seam: no main class in this module may depend on {@code XmlTrainingData},
+ * so the caller chooses the training data format. (Javadoc may still link to it.)
  */
 class FormatFreeImportsTest {
     @Test
-    void mainSources__importNoXmlTrainingData() throws IOException {
+    void mainClasses__dependOnNoXmlTrainingData() {
         // ARRANGE //
-        Path root = sourceRoot();
-        List<Path> sources;
-        try (Stream<Path> paths = Files.walk(root)) {
-            sources = paths.filter(path -> path.toString().endsWith(".java")).toList();
-        }
+        JavaClasses classes = new ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackagesOf(FormatFreeImportsTest.class);
 
-        // ACT //
-        List<String> formatImports = new ArrayList<>();
-        for (Path source : sources) {
-            Files.readAllLines(source, StandardCharsets.UTF_8)
-                    .stream()
-                    .map(String::trim)
-                    .filter(line -> line.startsWith("import ") && line.contains("XmlTrainingData"))
-                    .forEach(line -> formatImports.add(source.getFileName() + ": " + line));
-        }
-
-        // ASSERT //
-        assertFalse(sources.isEmpty(), "found no sources under " + root);
-        assertEquals(List.of(), formatImports);
-    }
-
-    private static Path sourceRoot() {
-        List<Path> candidates = List.of(Path.of("src/main/java"), Path.of("annotator/src/main/java"));
-        return candidates.stream()
-                .filter(Files::isDirectory)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("could not locate the main sources under any of " + candidates));
+        // ACT + ASSERT //
+        noClasses().should().dependOnClassesThat().belongToAnyOf(XmlTrainingData.class).check(classes);
     }
 }

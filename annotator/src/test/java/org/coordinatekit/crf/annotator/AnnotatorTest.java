@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
@@ -51,9 +52,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,9 +61,9 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertUntokenizableWarning;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
-import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -107,31 +106,6 @@ class AnnotatorTest {
         }
     }
 
-    private static final class ScriptedTaggingInterface<T extends Comparable<T>> implements TaggingInterface<T> {
-        final List<AnnotatorSequence<T>> presented = new ArrayList<>();
-        final Deque<TaggingResult<T>> results = new ArrayDeque<>();
-
-        /** Throws after scripted results are exhausted, not on the next call. */
-        @Nullable
-        RuntimeException throwAfterScriptedResults;
-
-        @Override
-        public TaggingResult<T> present(AnnotatorSequence<T> sequence) {
-            presented.add(sequence);
-            if (!results.isEmpty()) {
-                return results.removeFirst();
-            }
-            RuntimeException toThrow = throwAfterScriptedResults;
-            if (toThrow != null) {
-                throwAfterScriptedResults = null;
-                throw toThrow;
-            }
-            throw new AssertionError(
-                    "ScriptedTaggingInterface exhausted: no scripted result for presentation " + presented.size()
-            );
-        }
-    }
-
     record SessionParameters(
             String name,
             List<TaggingResult<String>> script,
@@ -148,10 +122,6 @@ class AnnotatorTest {
             .toList();
 
     private static final TagProvider<String> TAG_PROVIDER = new StringTagProvider(Set.of("DT", "NN", "VB"), "NN");
-
-    private static TaggingResult<String> accept(String... tags) {
-        return taggingResult(ACCEPT, List.of(tags));
-    }
 
     @Test
     void accept__preservesExcludedRunsLosslessly(@TempDir Path tempDirectory) throws Exception {

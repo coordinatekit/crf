@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
@@ -48,9 +49,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,6 +56,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertMessageContains;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertUntokenizableWarning;
@@ -123,26 +122,6 @@ class RetokenizeReviewerTest {
             boolean preexistingOutput,
             String expectedSubstring
     ) {}
-
-    private static final class ScriptedTaggingInterface<T extends Comparable<T>> implements TaggingInterface<T> {
-        final List<AnnotatorSequence<T>> presented = new ArrayList<>();
-        final Deque<TaggingResult<T>> results = new ArrayDeque<>();
-
-        @Override
-        public TaggingResult<T> present(AnnotatorSequence<T> sequence) {
-            presented.add(sequence);
-            if (results.isEmpty()) {
-                throw new AssertionError(
-                        "ScriptedTaggingInterface exhausted: no scripted result for presentation " + presented.size()
-                );
-            }
-            return results.removeFirst();
-        }
-    }
-
-    private static TaggingResult<String> accept(String... tags) {
-        return taggingResult(ACCEPT, List.of(tags));
-    }
 
     @SuppressWarnings("SequencedCollectionMethodCanBeUsed")
     @Test

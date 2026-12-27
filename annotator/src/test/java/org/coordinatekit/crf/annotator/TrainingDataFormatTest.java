@@ -16,57 +16,90 @@
 package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
+import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
+import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
+import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataStreamer;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jline.terminal.Terminal;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertMessageContains;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokensOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
-import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeSequences;
-import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Runs the annotate and retokenize flows over {@link LineTrainingData} and mixed formats. */
 class TrainingDataFormatTest {
-    private static final class ScriptedTaggingInterface implements TaggingInterface<String> {
-        final List<AnnotatorSequence<String>> presented = new ArrayList<>();
-        final Deque<TaggingResult<String>> results = new ArrayDeque<>();
+    /** A line format that can also read provenance, but cannot write it. */
+    private static final class ProvenanceReadingLineFormat
+            implements TrainingDataProvenanceReader, TrainingDataSequencer<String>, TrainingDataStreamer<String> {
+        private final LineTrainingData lines = new LineTrainingData();
 
-        ScriptedTaggingInterface(List<TaggingResult<String>> script) {
-            results.addAll(script);
+        @Override
+        public Stream<TrainingSequence<String>> read(InputStream input) throws IOException {
+            return lines.read(input);
         }
 
         @Override
-        public TaggingResult<String> present(AnnotatorSequence<String> sequence) {
-            presented.add(sequence);
-            return results.removeFirst();
+        public Optional<Provenance> readProvenance(InputStream input) {
+            return Optional.empty();
+        }
+
+        @Override
+        public TrainingSequenceWriter<String> writer(OutputStream output) throws IOException {
+            return lines.writer(output);
         }
     }
 
-    private static TaggingResult<String> accept(String... tags) {
-        return taggingResult(ACCEPT, List.of(tags));
+    /** A line format that can also write provenance, but cannot read it. */
+    private static final class ProvenanceWritingLineFormat implements TrainingDataProvenanceWriter<String>,
+            TrainingDataSequencer<String>, TrainingDataStreamer<String> {
+        private final LineTrainingData lines = new LineTrainingData();
+
+        @Override
+        public Stream<TrainingSequence<String>> read(InputStream input) throws IOException {
+            return lines.read(input);
+        }
+
+        @Override
+        public TrainingSequenceWriter<String> writer(OutputStream output) throws IOException {
+            return lines.writer(output);
+        }
+
+        @Override
+        public TrainingSequenceWriter<String> writer(OutputStream output, Provenance provenance) {
+            throw new AssertionError("no provenance is read, so none should be written");
+        }
     }
+
+    @RegisterExtension
+    final CapturedStandardStreams streams = new CapturedStandardStreams();
 
     @Test
     void annotate__resumesLineFile(@TempDir Path tempDirectory) throws Exception {
@@ -74,12 +107,8 @@ class TrainingDataFormatTest {
         Path inputFile = tempDirectory.resolve("input.txt");
         Files.write(inputFile, List.of("the quick brown", "Smith,  Jones", "a lazy dog"));
         Path outputFile = tempDirectory.resolve("output.lines");
-        ScriptedTaggingInterface first = new ScriptedTaggingInterface(
-                List.of(accept("DT", "NN", "NN"), taggingResult(EXIT, List.of()))
-        );
-        ScriptedTaggingInterface second = new ScriptedTaggingInterface(
-                List.of(accept("NN", "VB", "NN"), accept("DT", "NN", "VB"))
-        );
+        ScriptedTaggingInterface<String> first = scripted(accept("DT", "NN", "NN"), taggingResult(EXIT, List.of()));
+        ScriptedTaggingInterface<String> second = scripted(accept("NN", "VB", "NN"), accept("DT", "NN", "VB"));
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
@@ -110,6 +139,39 @@ class TrainingDataFormatTest {
         );
     }
 
+    @Test
+    void annotate__separateRolesReadAndAppend(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("input.txt");
+        Files.write(inputFile, List.of("the quick brown", "a lazy dog"));
+        Path outputFile = writeLines(
+                tempDirectory.resolve("output.lines"),
+                words(List.of("the", "quick", "brown"), List.of("DT", "NN", "NN"))
+        );
+        LineTrainingData lines = new LineTrainingData();
+        ScriptedTaggingInterface<String> tagging = scripted(accept("DT", "NN", "VB"));
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            Annotator.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .trainingDataAppender(lines)
+                    .trainingDataSequencer(lines)
+                    .taggingInterface(tagging)
+                    .terminal(terminal)
+                    .tokenizer(new PunctuationTokenizer())
+                    .build()
+                    .annotate(inputFile, outputFile);
+        }
+
+        // ASSERT //
+        assertEquals(1, tagging.presented.size(), "the sequence already in the output is skipped");
+        assertEquals(
+                List.of(List.of("the", "quick", "brown"), List.of("a", "lazy", "dog")),
+                readLines(outputFile).stream().map(AnnotatorTestSupport::tokensOf).toList()
+        );
+    }
+
     private static Annotator<String> annotator(TaggingInterface<String> tagging, Terminal terminal) {
         return Annotator.<String>builder()
                 .tagProvider(TAG_PROVIDER)
@@ -118,6 +180,22 @@ class TrainingDataFormatTest {
                 .terminal(terminal)
                 .tokenizer(new PunctuationTokenizer())
                 .build();
+    }
+
+    @Test
+    void builder__shortcutWithProvenanceReaderOnlyClearsBothRoles() throws Exception {
+        // ARRANGE //
+        try (Terminal terminal = quietTerminal()) {
+            RetokenizeReviewer.Builder<String> builder = reviewerBuilder(scripted(), terminal)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
+                    .trainingData(new ProvenanceReadingLineFormat());
+
+            // ACT //
+            IllegalStateException exception = assertThrows(IllegalStateException.class, builder::build);
+
+            // ASSERT //
+            assertMessageContains(exception, "trainingDataSequencer can read provenance");
+        }
     }
 
     private static List<TrainingSequence<String>> readLines(Path file) throws IOException {
@@ -133,7 +211,7 @@ class TrainingDataFormatTest {
         Path inputFile = tempDirectory.resolve("input.xml");
         Provenance provenance = writeWithProvenance(xml, inputFile);
         Path outputFile = tempDirectory.resolve("output.xml");
-        ScriptedTaggingInterface tagging = new ScriptedTaggingInterface(List.of(accept("NN", "VB", "NN")));
+        ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
@@ -161,7 +239,7 @@ class TrainingDataFormatTest {
                 words(List.of("a", "lazy", "dog"), List.of("DT", "NN", "NN")) // aligned
         );
         Path outputFile = tempDirectory.resolve("output.lines");
-        ScriptedTaggingInterface tagging = new ScriptedTaggingInterface(List.of(accept("NN", "VB", "NN")));
+        ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
@@ -199,7 +277,7 @@ class TrainingDataFormatTest {
                 words(List.of("Smith,", "Jones"), List.of("NN", "NN"))
         );
         Path outputFile = tempDirectory.resolve("output.xml");
-        ScriptedTaggingInterface tagging = new ScriptedTaggingInterface(List.of(accept("NN", "VB", "NN")));
+        ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
@@ -228,9 +306,32 @@ class TrainingDataFormatTest {
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
-            reviewerBuilder(new ScriptedTaggingInterface(List.of()), terminal)
-                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
+            reviewerBuilder(scripted(), terminal).trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .trainingData(new LineTrainingData())
+                    .build()
+                    .review(inputFile, outputFile); // an XML provenance reader would reject the line file
+        }
+
+        // ASSERT //
+        assertEquals(
+                List.of(List.of("the", "quick", "brown")),
+                readLines(outputFile).stream().map(AnnotatorTestSupport::tokensOf).toList()
+        );
+    }
+
+    @Test
+    void review__shortcutWithProvenanceWriterOnlyClearsBothRoles(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeLines(
+                tempDirectory.resolve("input.lines"),
+                words(List.of("the", "quick", "brown"), List.of("DT", "NN", "NN"))
+        );
+        Path outputFile = tempDirectory.resolve("output.lines");
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            reviewerBuilder(scripted(), terminal).trainingData(new XmlTrainingData<>(TAG_PROVIDER))
+                    .trainingData(new ProvenanceWritingLineFormat())
                     .build()
                     .review(inputFile, outputFile); // an XML provenance reader would reject the line file
         }
@@ -249,7 +350,7 @@ class TrainingDataFormatTest {
         Path inputFile = tempDirectory.resolve("input.xml");
         writeWithProvenance(xml, inputFile);
         Path outputFile = tempDirectory.resolve("output.lines");
-        ScriptedTaggingInterface tagging = new ScriptedTaggingInterface(List.of(accept("NN", "VB", "NN")));
+        ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
@@ -274,6 +375,42 @@ class TrainingDataFormatTest {
                 .taggingInterface(tagging)
                 .terminal(terminal)
                 .tokenizer(new PunctuationTokenizer());
+    }
+
+    @Test
+    void run__malformedLineFileReturnsExitCodeOne(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("input.lines");
+        Files.writeString(inputFile, "no separator");
+        RetokenizeConfiguration configuration = RetokenizeConfiguration.builder()
+                .input(inputFile)
+                .output(tempDirectory.resolve("output.lines"))
+                .build();
+        RetokenizeRunner.ReviewerFactory factory = (parsed, terminal) -> reviewerBuilder(scripted(), terminal)
+                .trainingData(new LineTrainingData())
+                .build();
+
+        // ACT //
+        int exitCode;
+        try (Terminal terminal = quietTerminal()) {
+            exitCode = RetokenizeRunner.run(configuration, factory, terminal);
+        }
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        String stderr = streams.err();
+        assertTrue(
+                stderr.startsWith("Retokenize failed: A segment has no '=' separator: "),
+                "expected stderr to report the format's failure; was: " + stderr
+        );
+        assertEquals(1, stderr.lines().count(), "expected a one-line error; was: " + stderr);
+    }
+
+    @SafeVarargs
+    private static ScriptedTaggingInterface<String> scripted(TaggingResult<String>... script) {
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.addAll(List.of(script));
+        return tagging;
     }
 
     @SafeVarargs
