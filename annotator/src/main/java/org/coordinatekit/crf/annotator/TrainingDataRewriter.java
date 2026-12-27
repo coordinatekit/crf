@@ -38,9 +38,13 @@ import java.util.stream.Stream;
  * each sequence.
  *
  * <p>
- * The output holds exactly one sequence per input sequence, in document order, and each one is
- * flushed as soon as it is written. A step that stops the pass leaves the remaining sequences to be
- * copied through unchanged, so the output is a complete dataset either way.
+ * The output of a pass that returns holds exactly one sequence per input sequence, in document
+ * order, and each one is flushed as soon as it is written. A step that stops the pass leaves the
+ * remaining sequences to be copied through unchanged, so the output is still a complete dataset.
+ *
+ * <p>
+ * A pass that throws, whether from the step, the reader, or the writer, can leave a well-formed
+ * file that holds only the sequences written so far.
  *
  * <p>
  * Provenance is supported according to what the sequencer and the streamer implement:
@@ -57,7 +61,29 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      * @param sequence the sequence to write in place of the one presented
      * @param stop whether to copy every later sequence through without calling the step
      */
-    record Outcome<T extends Comparable<T>> (TrainingSequence<T> sequence, boolean stop) {}
+    record Outcome<T extends Comparable<T>> (TrainingSequence<T> sequence, boolean stop) {
+        /**
+         * Returns an outcome that writes {@code sequence} and continues the pass.
+         *
+         * @param <T> the tag type
+         * @param sequence the sequence to write
+         * @return the outcome
+         */
+        static <T extends Comparable<T>> Outcome<T> proceed(TrainingSequence<T> sequence) {
+            return new Outcome<>(sequence, false);
+        }
+
+        /**
+         * Returns an outcome that writes {@code sequence} and stops the pass.
+         *
+         * @param <T> the tag type
+         * @param sequence the sequence to write
+         * @return the outcome
+         */
+        static <T extends Comparable<T>> Outcome<T> stop(TrainingSequence<T> sequence) {
+            return new Outcome<>(sequence, true);
+        }
+    }
 
     /**
      * Decides what to write for each sequence of a rewrite.
@@ -103,7 +129,11 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      *
      * @param input the file to scan
      * @return the number of sequences in the file
-     * @throws IOException if reading the file fails
+     * @throws IOException if the file cannot be opened or closed, or the sequencer fails to read it
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the file is malformed; a
+     *         format may report this with a different
+     *         {@link org.coordinatekit.crf.core.CrfInputException}
+     * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
     int count(Path input) throws IOException {
         try (Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(input)) {
@@ -162,7 +192,11 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      *
      * @param input the file to read
      * @return the provenance, or {@code null} when the file has none or the sequencer cannot read it
-     * @throws IOException if reading the file fails
+     * @throws IOException if the file cannot be opened or closed, or the sequencer fails to read it
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the file is malformed, or
+     *         its provenance is misplaced or repeated; a format may report this with a different
+     *         {@link org.coordinatekit.crf.core.CrfInputException}
+     * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
     @Nullable
     Provenance readProvenance(Path input) throws IOException {
@@ -179,8 +213,12 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      * @param step called for each sequence until it stops the pass
      * @return the number of sequences copied through after the step stopped the pass, which excludes
      *         the sequence that stopped it
-     * @throws IOException if the input cannot be opened or closed, the output cannot be written, or the
-     *         step fails
+     * @throws IOException if the input cannot be opened, read, or closed, the output cannot be written,
+     *         or the step fails
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input is malformed; a
+     *         format may report this with a different
+     *         {@link org.coordinatekit.crf.core.CrfInputException}
+     * @throws java.io.UncheckedIOException if reading the input fails after it is opened
      * @throws NullPointerException if {@code provenance} is given and the streamer cannot write it
      */
     int rewrite(Path input, Path output, @Nullable Provenance provenance, SequenceStep<T> step) throws IOException {

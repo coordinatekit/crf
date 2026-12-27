@@ -15,9 +15,11 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.annotator.TrainingDataRewriter.Outcome;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
-import org.coordinatekit.crf.core.io.ProvenanceSource;
+import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataStreamer;
 import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -34,9 +36,12 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readLines;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeInput;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeLines;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProvenance;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -45,9 +50,15 @@ class TrainingDataRewriterTest {
     @Test
     void count__failsOnMalformedLaterSequence(@TempDir Path tempDirectory) throws Exception {
         // ARRANGE //
-        Path inputFile = tempDirectory.resolve("input.lines");
-        Files.write(inputFile, List.of("DT=the", "no separator"));
-        TrainingDataRewriter<String> rewriter = lineRewriter();
+        Path inputFile = Files.createFile(tempDirectory.resolve("input.lines"));
+        // A list-backed stream knows its size, so Stream.count() would not parse any of it.
+        TrainingDataSequencer<String> sized = input -> Stream.of("the", "malformed").toList().stream().map(entry -> {
+            if (entry.equals("malformed")) {
+                throw new InvalidTrainingDataException("The entry is malformed.");
+            }
+            return words(List.of(entry), List.of("DT"));
+        });
+        TrainingDataRewriter<String> rewriter = new TrainingDataRewriter<>(sized, new LineTrainingData());
 
         // ACT //
         InvalidTrainingDataException exception = assertThrows(
@@ -56,7 +67,7 @@ class TrainingDataRewriterTest {
         );
 
         // ASSERT //
-        assertEquals("A segment has no '=' separator: no separator", exception.getMessage());
+        assertEquals("The entry is malformed.", exception.getMessage());
     }
 
     @Test
@@ -74,12 +85,6 @@ class TrainingDataRewriterTest {
     private static TrainingDataRewriter<String> lineRewriter() {
         LineTrainingData lines = new LineTrainingData();
         return new TrainingDataRewriter<>(lines, lines);
-    }
-
-    private static List<TrainingSequence<String>> readLines(Path file) throws IOException {
-        try (Stream<TrainingSequence<String>> stream = new LineTrainingData().read(file)) {
-            return stream.toList();
-        }
     }
 
     @Test
@@ -100,7 +105,7 @@ class TrainingDataRewriterTest {
         // ARRANGE //
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        Provenance provenance = writeWithProvenance(xml, inputFile);
+        Provenance provenance = writeWithProvenance(xml, inputFile, words(List.of("first"), List.of("NN")));
 
         // ACT //
         Provenance actual = new TrainingDataRewriter<>(xml, xml).readProvenance(inputFile);
@@ -114,7 +119,7 @@ class TrainingDataRewriterTest {
         // ARRANGE //
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        writeWithProvenance(xml, inputFile);
+        writeWithProvenance(xml, inputFile, words(List.of("first"), List.of("NN")));
 
         // A lambda exposes only the reading role, which hides the provenance support of xml itself.
         TrainingDataRewriter<String> rewriter = new TrainingDataRewriter<>(input -> xml.read(input), xml);
@@ -127,6 +132,35 @@ class TrainingDataRewriterTest {
     }
 
     @Test
+    void rewrite__flushesCopiedSequences(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeThreeLines(tempDirectory);
+        Path outputFile = tempDirectory.resolve("output.lines");
+        List<String> calls = new ArrayList<>();
+        TrainingDataStreamer<String> recording = output -> new TrainingSequenceWriter<>() {
+            @Override
+            public void close() {}
+
+            @Override
+            public void flush() {
+                calls.add("flush");
+            }
+
+            @Override
+            public void write(TrainingSequence<String> sequence) {
+                calls.add("write " + sequence.surface());
+            }
+        };
+
+        // ACT //
+        new TrainingDataRewriter<>(new LineTrainingData(), recording)
+                .rewrite(inputFile, outputFile, null, (index, sequence) -> Outcome.stop(sequence));
+
+        // ASSERT //
+        assertEquals(List.of("write first", "flush", "write second", "flush", "write third", "flush"), calls);
+    }
+
+    @Test
     void rewrite__flushesEachSequence(@TempDir Path tempDirectory) throws Exception {
         // ARRANGE //
         Path inputFile = writeThreeLines(tempDirectory);
@@ -136,7 +170,7 @@ class TrainingDataRewriterTest {
         // ACT //
         lineRewriter().rewrite(inputFile, outputFile, null, (index, sequence) -> {
             writtenWhenPresented.add(surfacesOf(readLines(outputFile)));
-            return new TrainingDataRewriter.Outcome<>(sequence, false);
+            return Outcome.proceed(sequence);
         });
 
         // ASSERT //
@@ -155,10 +189,7 @@ class TrainingDataRewriterTest {
         int copied = lineRewriter().rewrite(inputFile, outputFile, null, (index, sequence) -> {
             indexes.add(index);
             presented.add(sequence.surface());
-            return new TrainingDataRewriter.Outcome<>(
-                    words(List.of(sequence.surface() + "-rewritten"), List.of("VB")),
-                    false
-            );
+            return Outcome.proceed(words(List.of(sequence.surface() + "-rewritten"), List.of("VB")));
         });
 
         // ASSERT //
@@ -169,6 +200,28 @@ class TrainingDataRewriterTest {
                 List.of("first-rewritten", "second-rewritten", "third-rewritten"),
                 surfacesOf(readLines(outputFile))
         );
+    }
+
+    @Test
+    void rewrite__stepThrows(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeThreeLines(tempDirectory);
+        Path outputFile = tempDirectory.resolve("output.lines");
+
+        // ACT //
+        IOException exception = assertThrows(
+                IOException.class,
+                () -> lineRewriter().rewrite(inputFile, outputFile, null, (index, sequence) -> {
+                    if (index == 1) {
+                        throw new IOException("The step failed.");
+                    }
+                    return Outcome.proceed(sequence);
+                })
+        );
+
+        // ASSERT //
+        assertEquals("The step failed.", exception.getMessage());
+        assertEquals(List.of("first"), surfacesOf(readLines(outputFile)));
     }
 
     record RewriteStopParameters(
@@ -199,10 +252,7 @@ class TrainingDataRewriterTest {
         // ACT //
         int copied = lineRewriter().rewrite(inputFile, outputFile, null, (index, sequence) -> {
             stepCalls.add(index);
-            return new TrainingDataRewriter.Outcome<>(
-                    words(List.of(sequence.surface()), List.of("VB")),
-                    index == parameters.stopIndex()
-            );
+            return new Outcome<>(words(List.of(sequence.surface()), List.of("VB")), index == parameters.stopIndex());
         });
 
         // ASSERT //
@@ -221,16 +271,12 @@ class TrainingDataRewriterTest {
         // ARRANGE //
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        Provenance provenance = writeWithProvenance(xml, inputFile);
+        Provenance provenance = writeWithProvenance(xml, inputFile, words(List.of("first"), List.of("NN")));
         Path outputFile = tempDirectory.resolve("output.xml");
 
         // ACT //
-        new TrainingDataRewriter<>(xml, xml).rewrite(
-                inputFile,
-                outputFile,
-                provenance,
-                (index, sequence) -> new TrainingDataRewriter.Outcome<>(sequence, false)
-        );
+        new TrainingDataRewriter<>(xml, xml)
+                .rewrite(inputFile, outputFile, provenance, (index, sequence) -> Outcome.proceed(sequence));
 
         // ASSERT //
         assertEquals(provenance, xml.readProvenance(outputFile).orElseThrow());
@@ -285,23 +331,11 @@ class TrainingDataRewriterTest {
     }
 
     private static Path writeThreeLines(Path directory) throws IOException {
-        Path file = directory.resolve("input.lines");
-        try (TrainingSequenceWriter<String> writer = new LineTrainingData().appendingWriter(file)) {
-            for (String word : List.of("first", "second", "third")) {
-                writer.write(words(List.of(word), List.of("NN")));
-            }
-        }
-        return file;
-    }
-
-    private static Provenance writeWithProvenance(XmlTrainingData<String> xml, Path file) throws IOException {
-        Provenance provenance = Provenance.builder()
-                .addSource(ProvenanceSource.builder("Portal").build())
-                .notes("Tagged by hand.")
-                .build();
-        try (TrainingSequenceWriter<String> writer = xml.writer(Files.newOutputStream(file), provenance)) {
-            writer.write(words(List.of("first"), List.of("NN")));
-        }
-        return provenance;
+        return writeLines(
+                directory.resolve("input.lines"),
+                words(List.of("first"), List.of("NN")),
+                words(List.of("second"), List.of("NN")),
+                words(List.of("third"), List.of("NN"))
+        );
     }
 }

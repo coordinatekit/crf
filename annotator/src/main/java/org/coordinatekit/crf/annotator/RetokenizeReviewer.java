@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.annotator.TrainingDataRewriter.Outcome;
 import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
@@ -554,7 +555,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     public void review(Path inputFile, Path outputFile) throws IOException {
         Objects.requireNonNull(inputFile, "inputFile must not be null");
         Objects.requireNonNull(outputFile, "outputFile must not be null");
-        validateFreshPass(inputFile, outputFile);
+        TrainingDataRewriter.validateFreshPass(inputFile, outputFile);
 
         // Read ahead of creating the output, so provenance that the reader rejects fails before anything
         // is written.
@@ -596,7 +597,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         return switch (alignment.status()) {
             case ALIGNED -> {
                 summary.aligned++;
-                yield new TrainingDataRewriter.Outcome<>(sequence, false);
+                yield Outcome.proceed(sequence);
             }
             case UNTOKENIZABLE -> {
                 emitUntokenizableWarning(
@@ -607,7 +608,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                         )
                 );
                 summary.untokenizable++;
-                yield new TrainingDataRewriter.Outcome<>(sequence, false);
+                yield Outcome.proceed(sequence);
             }
             case MISALIGNED -> {
                 Presentation<T> presentation;
@@ -621,37 +622,23 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                     String failureReason = message != null ? message : exception.toString();
                     emitUntokenizableWarning(index, failureReason);
                     summary.untokenizable++;
-                    yield new TrainingDataRewriter.Outcome<>(sequence, false);
+                    yield Outcome.proceed(sequence);
                 }
                 yield switch (presentation.result().action()) {
                     case ACCEPT -> {
                         summary.retagged++;
-                        yield new TrainingDataRewriter.Outcome<>(acceptedSequence(presentation), false);
+                        yield Outcome.proceed(acceptedSequence(presentation));
                     }
                     case SKIP -> {
                         summary.skipped++;
-                        yield new TrainingDataRewriter.Outcome<>(sequence, false);
+                        yield Outcome.proceed(sequence);
                     }
                     case EXIT -> {
                         summary.copiedAfterExit++;
-                        yield new TrainingDataRewriter.Outcome<>(sequence, true);
+                        yield Outcome.stop(sequence);
                     }
                 };
             }
         };
-    }
-
-    /**
-     * Validates the fresh-pass precondition shared by {@link #review(Path, Path)} and its CLI driver:
-     * the input and output must be different paths, and the output must be absent or empty.
-     *
-     * @param inputFile the training data file to review
-     * @param outputFile the training data file to write the corrected dataset to
-     * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
-     *         path, or {@code outputFile} already exists and is non-empty
-     * @throws IOException if probing the output file's size fails
-     */
-    static void validateFreshPass(Path inputFile, Path outputFile) throws IOException {
-        TrainingDataRewriter.validateFreshPass(inputFile, outputFile);
     }
 }
