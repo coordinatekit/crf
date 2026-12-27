@@ -324,6 +324,9 @@ class TrainingDataReviewerTest {
                         InvalidTrainingDataException.class,
                         "the second sequence is malformed"
                 ),
+                new ReviewFailurePropagatesParameters("tagger_configuration_failure", input -> {
+                    throw new EmptyTagSetException("the model has no tags");
+                }, sequencer, EmptyTagSetException.class, "the model has no tags"),
                 new ReviewFailurePropagatesParameters("tagger_defect", input -> {
                     throw new IllegalStateException("broken tagger");
                 }, sequencer, IllegalStateException.class, "broken tagger"),
@@ -569,6 +572,25 @@ class TrainingDataReviewerTest {
     }
 
     @Test
+    void review__nonEmptyOutputRejectedBeforeTagging(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path input = writeSequences(tempDirectory.resolve("input.xml"), sequences(1));
+        Path output = writeSequences(tempDirectory.resolve("output.xml"), sequences(1));
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(surface -> {
+            throw new AssertionError("tagger should not be invoked");
+        }, new ScriptedTaggingInterface<>(), quietTerminal()).build();
+
+        // ACT //
+        ReviewPreconditionException exception = assertThrows(
+                ReviewPreconditionException.class,
+                () -> reviewer.review(input, output, 1)
+        );
+
+        // ASSERT //
+        assertEquals("output must be absent or empty: " + output, exception.getMessage());
+    }
+
+    @Test
     void review__presentsStoredTagsAndCountsOnlyFlaggedFromStart(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         List<TrainingSequence<String>> sequences = sequences(5);
@@ -731,12 +753,18 @@ class TrainingDataReviewerTest {
         );
     }
 
-    record ReviewWiresFeatureExtractorsParameters(String name, boolean extractorSet, boolean expectedKeyAvailable) {}
+    record ReviewWiresFeatureExtractorsParameters(
+            String name,
+            boolean extractorSet,
+            boolean verboseExtractorSet,
+            boolean expectedKeyAvailable
+    ) {}
 
     static Stream<ReviewWiresFeatureExtractorsParameters> review__wiresFeatureExtractors() {
         return Stream.of(
-                new ReviewWiresFeatureExtractorsParameters("no_feature_extractor", false, false),
-                new ReviewWiresFeatureExtractorsParameters("with_feature_extractor", true, true)
+                new ReviewWiresFeatureExtractorsParameters("no_feature_extractor", false, false, false),
+                new ReviewWiresFeatureExtractorsParameters("with_feature_extractor", true, false, true),
+                new ReviewWiresFeatureExtractorsParameters("with_verbose_feature_extractor", false, true, false)
         );
     }
 
@@ -754,6 +782,10 @@ class TrainingDataReviewerTest {
                 ui,
                 quietTerminal()
         ).featureExtractor(parameters.extractorSet() ? (sequence, position) -> Set.of(createFeature("key")) : null)
+                .verboseFeatureExtractor(
+                        parameters.verboseExtractorSet() ? (sequence, position) -> Set.of(createFeature("verbose"))
+                                : null
+                )
                 .build();
 
         // ACT //
@@ -765,6 +797,8 @@ class TrainingDataReviewerTest {
         assertTrue(presented.featureAvailability().verboseAvailable(), "the tagger's features back the verbose view");
         Set<Feature> expected = parameters.extractorSet() ? Set.of(createFeature("key")) : Set.of();
         assertEquals(expected, presented.tokens().getFirst().features());
+        Set<Feature> expectedVerbose = parameters.verboseExtractorSet() ? Set.of(createFeature("verbose")) : Set.of();
+        assertEquals(expectedVerbose, presented.tokens().getFirst().verboseFeatures());
     }
 
     record ReviewWritesByActionParameters(

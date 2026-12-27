@@ -153,6 +153,34 @@ class ReviewRunnerTest {
     }
 
     @Test
+    void run__honorsStartAt(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        TrainingSequence<String> sequence = words(List.of("the", "dog"), List.of("DT", "NN"));
+        Path inputFile = writeInput(tempDirectory, sequence, sequence);
+        Path outputFile = tempDirectory.resolve("out.xml");
+        ReviewConfiguration configuration = ReviewConfiguration.builder()
+                .input(inputFile)
+                .model(Path.of("model.crf"))
+                .output(outputFile)
+                .startAt(2)
+                .build();
+
+        // ACT //
+        int exitCode;
+        // One edit and accept, which lands on the second sequence only when the first is passed over.
+        try (Terminal terminal = interactiveTerminal("2\n1\nA\n")) {
+            exitCode = ReviewRunner.run(configuration, reviewerFactory(), terminal);
+        }
+
+        // ASSERT //
+        assertEquals(0, exitCode);
+        assertEquals(
+                List.of(List.of("DT", "NN"), List.of("DT", "VB")),
+                readOutput(outputFile).stream().map(AnnotatorTestSupport::tagsOf).toList()
+        );
+    }
+
+    @Test
     void run__malformedInputReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         Path inputFile = tempDirectory.resolve("in.xml");

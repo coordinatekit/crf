@@ -27,15 +27,6 @@ import java.nio.file.Path;
 import java.util.stream.Stream;
 
 class ReviewConfigurationTest {
-    record BuilderExceptionParameters(
-            String name,
-            Executable action,
-            Class<? extends Exception> expectedClass,
-            String expectedMessage
-    ) {}
-
-    record ThresholdAcceptedParameters(String name, double threshold) {}
-
     @Test
     void build__defaultsAndRoundTrips() {
         // ARRANGE //
@@ -63,54 +54,61 @@ class ReviewConfigurationTest {
         assertEquals(ReviewConfiguration.DEFAULT_THRESHOLD, defaulted.threshold());
     }
 
-    static Stream<BuilderExceptionParameters> build__exception() {
+    record BuildExceptionParameters(
+            String name,
+            Executable action,
+            Class<? extends Exception> expectedClass,
+            String expectedMessage
+    ) {}
+
+    static Stream<BuildExceptionParameters> build__exception() {
         Path input = Path.of("in.xml");
         Path model = Path.of("model.bin");
         Path output = Path.of("out.xml");
         return Stream.of(
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "missing_input",
                         () -> ReviewConfiguration.builder().model(model).output(output).build(),
                         IllegalStateException.class,
                         "input must be set"
                 ),
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "missing_model",
                         () -> ReviewConfiguration.builder().input(input).output(output).build(),
                         IllegalStateException.class,
                         "model must be set"
                 ),
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "missing_output",
                         () -> ReviewConfiguration.builder().input(input).model(model).build(),
                         IllegalStateException.class,
                         "output must be set"
                 ),
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "start_at_negative",
                         () -> ReviewConfiguration.builder().startAt(-1),
                         IllegalArgumentException.class,
                         "startAt must be at least 1, got: -1"
                 ),
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "start_at_zero",
                         () -> ReviewConfiguration.builder().startAt(0),
                         IllegalArgumentException.class,
                         "startAt must be at least 1, got: 0"
                 ),
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "threshold_above_one",
                         () -> ReviewConfiguration.builder().threshold(1.1),
                         IllegalArgumentException.class,
                         "threshold must be in [0.0, 1.0], got: 1.1"
                 ),
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "threshold_nan",
                         () -> ReviewConfiguration.builder().threshold(Double.NaN),
                         IllegalArgumentException.class,
                         "threshold must be in [0.0, 1.0], got: NaN"
                 ),
-                new BuilderExceptionParameters(
+                new BuildExceptionParameters(
                         "threshold_negative",
                         () -> ReviewConfiguration.builder().threshold(-0.1),
                         IllegalArgumentException.class,
@@ -121,7 +119,7 @@ class ReviewConfigurationTest {
 
     @MethodSource
     @ParameterizedTest
-    void build__exception(BuilderExceptionParameters parameters) {
+    void build__exception(BuildExceptionParameters parameters) {
         // ACT //
         Exception exception = assertThrows(parameters.expectedClass(), parameters.action());
 
@@ -129,16 +127,18 @@ class ReviewConfigurationTest {
         assertEquals(parameters.expectedMessage(), exception.getMessage());
     }
 
-    static Stream<ThresholdAcceptedParameters> build__thresholdBoundariesAccepted() {
+    record BuildThresholdBoundariesAcceptedParameters(String name, double threshold) {}
+
+    static Stream<BuildThresholdBoundariesAcceptedParameters> build__thresholdBoundariesAccepted() {
         return Stream.of(
-                new ThresholdAcceptedParameters("lower_bound", 0.0),
-                new ThresholdAcceptedParameters("upper_bound", 1.0)
+                new BuildThresholdBoundariesAcceptedParameters("lower_bound", 0.0),
+                new BuildThresholdBoundariesAcceptedParameters("upper_bound", 1.0)
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void build__thresholdBoundariesAccepted(ThresholdAcceptedParameters parameters) {
+    void build__thresholdBoundariesAccepted(BuildThresholdBoundariesAcceptedParameters parameters) {
         // ACT //
         ReviewConfiguration configuration = ReviewConfiguration.builder()
                 .input(Path.of("in.xml"))
