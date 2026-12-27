@@ -22,6 +22,10 @@
  * <ul>
  * <li>{@link org.coordinatekit.crf.core.io.TrainingDataSequencer} - Reads training data from files
  * into streams of training sequences
+ * <li>{@link org.coordinatekit.crf.core.io.TrainingDataProvenanceReader} and
+ * {@link org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter} read and record where a
+ * document's data came from. Support is optional per format, and a format that cannot record
+ * provenance implements neither.
  * <li>{@link org.coordinatekit.crf.core.io.XmlTrainingData} - Handles XML-based training data with
  * the CRF namespace
  * <li>{@link org.coordinatekit.crf.core.io.TrainingSchemaGenerator} - Generates XSD schemas from

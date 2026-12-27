@@ -40,6 +40,7 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
@@ -406,23 +407,6 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     }
 
     /**
-     * Opens the writer for the reviewed output.
-     *
-     * @param xml the factory for the writer
-     * @param outputFile the absent or empty file to write
-     * @param provenance the input's header to start the output with, or {@code null} if it has none
-     * @return a writer positioned for the first sequence
-     * @throws IOException if the file cannot be opened or written
-     */
-    private TrainingSequenceWriter<T> openOutput(
-            XmlTrainingData<T> xml,
-            Path outputFile,
-            @Nullable Provenance provenance
-    ) throws IOException {
-        return provenance == null ? xml.appendingWriter(outputFile) : xml.creatingWriter(outputFile, provenance);
-    }
-
-    /**
      * Presents a misaligned sequence for re-tagging, freshly re-tokenized from its surface.
      *
      * <p>
@@ -508,11 +492,13 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         // Read ahead of creating the output, so a malformed, misplaced, or second header fails before
         // anything is written.
         @Nullable
-        Provenance provenance = xml.readProvenanceStrictly(inputFile).orElse(null);
+        Provenance provenance = xml.readProvenance(inputFile).orElse(null);
         AlignmentDetector<T> detector = new AlignmentDetector<>(tokenizer, xml, alignmentStrategy);
         ReviewSummary summary = new ReviewSummary(countSequences(xml, inputFile));
 
-        try (TrainingSequenceWriter<T> writer = openOutput(xml, outputFile, provenance);
+        try (OutputStream output = Files.newOutputStream(outputFile);
+                TrainingSequenceWriter<T> writer = provenance == null ? xml.writer(output)
+                        : xml.writer(output, provenance);
                 Stream<TrainingSequence<T>> stream = xml.read(inputFile)) {
             int index = 0;
             boolean exited = false;
