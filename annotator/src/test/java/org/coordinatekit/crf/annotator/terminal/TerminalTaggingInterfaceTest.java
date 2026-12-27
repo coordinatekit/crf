@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.annotator.terminal;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
-import static org.coordinatekit.crf.annotator.AnnotatorModels.annotatorSequence;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
@@ -368,7 +367,11 @@ class TerminalTaggingInterfaceTest {
                 Set.of(createFeature("ANIMAL")),
                 Set.of(createFeature("PUNCT"))
         ) : null;
-        return annotatorSequence(1, 1, tagged, features, verboseFeatures);
+        return AnnotatorSequence.builder(tagged)
+                .position(1, 1)
+                .features(features)
+                .verboseFeatures(verboseFeatures)
+                .build();
     }
 
     private static long featuresHeadingCount(String output) {
@@ -623,7 +626,7 @@ class TerminalTaggingInterfaceTest {
 
     private static AnnotatorSequence<PartOfSpeech> noModelAnnotatorSequence() {
         List<String> tokens = List.of("The", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog", ".");
-        return annotatorSequence(1, 1, tokens, new PartOfSpeechTagProvider());
+        return AnnotatorSequence.builder(tokens, new PartOfSpeechTagProvider()).position(1, 1).build();
     }
 
     @Test
@@ -658,15 +661,10 @@ class TerminalTaggingInterfaceTest {
                         scoreMap(PartOfSpeech.Verb, 0.97, PartOfSpeech.Noun, 0.02)
                 )
         );
-        var sequence = annotatorSequence(
-                1,
-                1,
-                tagged,
-                List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Noun),
-                null,
-                null,
-                null
-        );
+        var sequence = AnnotatorSequence.builder(tagged)
+                .position(1, 1)
+                .initialTags(List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Noun))
+                .build();
 
         // ACT //
         var interaction = run("3\n1\nA\n", sequence);
@@ -783,7 +781,7 @@ class TerminalTaggingInterfaceTest {
         Map<PartOfSpeech, Double> firstScores = scoreMap(PartOfSpeech.Determiner, 0.9, PartOfSpeech.Adjective, 0.1);
         Map<PartOfSpeech, Double> secondScores = scoreMap(PartOfSpeech.Noun, 0.95, PartOfSpeech.Verb, 0.05);
         var tagged = new TaggedSequence<>(tokens, features, List.of(firstScores, secondScores));
-        return annotatorSequence(1, 1, tagged);
+        return AnnotatorSequence.builder(tagged).position(1, 1).build();
     }
 
     /** Returns the first rendered token row numbered 3, with its styling intact. */
@@ -837,7 +835,7 @@ class TerminalTaggingInterfaceTest {
         scores.put(PartOfSpeech.Adverb, 0.003);
         scores.put(PartOfSpeech.Preposition, 0.002);
         var tagged = new TaggedSequence<>(tokens, features, List.of(scores, scores));
-        var sequence = annotatorSequence(1, 1, tagged);
+        var sequence = AnnotatorSequence.builder(tagged).position(1, 1).build();
 
         // ACT //
         var interaction = run("1\nC\nA\n", sequence, builder -> builder.maxTokenDisplayWidth(maxWidth));
@@ -856,7 +854,7 @@ class TerminalTaggingInterfaceTest {
     }
 
     private static AnnotatorSequence<PartOfSpeech> withModelAnnotatorSequence() {
-        return annotatorSequence(1, 1, withModelTaggedSequence());
+        return AnnotatorSequence.builder(withModelTaggedSequence()).position(1, 1).build();
     }
 
     /**
@@ -867,7 +865,10 @@ class TerminalTaggingInterfaceTest {
     private static AnnotatorSequence<PartOfSpeech> withModelScorerSequence(
             ToDoubleFunction<List<PartOfSpeech>> probabilityFunction
     ) {
-        return annotatorSequence(1, 1, withModelTaggedSequence(), null, null, probabilityFunction);
+        return AnnotatorSequence.builder(withModelTaggedSequence())
+                .position(1, 1)
+                .probabilityFunction(probabilityFunction)
+                .build();
     }
 
     private static TaggedSequence<PartOfSpeech> withModelTaggedSequence() {

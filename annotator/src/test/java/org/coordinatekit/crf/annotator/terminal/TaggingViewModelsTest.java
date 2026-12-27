@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.annotator.terminal;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
-import org.coordinatekit.crf.annotator.AnnotatorModels;
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.FeatureAvailability;
 import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
@@ -72,8 +71,9 @@ class TaggingViewModelsTest {
     @Test
     void editScreen__listsCandidateTagsInCanonicalOrder() {
         // ARRANGE //
-        AnnotatorSequence<String> sequence = AnnotatorModels
-                .annotatorSequence(1, 1, List.of("the", "fox"), TAG_PROVIDER);
+        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(List.of("the", "fox"), TAG_PROVIDER)
+                .position(1, 1)
+                .build();
 
         // ACT //
         EditScreen<String> editScreen = editScreen(sequence, 0, TAG_PROVIDER);
@@ -242,8 +242,10 @@ class TaggingViewModelsTest {
     @Test
     void sequenceViewModel__formatsPlaceholdersForEmptyFeaturesAndAbsentConfidence() {
         // ARRANGE //
-        AnnotatorSequence<String> sequence = AnnotatorModels
-                .annotatorSequence(1, 1, TOKENS, TAG_PROVIDER, List.of(Set.of(createFeature("CAP")), Set.of()), null);
+        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(TOKENS, TAG_PROVIDER)
+                .position(1, 1)
+                .features(List.of(Set.of(createFeature("CAP")), Set.of()))
+                .build();
 
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
@@ -423,7 +425,7 @@ class TaggingViewModelsTest {
 
     private static AnnotatorSequence<String> storedTagSequence(Map<String, Double> scores, String storedTag) {
         TaggedSequence<String> tagged = new TaggedSequence<>(List.of("jumps"), List.of(Set.of()), List.of(scores));
-        return AnnotatorModels.annotatorSequence(1, 1, tagged, List.of(storedTag), null, null, null);
+        return AnnotatorSequence.builder(tagged).position(1, 1).initialTags(List.of(storedTag)).build();
     }
 
     private static AnnotatorSequence<String> taggedSequence(
@@ -437,6 +439,6 @@ class TaggingViewModelsTest {
                 List.of(Set.of(), Set.of()),
                 List.of(firstScores, secondScores)
         );
-        return AnnotatorModels.annotatorSequence(1, 1, tagged, key, verbose);
+        return AnnotatorSequence.builder(tagged).position(1, 1).features(key).verboseFeatures(verbose).build();
     }
 }
