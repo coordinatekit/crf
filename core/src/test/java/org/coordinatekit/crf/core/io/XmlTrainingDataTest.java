@@ -136,6 +136,9 @@ class XmlTrainingDataTest {
                 <xs:element name="Verb" type="TagType"/>
             </xs:schema>
             """;
+    private static final XmlTrainingData<String> LISTED_TAGS_DATA = new XmlTrainingData<>(
+            new StringTagProvider(Set.of("DT", "NN", "VB"), "NN")
+    );
     // A classic "billion laughs" document: nested internal entity definitions inside a DOCTYPE.
     // With DTDs disabled the parser must reject it (via the DOCTYPE guard) rather than expand.
     // language=XML
@@ -507,6 +510,70 @@ class XmlTrainingDataTest {
         assertSame(failure, exception.getCause());
     }
 
+    record ReadLoadsAllowedTagsParameters(
+            String name,
+            XmlTrainingData<String> data,
+            String tokenElements,
+            List<String> expectedTags,
+            List<String> expectedTexts
+    ) {}
+
+    static Stream<ReadLoadsAllowedTagsParameters> read__loadsAllowedTags() {
+        return Stream.of(
+                new ReadLoadsAllowedTagsParameters(
+                        "listed_tags",
+                        LISTED_TAGS_DATA,
+                        "<DT>the</DT><NN>dog</NN><VB>ran</VB>",
+                        List.of("DT", "NN", "VB"),
+                        List.of("the", "dog", "ran")
+                ),
+                new ReadLoadsAllowedTagsParameters(
+                        "unlisted_empty_element_dropped",
+                        LISTED_TAGS_DATA,
+                        "<DT>the</DT><JJ/><NN>dog</NN>",
+                        List.of("DT", "NN"),
+                        List.of("the", "dog")
+                ),
+                new ReadLoadsAllowedTagsParameters(
+                        "unlisted_whitespace_only_element_dropped",
+                        LISTED_TAGS_DATA,
+                        "<DT>the</DT><JJ>  </JJ><NN>dog</NN>",
+                        List.of("DT", "NN"),
+                        List.of("the", "dog")
+                ),
+                new ReadLoadsAllowedTagsParameters(
+                        "unlisted_element_with_child_dropped",
+                        LISTED_TAGS_DATA,
+                        "<DT>the</DT><JJ>red<NN>dish</NN></JJ><NN>dog</NN>",
+                        List.of("DT", "NN"),
+                        List.of("the", "dog")
+                ),
+                new ReadLoadsAllowedTagsParameters(
+                        "any_tag_when_tags_are_empty",
+                        DATA,
+                        "<JJ>red</JJ>",
+                        List.of("JJ"),
+                        List.of("red")
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void read__loadsAllowedTags(ReadLoadsAllowedTagsParameters parameters) {
+        // ARRANGE //
+        String xml = "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">"
+                + "<crf:Sequence>" + parameters.tokenElements() + "</crf:Sequence></crf:Collection>";
+
+        // ACT //
+        List<TrainingSequence<String>> actual = readAll(parameters.data(), xml);
+
+        // ASSERT //
+        List<TrainingSegment<String>> segments = actual.getFirst().segments();
+        assertEquals(parameters.expectedTags(), segments.stream().map(TrainingSegment::tag).toList());
+        assertEquals(parameters.expectedTexts(), segments.stream().map(TrainingSegment::text).toList());
+    }
+
     @Test
     void read__malformedMessageIsOneLine() {
         // ARRANGE //
@@ -551,6 +618,77 @@ class XmlTrainingDataTest {
         assertTrue(
                 message.contains(parameters.expectedMessageSubstring()),
                 "Expected message to contain '" + parameters.expectedMessageSubstring() + "' but was: " + message
+        );
+    }
+
+    record ReadRejectsUnlistedTagParameters(String name, String xml, String expectedMessage) {}
+
+    static Stream<ReadRejectsUnlistedTagParameters> read__rejectsUnlistedTag() {
+        return Stream.of(
+                new ReadRejectsUnlistedTagParameters("no_namespace", """
+                        <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                            <crf:Sequence>
+                                <JJ>red</JJ>
+                            </crf:Sequence>
+                        </crf:Collection>
+                        """, "The training data has an unknown tag 'JJ' on line 3; expected one of: DT, NN, VB."),
+                new ReadRejectsUnlistedTagParameters("target_namespace", """
+                        <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data"
+                                xmlns="https://example.org/tags">
+                            <crf:Sequence>
+                                <DT>the</DT>
+                                <JJ>red</JJ>
+                            </crf:Sequence>
+                        </crf:Collection>
+                        """, "The training data has an unknown tag 'JJ' on line 5; expected one of: DT, NN, VB."),
+                new ReadRejectsUnlistedTagParameters("later_sequence", """
+                        <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                            <crf:Sequence><DT>the</DT></crf:Sequence>
+                            <crf:Sequence><NN>dog</NN></crf:Sequence>
+                            <crf:Sequence><JJ>red</JJ></crf:Sequence>
+                        </crf:Collection>
+                        """, "The training data has an unknown tag 'JJ' on line 4; expected one of: DT, NN, VB.")
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void read__rejectsUnlistedTag(ReadRejectsUnlistedTagParameters parameters) {
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> readAll(LISTED_TAGS_DATA, parameters.xml())
+        );
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    @Test
+    void read__rejectsUnlistedTagBeforeDecoding() {
+        // ARRANGE //
+        StringTagProvider strictProvider = new StringTagProvider(Set.of("NN"), "NN") {
+            @Override
+            public String decode(@Nullable String tag) {
+                if (!"NN".equals(tag)) {
+                    throw new IllegalArgumentException("No such tag: " + tag);
+                }
+                return super.decode(tag);
+            }
+        };
+        XmlTrainingData<String> data = new XmlTrainingData<>(strictProvider);
+        String xml = "<Collection><Sequence><JJ>red</JJ></Sequence></Collection>";
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> readAll(data, xml)
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The training data has an unknown tag 'JJ' on line 1; expected one of: NN.",
+                exception.getMessage()
         );
     }
 
@@ -614,6 +752,12 @@ class XmlTrainingDataTest {
 
     private static List<TrainingSequence<String>> readAll(InputStream input) {
         try (var sequences = DATA.read(input)) {
+            return sequences.toList();
+        }
+    }
+
+    private static List<TrainingSequence<String>> readAll(XmlTrainingData<String> data, String xml) {
+        try (var sequences = data.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             return sequences.toList();
         }
     }

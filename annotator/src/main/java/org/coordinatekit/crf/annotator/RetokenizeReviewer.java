@@ -540,7 +540,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * @throws IOException if the input cannot be opened or closed, or the output cannot be checked or
      *         written
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input or its provenance
-     *         is malformed, or its provenance is misplaced or repeated
+     *         is malformed, the input has a token under a tag that a non-empty tag set does not list,
+     *         or its provenance is misplaced or repeated
      * @throws java.io.UncheckedIOException if reading the input fails after it is opened
      */
     public void review(Path inputFile, Path outputFile) throws IOException {

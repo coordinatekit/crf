@@ -96,6 +96,14 @@ import java.util.stream.StreamSupport;
  * leaving only the tag elements to process.
  *
  * <p>
+ * Reading checks each token against the tag set. When {@link TagProvider#tags()} is non-empty, a
+ * token whose element name is not the encoded name of a listed tag fails the read with
+ * {@link InvalidTrainingDataException}, before {@link TagProvider#decode} sees the name. Only local
+ * names are compared, so the element's namespace does not matter. Elements that yield no token,
+ * because they are empty, hold only whitespace, or nest another element, are dropped unchecked. An
+ * empty tag set means the tags are inferred from the data, and every name is accepted.
+ *
+ * <p>
  * When writing XML, the root element is configured by
  * {@link XmlTrainingDataConfiguration#rootElementName()} in the CRF schema namespace (defaulting to
  * {@code <crf:Collection>}). Each training sequence is serialized as a single-line
@@ -224,6 +232,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      */
     private static class SequenceIterator<T extends Comparable<T>> implements Iterator<TrainingSequence<T>> {
         private boolean finished = false;
+        private final Set<String> knownTagNames = new LinkedHashSet<>();
         private @Nullable TrainingSequence<T> next;
         private final XMLStreamReader reader;
         private final TagProvider<T> tagProvider;
@@ -237,6 +246,12 @@ public class XmlTrainingData<T extends Comparable<T>>
         SequenceIterator(TagProvider<T> tagProvider, XMLStreamReader reader) {
             this.reader = reader;
             this.tagProvider = tagProvider;
+            for (T tag : tagProvider.tags()) {
+                String tagName = tagProvider.encode(tag);
+                if (tagName != null) {
+                    knownTagNames.add(tagName);
+                }
+            }
         }
 
         @Override
@@ -271,9 +286,11 @@ public class XmlTrainingData<T extends Comparable<T>>
          * as {@link SegmentKind#EXCLUDED} segments (preserving whitespace, never trimmed), but an empty
          * (zero-length) excluded run is dropped; other CRF-namespace elements are skipped; non-CRF elements
          * become trimmed token segments, dropped when empty. A token element that contains a nested child
-         * element is skipped and logged rather than aborting the parse.
+         * element is skipped and logged rather than aborting the parse. A segment that would be kept as a
+         * token is rejected when the tag set is non-empty and does not list its element name.
          *
          * @return the parsed training sequence
+         * @throws InvalidTrainingDataException if a token's element name is not a listed tag
          * @throws XMLStreamException if an error occurs while reading
          */
         private TrainingSequence<T> parseSequence() throws XMLStreamException {
@@ -294,10 +311,19 @@ public class XmlTrainingData<T extends Comparable<T>>
                         }
                     } else {
                         String localName = reader.getLocalName();
+                        // Taken before readElementText(), which moves the reader past the element.
+                        int lineNumber = reader.getLocation().getLineNumber();
                         String raw = readElementText();
                         if (raw != null) {
                             String token = raw.trim();
                             if (!token.isEmpty()) {
+                                if (!knownTagNames.isEmpty() && !knownTagNames.contains(localName)) {
+                                    throw new InvalidTrainingDataException(
+                                            "The training data has an unknown tag '" + localName + "' on line "
+                                                    + lineNumber + "; expected one of: "
+                                                    + String.join(", ", knownTagNames) + "."
+                                    );
+                                }
                                 segments.add(token(tagProvider.decode(localName), token));
                             }
                         }
@@ -1127,8 +1153,13 @@ public class XmlTrainingData<T extends Comparable<T>>
      * declaration is rejected and DTD-based XXE and entity expansion ("billion laughs") attacks in
      * untrusted input cannot resolve.
      *
-     * @throws InvalidTrainingDataException if the document is not well-formed XML or carries a
-     *         {@code DOCTYPE} declaration, from this call or from the returned stream
+     * <p>
+     * When {@link TagProvider#tags()} is non-empty, every token must sit under a listed tag. The check
+     * runs as the returned stream reaches each sequence.
+     *
+     * @throws InvalidTrainingDataException if the document is not well-formed XML, carries a
+     *         {@code DOCTYPE} declaration, or has a token under an unlisted tag, from this call or from
+     *         the returned stream
      * @throws UncheckedIOException if the document cannot be read, from this call or from the returned
      *         stream
      */

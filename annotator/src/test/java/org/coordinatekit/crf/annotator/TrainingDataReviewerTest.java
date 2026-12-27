@@ -596,6 +596,39 @@ class TrainingDataReviewerTest {
     }
 
     @Test
+    void review__rejectsUnlistedTag(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.writeString(tempDirectory.resolve("input.xml"), """
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                    <crf:Sequence><DT>the</DT><crf:Excluded> </crf:Excluded><JJ>red</JJ></crf:Sequence>
+                </crf:Collection>
+                """);
+        Path output = tempDirectory.resolve("output.xml");
+        List<TrainingSequence<String>> readableSequences = List.of(words(List.of("the", "red"), List.of("DT", "NN")));
+        ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
+        ui.results.add(taggingResult(SKIP, List.of()));
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(
+                taggerFlagging(Set.of("the red"), readableSequences),
+                ui,
+                quietTerminal()
+        ).build();
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> reviewer.review(input, output, 1)
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The training data has an unknown tag 'JJ' on line 2; expected one of: DT, NN, VB.",
+                exception.getMessage()
+        );
+        assertEquals(List.of(), ui.presented);
+        assertFalse(Files.exists(output), "no output file after an unlisted tag");
+    }
+
+    @Test
     void review__resumesFromPrintedPosition(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         List<TrainingSequence<String>> sequences = sequences(3);
