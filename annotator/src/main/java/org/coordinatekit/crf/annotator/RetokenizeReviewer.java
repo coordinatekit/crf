@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.annotator.TrainingDataRewriter.Outcome;
 import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
@@ -29,7 +30,6 @@ import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
 import org.coordinatekit.crf.core.io.TrainingDataSequencer;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
-import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
@@ -43,15 +43,11 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
@@ -388,10 +384,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     private final TagProvider<T> tagProvider;
     private final Terminal terminal;
     private final Tokenizer tokenizer;
-    private final @Nullable TrainingDataProvenanceReader trainingDataProvenanceReader;
-    private final @Nullable TrainingDataProvenanceWriter<T> trainingDataProvenanceWriter;
+    private final TrainingDataRewriter<T> trainingDataRewriter;
     private final TrainingDataSequencer<T> trainingDataSequencer;
-    private final TrainingDataStreamer<T> trainingDataStreamer;
     private final @Nullable FeatureExtractor verboseFeatureExtractor;
 
     /**
@@ -410,13 +404,25 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         this.tokenizer = Objects.requireNonNull(builder.tokenizer, "tokenizer must be set");
         this.trainingDataSequencer = Objects
                 .requireNonNull(builder.trainingDataSequencer, "trainingDataSequencer must be set");
-        this.trainingDataStreamer = Objects
-                .requireNonNull(builder.trainingDataStreamer, "trainingDataStreamer must be set");
-        this.trainingDataProvenanceReader = trainingDataSequencer instanceof TrainingDataProvenanceReader reader
-                ? reader
-                : null;
-        this.trainingDataProvenanceWriter = provenanceWriterOf(trainingDataStreamer);
+        this.trainingDataRewriter = new TrainingDataRewriter<>(
+                trainingDataSequencer,
+                Objects.requireNonNull(builder.trainingDataStreamer, "trainingDataStreamer must be set")
+        );
         this.verboseFeatureExtractor = builder.verboseFeatureExtractor;
+    }
+
+    /**
+     * Builds the sequence to write for an accepted misaligned sequence, assembling its segments from
+     * the configured tokenizer's tokenization and the user-chosen tags.
+     *
+     * @param <T> the tag type
+     * @param presentation the configured tokenizer's tokenization paired with the user's tagging result
+     * @return the re-tagged sequence
+     * @throws IllegalArgumentException if the tagging result's tag count does not match the
+     *         tokenization's token count
+     */
+    private static <T extends Comparable<T>> TrainingSequence<T> acceptedSequence(Presentation<T> presentation) {
+        return TrainingSequence.ofSegments(toSegments(presentation.tokenization(), presentation.result().finalTags()));
     }
 
     /**
@@ -427,31 +433,6 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      */
     public static <T extends Comparable<T>> Builder<T> builder() {
         return new Builder<>();
-    }
-
-    /**
-     * Counts the sequences in a training-data file, used as the stable {@code M} denominator for the
-     * "Sequence N of M" counters shown during review.
-     *
-     * <p>
-     * This performs a full extra read of the input solely to compute the summary denominator, on top of
-     * the main reviewing pass. That second read is acceptable for typical training-file sizes; folding
-     * the count into the single pass is deferred.
-     *
-     * @param inputFile the input file to scan
-     * @return the number of sequences in the file
-     * @throws IOException if reading the file fails
-     */
-    private int countSequences(Path inputFile) throws IOException {
-        try (Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(inputFile)) {
-            // Not Stream.count(), which may skip the pipeline of a sized source and so parse nothing. Every
-            // sequence has to be parsed here, so malformed input fails before the output is created.
-            int count = 0;
-            for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); sequences.next()) {
-                count++;
-            }
-            return count;
-        }
     }
 
     /**
@@ -503,27 +484,6 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     }
 
     /**
-     * Opens the output writer, recording {@code provenance} when the input has some.
-     *
-     * @param output the output stream the writer takes ownership of
-     * @param provenance the input's provenance, or {@code null} when there is none to carry over
-     * @return a writer positioned to emit new sequences
-     * @throws IOException if writing the start of the document fails
-     */
-    private TrainingSequenceWriter<T> openWriter(OutputStream output, @Nullable Provenance provenance)
-            throws IOException {
-        if (provenance == null) {
-            return trainingDataStreamer.writer(output);
-        }
-        return Objects
-                .requireNonNull(
-                        trainingDataProvenanceWriter,
-                        "trainingDataProvenanceWriter must be set when provenance is read"
-                )
-                .writer(output, provenance);
-    }
-
-    /**
      * Presents a misaligned sequence for re-tagging, freshly re-tokenized from its surface.
      *
      * <p>
@@ -563,25 +523,6 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     }
 
     /**
-     * Returns {@code streamer} as a provenance writer.
-     *
-     * @param <T> the tag type
-     * @param streamer the streamer that writes the output file
-     * @return the streamer itself, or {@code null} if it cannot write provenance
-     */
-    private static <T extends Comparable<T>> @Nullable TrainingDataProvenanceWriter<T> provenanceWriterOf(
-            TrainingDataStreamer<T> streamer
-    ) {
-        if (streamer instanceof TrainingDataProvenanceWriter<?> writer) {
-            // The format's tag type is not reified, so the writer is assumed to share it.
-            @SuppressWarnings("unchecked")
-            TrainingDataProvenanceWriter<T> typedWriter = (TrainingDataProvenanceWriter<T>) writer;
-            return typedWriter;
-        }
-        return null;
-    }
-
-    /**
      * Reviews the input file against the configured tokenizer, writing a complete corrected dataset to
      * the output file.
      *
@@ -614,131 +555,90 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     public void review(Path inputFile, Path outputFile) throws IOException {
         Objects.requireNonNull(inputFile, "inputFile must not be null");
         Objects.requireNonNull(outputFile, "outputFile must not be null");
-        validateFreshPass(inputFile, outputFile);
+        TrainingDataRewriter.validateFreshPass(inputFile, outputFile);
 
         // Read ahead of creating the output, so provenance that the reader rejects fails before anything
         // is written.
         @Nullable
-        Provenance provenance = trainingDataProvenanceReader == null ? null
-                : trainingDataProvenanceReader.readProvenance(inputFile).orElse(null);
+        Provenance provenance = trainingDataRewriter.readProvenance(inputFile);
         AlignmentDetector<T> detector = new AlignmentDetector<>(tokenizer, trainingDataSequencer, alignmentStrategy);
-        ReviewSummary summary = new ReviewSummary(countSequences(inputFile));
+        ReviewSummary summary = new ReviewSummary(trainingDataRewriter.count(inputFile));
 
-        try (OutputStream output = Files.newOutputStream(outputFile);
-                TrainingSequenceWriter<T> writer = openWriter(output, provenance);
-                Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(inputFile)) {
-            int index = 0;
-            boolean exited = false;
-            for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); index++) {
-                TrainingSequence<T> sequence = sequences.next();
-                if (exited) {
-                    writeThrough(writer, sequence);
-                    summary.copiedAfterExit++;
-                    continue;
-                }
-                SequenceAlignment<T> alignment = detector.align(index, sequence);
-                switch (alignment.status()) {
-                    case ALIGNED -> {
-                        writeThrough(writer, sequence);
-                        summary.aligned++;
-                    }
-                    case UNTOKENIZABLE -> {
-                        emitUntokenizableWarning(
-                                index,
-                                Objects.requireNonNull(
-                                        alignment.failureReason(),
-                                        "an untokenizable alignment carries a failure reason"
-                                )
-                        );
-                        writeThrough(writer, sequence);
-                        summary.untokenizable++;
-                    }
-                    case MISALIGNED -> {
-                        Presentation<T> presentation;
-                        try {
-                            presentation = present(sequence, index + 1, summary.total);
-                        } catch (RuntimeException exception) {
-                            if (!(exception instanceof CrfInputException)) {
-                                throw exception;
-                            }
-                            String message = exception.getMessage();
-                            String failureReason = message != null ? message : exception.toString();
-                            emitUntokenizableWarning(index, failureReason);
-                            writeThrough(writer, sequence);
-                            summary.untokenizable++;
-                            continue; // advances index via the for-update; copies the sequence through unchanged
-                        }
-                        switch (presentation.result().action()) {
-                            case ACCEPT -> {
-                                writeAccepted(writer, presentation);
-                                summary.retagged++;
-                            }
-                            case SKIP -> {
-                                writeThrough(writer, sequence);
-                                summary.skipped++;
-                            }
-                            case EXIT -> {
-                                writeThrough(writer, sequence);
-                                summary.copiedAfterExit++;
-                                exited = true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // Held in a local because the step also adds to copiedAfterExit, and += on the call itself would
+        // read the field before the step runs.
+        int copied = trainingDataRewriter.rewrite(
+                inputFile,
+                outputFile,
+                provenance,
+                (index, sequence) -> reviewSequence(detector, summary, index, sequence)
+        );
+        summary.copiedAfterExit += copied;
 
         emitSummary(summary);
     }
 
     /**
-     * Validates the fresh-pass precondition shared by {@link #review(Path, Path)} and its CLI driver:
-     * the input and output must be different paths, and the output must be absent or empty.
+     * Routes one stored sequence by its alignment status, presenting it when misaligned, and tallies
+     * it.
      *
-     * @param inputFile the training data file to review
-     * @param outputFile the training data file to write the corrected dataset to
-     * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
-     *         path, or {@code outputFile} already exists and is non-empty
-     * @throws IOException if probing the output file's size fails
+     * @param detector the detector that compares the stored tokens against the tokenizer's
+     * @param summary the tally of the review in progress
+     * @param index the zero-based position of the sequence within the input
+     * @param sequence the stored sequence
+     * @return the sequence to write, stopping the pass when the user exits
      */
-    static void validateFreshPass(Path inputFile, Path outputFile) throws IOException {
-        if (inputFile.equals(outputFile)) {
-            throw new ReviewPreconditionException("inputFile and outputFile must be different paths: " + inputFile);
-        }
-        if (Files.exists(outputFile) && Files.size(outputFile) > 0) {
-            throw new ReviewPreconditionException(
-                    "outputFile must be absent or empty for a fresh review pass: " + outputFile
-            );
-        }
-    }
-
-    /**
-     * Writes an accepted misaligned sequence, assembling its segments from the configured tokenizer's
-     * tokenization and the user-chosen tags.
-     *
-     * @param writer the output writer
-     * @param presentation the configured tokenizer's tokenization paired with the user's tagging result
-     * @throws IOException if writing or flushing fails
-     * @throws IllegalArgumentException if the tagging result's tag count does not match the
-     *         tokenization's token count
-     */
-    private void writeAccepted(TrainingSequenceWriter<T> writer, Presentation<T> presentation) throws IOException {
-        writeThrough(
-                writer,
-                TrainingSequence.ofSegments(toSegments(presentation.tokenization(), presentation.result().finalTags()))
-        );
-    }
-
-    /**
-     * Writes a single sequence to the output and flushes immediately, so a crash leaves every
-     * already-written sequence intact.
-     *
-     * @param writer the output writer
-     * @param sequence the sequence to write
-     * @throws IOException if writing or flushing fails
-     */
-    private void writeThrough(TrainingSequenceWriter<T> writer, TrainingSequence<T> sequence) throws IOException {
-        writer.write(sequence);
-        writer.flush();
+    private TrainingDataRewriter.Outcome<T> reviewSequence(
+            AlignmentDetector<T> detector,
+            ReviewSummary summary,
+            int index,
+            TrainingSequence<T> sequence
+    ) {
+        SequenceAlignment<T> alignment = detector.align(index, sequence);
+        return switch (alignment.status()) {
+            case ALIGNED -> {
+                summary.aligned++;
+                yield Outcome.proceed(sequence);
+            }
+            case UNTOKENIZABLE -> {
+                emitUntokenizableWarning(
+                        index,
+                        Objects.requireNonNull(
+                                alignment.failureReason(),
+                                "an untokenizable alignment carries a failure reason"
+                        )
+                );
+                summary.untokenizable++;
+                yield Outcome.proceed(sequence);
+            }
+            case MISALIGNED -> {
+                Presentation<T> presentation;
+                try {
+                    presentation = present(sequence, index + 1, summary.total);
+                } catch (RuntimeException exception) {
+                    if (!(exception instanceof CrfInputException)) {
+                        throw exception;
+                    }
+                    String message = exception.getMessage();
+                    String failureReason = message != null ? message : exception.toString();
+                    emitUntokenizableWarning(index, failureReason);
+                    summary.untokenizable++;
+                    yield Outcome.proceed(sequence);
+                }
+                yield switch (presentation.result().action()) {
+                    case ACCEPT -> {
+                        summary.retagged++;
+                        yield Outcome.proceed(acceptedSequence(presentation));
+                    }
+                    case SKIP -> {
+                        summary.skipped++;
+                        yield Outcome.proceed(sequence);
+                    }
+                    case EXIT -> {
+                        summary.copiedAfterExit++;
+                        yield Outcome.stop(sequence);
+                    }
+                };
+            }
+        };
     }
 }

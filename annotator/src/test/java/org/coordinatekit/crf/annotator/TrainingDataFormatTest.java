@@ -19,7 +19,6 @@ import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
-import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
 import org.coordinatekit.crf.core.io.TrainingDataSequencer;
@@ -46,10 +45,13 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertMessageContains;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readLines;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokensOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeLines;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProvenance;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -200,10 +202,8 @@ class TrainingDataFormatTest {
         }
     }
 
-    private static List<TrainingSequence<String>> readLines(Path file) throws IOException {
-        try (Stream<TrainingSequence<String>> stream = new LineTrainingData().read(file)) {
-            return stream.toList();
-        }
+    private static TrainingSequence<String> misaligned() {
+        return words(List.of("Smith,", "Jones"), List.of("NN", "NN"));
     }
 
     @Test
@@ -211,7 +211,7 @@ class TrainingDataFormatTest {
         // ARRANGE //
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        Provenance provenance = writeWithProvenance(xml, inputFile);
+        Provenance provenance = writeWithProvenance(xml, inputFile, misaligned());
         Path outputFile = tempDirectory.resolve("output.xml");
         ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
 
@@ -327,7 +327,7 @@ class TrainingDataFormatTest {
         // ARRANGE //
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        writeWithProvenance(xml, inputFile);
+        writeWithProvenance(xml, inputFile, misaligned());
         Path outputFile = tempDirectory.resolve("output.lines");
         ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
 
@@ -401,7 +401,7 @@ class TrainingDataFormatTest {
         // ARRANGE //
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        writeWithProvenance(xml, inputFile);
+        writeWithProvenance(xml, inputFile, misaligned());
         Path outputFile = tempDirectory.resolve("output.lines");
         ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
 
@@ -464,29 +464,5 @@ class TrainingDataFormatTest {
         ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
         tagging.results.addAll(List.of(script));
         return tagging;
-    }
-
-    @SafeVarargs
-    private static Path writeLines(Path file, TrainingSequence<String>... sequences) throws IOException {
-        try (TrainingSequenceWriter<String> writer = new LineTrainingData().appendingWriter(file)) {
-            for (TrainingSequence<String> sequence : sequences) {
-                writer.write(sequence);
-            }
-        }
-        return file;
-    }
-
-    /**
-     * Writes one misaligned sequence to an XML file under a provenance header, and returns the header.
-     */
-    private static Provenance writeWithProvenance(XmlTrainingData<String> xml, Path file) throws IOException {
-        Provenance provenance = Provenance.builder()
-                .addSource(ProvenanceSource.builder("Portal").build())
-                .notes("Tagged by hand.")
-                .build();
-        try (TrainingSequenceWriter<String> writer = xml.writer(Files.newOutputStream(file), provenance)) {
-            writer.write(words(List.of("Smith,", "Jones"), List.of("NN", "NN")));
-        }
-        return provenance;
     }
 }

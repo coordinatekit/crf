@@ -87,7 +87,7 @@ public final class RetokenizeRunner {
      */
     private static int review(RetokenizeConfiguration configuration, ReviewerFactory factory, Terminal terminal)
             throws IOException {
-        RetokenizeReviewer.validateFreshPass(configuration.input(), configuration.output());
+        TrainingDataRewriter.validateFreshPass(configuration.input(), configuration.output());
         RetokenizeReviewer<?> reviewer = factory.create(configuration, terminal);
         reviewer.review(configuration.input(), configuration.output());
         return 0;
