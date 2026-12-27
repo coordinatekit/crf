@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.core.io;
 
+import org.coordinatekit.crf.core.CrfInputException;
+
 import java.io.IOException;
 import java.nio.file.Path;
 
@@ -27,6 +29,12 @@ import java.nio.file.Path;
  * as an XML prolog and root element); existing files are validated, their close marker is removed
  * if present, and subsequent writes are appended in place. The close marker is restored when the
  * returned writer is closed.
+ *
+ * <p>
+ * An implementation reports a file it cannot use with an unchecked exception that implements
+ * {@link CrfInputException}, such as {@link InvalidTrainingDataException}. Callers may rely on
+ * {@link TrainingSequenceWriter#flush()} to keep appended sequences in the file if the process dies
+ * before the writer is closed.
  *
  * @param <T> the type of tag used in training sequences
  * @see TrainingSequenceWriter

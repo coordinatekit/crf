@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.core.io;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.NullMarked;
 
@@ -32,12 +33,19 @@ import java.util.stream.Stream;
  * produce a stream of {@link TrainingSequence} objects that can be used to train CRF models.
  *
  * <p>
+ * An implementation reports a file it cannot use, such as a malformed one, with an unchecked
+ * exception that implements {@link CrfInputException}, thrown from {@code read} or from the
+ * returned stream. {@link InvalidTrainingDataException} is one such exception. Callers rely on the
+ * marker to tell a bad file from a defect in the program.
+ *
+ * <p>
  * The returned streams should be closed after use to release any underlying resources. When using
  * try-with-resources, the stream and any associated resources will be automatically closed.
  *
  * @param <T> the type of tag used in training sequences
  * @see XmlTrainingData
  */
+@FunctionalInterface
 @NullMarked
 public interface TrainingDataSequencer<T extends Comparable<T>> {
 

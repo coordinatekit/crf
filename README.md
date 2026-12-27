@@ -105,17 +105,17 @@ dependencies {
 ### 1. Define Your Features
 
 ```java
-public class MyFeatureExtractor implements FeatureExtractor<String> {
+public class MyFeatureExtractor implements FeatureExtractor {
     @Override
-    public List<String> extractFeatures(List<PositionedToken> tokens, int position) {
-        List<String> features = new ArrayList<>();
-        String token = tokens.get(position).token();
+    public Set<Feature> extractAt(Sequence<? extends PositionedToken> sequence, int position) {
+        Set<Feature> features = new HashSet<>();
+        String token = sequence.get(position).token();
 
-        features.add("TOKEN=" + token);
-        features.add("LOWER=" + token.toLowerCase());
+        features.add(Feature.createFeatureWithValue("TOKEN", token));
+        features.add(Feature.createFeatureWithValue("LOWER", token.toLowerCase()));
 
         if (Character.isUpperCase(token.charAt(0))) {
-            features.add("CAPITALIZED");
+            features.add(Feature.createFeature("CAPITALIZED"));
         }
 
         return features;
@@ -132,40 +132,44 @@ TagProvider<String> crfTagProvider = new StringTagProvider(
     "O"
 );
 
-// Load training data from XML
+// Read training data from XML
 XmlTrainingData<String> xml = new XmlTrainingData<>(crfTagProvider);
-
-List<TrainingSequence<String>> trainingData;
-try (Stream<TrainingSequence<String>> sequences = xml.read(Path.of("training.xml"))) {
-    trainingData = sequences.toList();
-}
 ```
 
 ### 3. Train a Model
 
 ```java
-FeatureExtractor<String> featureExtractor = new MyFeatureExtractor();
+FeatureExtractor featureExtractor = new MyFeatureExtractor();
 
-MalletCrfTrainerConfiguration config = MalletCrfTrainerConfiguration.builder()
-    .maxIterations(500)
-    .gaussianPriorVariance(1.0)
+MalletCrfTrainerConfiguration configuration = MalletCrfTrainerConfiguration.builder()
+    .iterations(500)
+    .gaussianVariance(1.0)
     .build();
 
-MalletCrfTrainer<String, String> trainer = new MalletCrfTrainer<>(
+MalletCrfTrainer<String> trainer = new MalletCrfTrainer<>(
     featureExtractor,
     crfTagProvider,
-    config
+    xml,
+    configuration
 );
 
-CrfTagger<String, String> tagger = trainer.train(trainingData);
+trainer.train(Path.of("training.xml"), Path.of("model.crf"));
 ```
 
 ### 4. Tag New Sequences
 
 ```java
-TaggedTokenization<String, String> result = tagger.tag("John works at Acme Corp");
+CrfTagger<String> tagger = new MalletCrfTagger<>(
+    featureExtractor,
+    CrfServices.featureFormat(),
+    Path.of("model.crf"),
+    crfTagProvider,
+    new WhitespaceTokenizer()
+);
 
-for (TaggedPositionedToken<String, String> token : result.taggedSequence()) {
+TaggedTokenization<String> result = tagger.tag("John works at Acme Corp");
+
+for (TaggedPositionedToken<String> token : result.taggedSequence()) {
     System.out.println(token.token() + " -> " + token.tag());
 }
 ```

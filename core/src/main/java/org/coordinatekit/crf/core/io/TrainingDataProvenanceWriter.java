@@ -33,6 +33,7 @@ import java.io.OutputStream;
  * @see TrainingDataProvenanceReader
  * @see XmlTrainingData
  */
+@FunctionalInterface
 @NullMarked
 public interface TrainingDataProvenanceWriter<T extends Comparable<T>> {
     /**

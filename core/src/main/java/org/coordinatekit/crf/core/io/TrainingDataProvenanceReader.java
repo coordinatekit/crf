@@ -34,6 +34,7 @@ import java.util.Optional;
  * @see TrainingDataProvenanceWriter
  * @see XmlTrainingData
  */
+@FunctionalInterface
 @NullMarked
 public interface TrainingDataProvenanceReader {
     /**
