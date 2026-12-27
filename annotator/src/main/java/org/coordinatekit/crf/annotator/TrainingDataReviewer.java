@@ -193,7 +193,9 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         }
 
         /**
-         * Sets the tag provider, whose {@link TagProvider#tags()} set defines the tag space.
+         * Sets the tag provider. The reviewer reads its {@link TagProvider#tags()} set only to reject an
+         * empty tag set in {@link #build()}. The tags offered to the user come from the tagging interface,
+         * and decoding is up to the training data format.
          *
          * @param tagProvider the tag provider
          * @return this builder
