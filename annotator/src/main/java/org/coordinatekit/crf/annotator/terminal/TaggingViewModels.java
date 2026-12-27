@@ -190,9 +190,8 @@ final class TaggingViewModels {
     /**
      * Formats {@code current}, appending {@code (was <original>)} when {@code showOriginal} is set.
      * Used for both per-token confidence and the total likelihood so a changed value shows alongside
-     * the one the model originally produced. Both values are formatted with
-     * {@link #formatConfidence(Double)}, so either renders the
-     * {@value TerminalDisplay#NULL_VALUE_PLACEHOLDER} placeholder when null.
+     * the value for the initial tags. Both values are formatted with {@link #formatConfidence(Double)},
+     * so either renders the {@value TerminalDisplay#NULL_VALUE_PLACEHOLDER} placeholder when null.
      *
      * @param current the current value, or null when none is available
      * @param original the original value to show in parentheses, or null when none is available
@@ -228,16 +227,10 @@ final class TaggingViewModels {
      *
      * <p>
      * Each token's confidence reflects its <em>currently selected</em> tag, looked up from the token's
-     * {@link AnnotatorToken#alternativeTagScores() alternative-tag scores} rather than the original
-     * best tag. Once a token's current tag diverges from its {@link AnnotatorToken#initialTag() initial
-     * tag}, the cell also shows the original value as {@code current (was original)}, and the
-     * low-confidence highlight follows the current value.
-     *
-     * <p>
-     * A row carries a suggestion when the token's top-scoring tag scores strictly higher than the
-     * {@link AnnotatorToken#initialConfidence() initial confidence}, and neither score is {@code null}.
-     * The comparison is against the initial tag and not the current one, so edits neither add, remove,
-     * nor change a suggestion.
+     * {@link AnnotatorToken#alternativeTagScores() alternative-tag scores} rather than its initial tag.
+     * Once a token's current tag diverges from its {@link AnnotatorToken#initialTag() initial tag}, the
+     * cell also shows the original value as {@code current (was original)}, and the low-confidence
+     * highlight follows the current value.
      *
      * <p>
      * The total-likelihood line is {@code null} (omitted) when {@code currentTotal} is {@code null},
@@ -277,18 +270,6 @@ final class TaggingViewModels {
             tagsChanged |= changed;
             Double current = token.alternativeTagScores().get(currentTag);
             boolean lowConfidence = current != null && current < threshold;
-            String suggestedTag = null;
-            String suggestedTagScore = null;
-            Iterator<Map.Entry<T, @Nullable Double>> scores = token.alternativeTagScores().entrySet().iterator();
-            if (scores.hasNext()) {
-                Map.Entry<T, @Nullable Double> top = scores.next();
-                Double topScore = top.getValue();
-                Double initialConfidence = token.initialConfidence();
-                if (topScore != null && initialConfidence != null && topScore > initialConfidence) {
-                    suggestedTag = tagToString(tagProvider, top.getKey());
-                    suggestedTagScore = formatConfidence(topScore);
-                }
-            }
             tokenRows.add(
                     new TaggingViewModel.TokenRow(
                             String.valueOf(index + 1),
@@ -296,8 +277,7 @@ final class TaggingViewModels {
                             tagToString(tagProvider, currentTag),
                             formatWithOriginal(current, token.initialConfidence(), changed),
                             lowConfidence,
-                            suggestedTag,
-                            suggestedTagScore
+                            suggestion(token, tagProvider)
                     )
             );
         }
@@ -327,6 +307,37 @@ final class TaggingViewModels {
                 totalLikelihoodText,
                 footerPrompt(sequence.featureAvailability(), effectiveView)
         );
+    }
+
+    /**
+     * Returns the model's suggestion for {@code token}, or {@code null} when it has none.
+     *
+     * <p>
+     * A token has a suggestion when its top-scoring tag scores strictly higher than the
+     * {@link AnnotatorToken#initialConfidence() initial confidence}, and neither score is {@code null}.
+     * The comparison is against the initial tag and not the current one, so edits neither add, remove,
+     * nor change a suggestion.
+     *
+     * @param token the token to compare
+     * @param tagProvider the tag provider used to render the suggested tag
+     * @param <T> the tag type
+     * @return the suggestion, or {@code null} when no tag outscores the initial tag
+     */
+    private static <T extends Comparable<T>> TaggingViewModel.@Nullable Suggestion suggestion(
+            AnnotatorToken<T> token,
+            TagProvider<T> tagProvider
+    ) {
+        Iterator<Map.Entry<T, @Nullable Double>> scores = token.alternativeTagScores().entrySet().iterator();
+        if (!scores.hasNext()) {
+            return null;
+        }
+        Map.Entry<T, @Nullable Double> top = scores.next();
+        Double topScore = top.getValue();
+        Double initialConfidence = token.initialConfidence();
+        if (topScore == null || initialConfidence == null || topScore <= initialConfidence) {
+            return null;
+        }
+        return new TaggingViewModel.Suggestion(tagToString(tagProvider, top.getKey()), formatConfidence(topScore));
     }
 
     /**

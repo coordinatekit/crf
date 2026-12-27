@@ -674,12 +674,19 @@ class TerminalTaggingInterfaceTest {
         assertTrue(
                 AttributedString.stripAnsi(firstScreen)
                         .lines()
-                        .anyMatch(line -> line.matches("##\\s+Token\\s+Tag\\s+Confidence\\s+Model\\s*")),
-                "expected the Model column header"
+                        .anyMatch(
+                                line -> line.matches(
+                                        "##\\s+Token\\s+Tag\\s+Confidence\\s+Model Tag\\s+Model Confidence\\s*"
+                                )
+                        ),
+                "expected the Model Tag and Model Confidence column headers"
         );
         String firstRow = thirdTokenRow(firstScreen);
         assertTrue(firstRow.contains(BOLD_YELLOW), "expected the disagreeing row to be highlighted");
-        assertTrue(AttributedString.stripAnsi(firstRow).endsWith("Verb 0.9700"), "expected the model suggestion");
+        assertTrue(
+                AttributedString.stripAnsi(firstRow).matches(".*\\sVerb\\s+0\\.9700\\s*"),
+                "expected the model suggestion"
+        );
 
         // The last sequence header in the output belongs to the sequence screen redrawn after the edit.
         String editedRow = thirdTokenRow(
@@ -687,7 +694,10 @@ class TerminalTaggingInterfaceTest {
         );
         assertFalse(editedRow.contains(BOLD_YELLOW), "expected the edited row not to be highlighted");
         assertTrue(editedRow.contains("0.9700 (was 0.0200)"), "expected the original confidence");
-        assertTrue(AttributedString.stripAnsi(editedRow).endsWith("Verb 0.9700"), "expected the suggestion to remain");
+        assertTrue(
+                AttributedString.stripAnsi(editedRow).matches(".*\\sVerb\\s+0\\.9700\\s*"),
+                "expected the suggestion to remain"
+        );
 
         assertEquals(TaggingAction.ACCEPT, interaction.result().action());
         assertEquals(

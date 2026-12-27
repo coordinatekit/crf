@@ -49,6 +49,14 @@ record TaggingViewModel(
     record FeatureRow(String number, String token, String featuresText) {}
 
     /**
+     * The model's preferred tag for a token whose initial tag it scores lower.
+     *
+     * @param tagText the suggested tag, as displayed
+     * @param confidenceText the formatted confidence of the suggested tag
+     */
+    record Suggestion(String tagText, String confidenceText) {}
+
+    /**
      * A token row: the row number, the token, its current tag, its confidence, whether the confidence
      * is below the highlight threshold, and the model's suggestion when it has one.
      *
@@ -57,10 +65,7 @@ record TaggingViewModel(
      * @param tagText the current tag, as displayed
      * @param confidenceText the formatted confidence, or a placeholder when absent
      * @param lowConfidence whether the row should be highlighted as low-confidence
-     * @param suggestedTag the model's higher-scoring tag, as displayed, or {@code null} when no tag
-     *        outscores the initial tag
-     * @param suggestedTagScore the formatted score of {@code suggestedTag}, or {@code null} when no tag
-     *        outscores the initial tag
+     * @param suggestion the model's suggestion, or {@code null} when no tag outscores the initial tag
      */
     record TokenRow(
             String number,
@@ -68,8 +73,7 @@ record TaggingViewModel(
             String tagText,
             String confidenceText,
             boolean lowConfidence,
-            @Nullable String suggestedTag,
-            @Nullable String suggestedTagScore
+            @Nullable Suggestion suggestion
     ) {}
 
     TaggingViewModel {

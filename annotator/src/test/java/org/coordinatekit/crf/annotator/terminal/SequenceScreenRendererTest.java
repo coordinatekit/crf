@@ -61,7 +61,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null, null)),
+                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 parameters.featureRows(),
                 null,
                 "PROMPT"
@@ -84,39 +84,46 @@ class SequenceScreenRendererTest {
         }
     }
 
-    record ModelColumnParameters(
+    record ModelColumnsParameters(
             String name,
             List<TaggingViewModel.TokenRow> tokenRows,
             String expectedHeader,
             List<String> expectedRows
     ) {}
 
-    static Stream<ModelColumnParameters> appendTo__modelColumn() {
+    static Stream<ModelColumnsParameters> appendTo__modelColumns() {
         return Stream.of(
-                new ModelColumnParameters(
+                new ModelColumnsParameters(
                         "omitted_without_suggestions",
                         List.of(
-                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null, null),
-                                new TaggingViewModel.TokenRow("2", "jumps", "NN", "0.0200", true, null, null)
+                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null),
+                                new TaggingViewModel.TokenRow("2", "jumps", "NN", "0.0200", true, null)
                         ),
                         "##  Token  Tag  Confidence",
                         List.of("1   The    DT   0.9900", "2   jumps  NN   0.0200")
                 ),
-                new ModelColumnParameters(
+                new ModelColumnsParameters(
                         "rendered_with_one_suggestion",
                         List.of(
-                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null, null),
-                                new TaggingViewModel.TokenRow("2", "jumps", "NN", "0.0200", true, "VB", "0.9700")
+                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null),
+                                new TaggingViewModel.TokenRow(
+                                        "2",
+                                        "jumps",
+                                        "NN",
+                                        "0.0200",
+                                        true,
+                                        new TaggingViewModel.Suggestion("VB", "0.9700")
+                                )
                         ),
-                        "##  Token  Tag  Confidence  Model",
-                        List.of("1   The    DT   0.9900", "2   jumps  NN   0.0200      VB 0.9700")
+                        "##  Token  Tag  Confidence  Model Tag  Model Confidence",
+                        List.of("1   The    DT   0.9900", "2   jumps  NN   0.0200      VB         0.9700")
                 )
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void appendTo__modelColumn(ModelColumnParameters parameters) {
+    void appendTo__modelColumns(ModelColumnsParameters parameters) {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The jumps",
@@ -142,8 +149,8 @@ class SequenceScreenRendererTest {
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
                 List.of(
-                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null, null),
-                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null, null)
+                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
+                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
                 ),
                 null,
                 null,
@@ -179,8 +186,8 @@ class SequenceScreenRendererTest {
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
                 List.of(
-                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null, null),
-                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null, null)
+                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
+                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
                 ),
                 null,
                 null,
@@ -215,7 +222,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null, null)),
+                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 null,
                 parameters.totalLikelihoodText(),
                 "PROMPT"

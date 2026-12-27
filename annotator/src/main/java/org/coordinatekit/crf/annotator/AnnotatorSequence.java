@@ -194,7 +194,8 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         }
 
         /**
-         * Sets the function that scores candidate taggings of this sequence.
+         * Sets the function that scores candidate taggings of this sequence. Only a sequence built from a
+         * tagger's output accepts one.
          *
          * @param probabilityFunction the scoring function, or {@code null} for none
          * @return this builder

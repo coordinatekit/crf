@@ -189,8 +189,8 @@ class TaggingViewModelsTest {
         assertEquals("Sequence 1 of 1: The fox", viewModel.headerLine());
         assertEquals(
                 List.of(
-                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null, null),
-                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null, null)
+                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
+                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
                 ),
                 viewModel.tokenRows()
         );
@@ -286,7 +286,14 @@ class TaggingViewModelsTest {
         // ASSERT //
         assertEquals(
                 List.of(
-                        new TaggingViewModel.TokenRow("1", "jumps", "VB", "0.9700 (was 0.0200)", false, "VB", "0.9700")
+                        new TaggingViewModel.TokenRow(
+                                "1",
+                                "jumps",
+                                "VB",
+                                "0.9700 (was 0.0200)",
+                                false,
+                                new TaggingViewModel.Suggestion("VB", "0.9700")
+                        )
                 ),
                 viewModel.tokenRows()
         );
@@ -321,8 +328,7 @@ class TaggingViewModelsTest {
             String name,
             Map<String, Double> scores,
             String storedTag,
-            @Nullable String expectedSuggestedTag,
-            @Nullable String expectedSuggestedTagScore,
+            TaggingViewModel.@Nullable Suggestion expectedSuggestion,
             boolean expectedLowConfidence
     ) {}
 
@@ -332,27 +338,18 @@ class TaggingViewModelsTest {
                         "model_disagrees",
                         scoreMap("VB", 0.97, "NN", 0.02),
                         "NN",
-                        "VB",
-                        "0.9700",
+                        new TaggingViewModel.Suggestion("VB", "0.9700"),
                         true
                 ),
                 new SuggestionParameters(
                         "unknown_stored_tag",
                         scoreMap("DT", 0.9, "NN", 0.1),
                         "VB",
-                        "DT",
-                        "0.9000",
+                        new TaggingViewModel.Suggestion("DT", "0.9000"),
                         true
                 ),
-                new SuggestionParameters(
-                        "tie_with_the_top_score",
-                        scoreMap("NN", 0.5, "VB", 0.5),
-                        "VB",
-                        null,
-                        null,
-                        true
-                ),
-                new SuggestionParameters("no_disagreement", scoreMap("DT", 0.9, "NN", 0.1), "DT", null, null, false)
+                new SuggestionParameters("tie_with_the_top_score", scoreMap("NN", 0.5, "VB", 0.5), "VB", null, true),
+                new SuggestionParameters("no_disagreement", scoreMap("DT", 0.9, "NN", 0.1), "DT", null, false)
         );
     }
 
@@ -376,8 +373,7 @@ class TaggingViewModelsTest {
 
         // ASSERT //
         TaggingViewModel.TokenRow row = viewModel.tokenRows().getFirst();
-        assertEquals(parameters.expectedSuggestedTag(), row.suggestedTag());
-        assertEquals(parameters.expectedSuggestedTagScore(), row.suggestedTagScore());
+        assertEquals(parameters.expectedSuggestion(), row.suggestion());
         assertEquals(parameters.expectedLowConfidence(), row.lowConfidence());
     }
 

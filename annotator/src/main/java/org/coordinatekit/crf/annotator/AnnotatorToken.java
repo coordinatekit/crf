@@ -28,14 +28,14 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * A view-model entry for a single token within an {@link AnnotatorSequence}.
+ * A single token within an {@link AnnotatorSequence}.
  *
  * <p>
  * Carries the per-token data the user-interface needs: the raw token string, its extracted feature
  * set, the starting tag and confidence to show, and the full set of alternative tags with their
  * scores. The {@link #initialConfidence() initialConfidence} and the values of
- * {@link #alternativeTagScores() alternativeTagScores} may be {@code null} when no model produced a
- * prediction for that token (or tag).
+ * {@link #alternativeTagScores() alternativeTagScores} are {@code null} when no model scored the
+ * token. When a model did, a starting tag it does not know has a score of {@code 0.0}.
  *
  * @param <T> the tag type
  */
