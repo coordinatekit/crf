@@ -416,7 +416,7 @@ class RetokenizeReviewerTest {
                 .build();
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        try (TrainingSequenceWriter<String> writer = xml.creatingWriter(inputFile, provenance)) {
+        try (TrainingSequenceWriter<String> writer = xml.writer(Files.newOutputStream(inputFile), provenance)) {
             writer.write(words(List.of("Smith,", "Jones"), List.of("NN", "NN")));
         }
         Path outputFile = tempDirectory.resolve("output.xml");

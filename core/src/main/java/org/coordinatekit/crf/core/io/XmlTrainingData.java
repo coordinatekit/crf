@@ -103,10 +103,9 @@ import java.util.stream.StreamSupport;
  *
  * <p>
  * A file may carry one {@code <crf:Provenance>} header, the first child of the root, recording
- * where its data came from. {@link #readProvenance(InputStream)} reads it,
- * {@link #readProvenanceStrictly(InputStream)} also rejects a header that is misplaced or repeated,
- * {@link #writer(OutputStream, Provenance)} and {@link #creatingWriter(Path, Provenance)} write it
- * into a new document, and {@link #read(InputStream)} ignores it:
+ * where its data came from. {@link #readProvenance(InputStream)} reads it and rejects a header that
+ * is misplaced or repeated, {@link #writer(OutputStream, Provenance)} writes it into a new
+ * document, and {@link #read(InputStream)} ignores it:
  *
  * <pre>
  * {@code
@@ -128,13 +127,17 @@ import java.util.stream.StreamSupport;
  *
  * @param <T> the type of tag used in training sequences
  * @see TrainingDataAppender
+ * @see TrainingDataProvenanceReader
+ * @see TrainingDataProvenanceWriter
  * @see TrainingDataSequencer
+ * @see TrainingDataStreamer
  * @see TrainingDataValidator
  * @see TrainingSchemaGenerator
  */
 @NullMarked
-public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataAppender<T>, TrainingDataSequencer<T>,
-        TrainingDataStreamer<T>, TrainingDataValidator, TrainingSchemaGenerator {
+public class XmlTrainingData<T extends Comparable<T>>
+        implements TrainingDataAppender<T>, TrainingDataProvenanceReader, TrainingDataProvenanceWriter<T>,
+        TrainingDataSequencer<T>, TrainingDataStreamer<T>, TrainingDataValidator, TrainingSchemaGenerator {
 
     /**
      * Collects validation problems instead of aborting on the first one, so a single
@@ -653,7 +656,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
     @Override
     public TrainingSequenceWriter<T> appendingWriter(Path output) throws IOException {
         if (isAbsentOrEmpty(output)) {
-            return openNewFile(output, openDocumentBytes);
+            return openNewFile(output);
         }
 
         validateAppendable(output, configuration.rootElementName());
@@ -681,28 +684,6 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                     new IOException(e)
             );
         }
-    }
-
-    /**
-     * Opens a training sequence writer on a new file that starts with a provenance header.
-     *
-     * <p>
-     * The file must be missing or empty, because this method never changes an existing header. To add
-     * sequences to a file that already has content, keeping whatever header it holds, use
-     * {@link #appendingWriter(Path)}.
-     *
-     * @param output the path of the training data file to create
-     * @param provenance the header to write
-     * @return a writer positioned after the header
-     * @throws IOException if the file already has content, which leaves it unmodified, or if it cannot
-     *         be opened or written
-     * @throws NullPointerException if the file is missing or empty and provenance is null
-     */
-    public TrainingSequenceWriter<T> creatingWriter(Path output, Provenance provenance) throws IOException {
-        if (!isAbsentOrEmpty(output)) {
-            throw new IOException("Cannot add a provenance header to '" + output + "': the file already has content.");
-        }
-        return openNewFile(output, openDocumentWithHeader(provenance));
     }
 
     /**
@@ -1089,21 +1070,21 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
     }
 
     /**
-     * Creates or truncates a file and opens a writer that starts it with the given bytes.
+     * Creates or truncates a file and opens a writer that starts it with the prolog and root opening
+     * tag.
      *
      * @param output the path of the file
-     * @param prolog the bytes that start the document
      * @return a writer that owns the file's stream
      * @throws IOException if the file cannot be opened or written
      */
-    private TrainingSequenceWriter<T> openNewFile(Path output, byte[] prolog) throws IOException {
+    private TrainingSequenceWriter<T> openNewFile(Path output) throws IOException {
         OutputStream stream = Files.newOutputStream(
                 output,
                 StandardOpenOption.CREATE,
                 StandardOpenOption.WRITE,
                 StandardOpenOption.TRUNCATE_EXISTING
         );
-        return openWriterClosingOnFailure(stream, prolog);
+        return openWriterClosingOnFailure(stream, openDocumentBytes);
     }
 
     /**
@@ -1187,68 +1168,31 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
     }
 
     /**
-     * Reads the provenance header of a training data document.
+     * {@inheritDoc}
      *
      * <p>
-     * Only the root's first child element is examined, and parsing stops once the header closes. A
-     * large file is therefore cheap to query, and a file that lacks its root close tag is still
-     * readable when the root has a child element. The header's elements are matched by local name in
-     * any namespace. The order of its children is left to {@link #validate(InputStream)} to check.
-     * {@link #readProvenanceStrictly(InputStream)} also examines the root's later children.
+     * The header must be the root's first child, and the document must be complete through its root
+     * close tag. The header's elements are matched by local name in any namespace. The order of its
+     * children is left to {@link #validate(InputStream)} to check.
+     *
+     * <p>
+     * The whole document is read, so the cost grows with its size. A file that an interrupted session
+     * left without its root close tag is rejected until {@link #appendingWriter(Path)} has resumed and
+     * closed it.
      *
      * <p>
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
      * declaration is rejected.
      *
-     * <p>
-     * The input stream is left open for the caller to close. The parser reads ahead, so the position it
-     * is left at is unspecified.
-     *
-     * @param input the input stream to read the document from
-     * @return the header, or an empty optional if the root's first child is not a {@code Provenance}
-     *         element
-     * @throws InvalidTrainingDataException if the document cannot be parsed up to the end of the
-     *         header, carries a DOCTYPE declaration, or has a header with an unknown or duplicate
-     *         element, a source without a name, an element nested in a text value, an unparseable date,
-     *         stray text, an unexpected attribute, or a character that XML 1.0 does not allow
+     * @throws InvalidTrainingDataException if the document is not well-formed XML through its root
+     *         close tag, carries a {@code DOCTYPE} declaration, has a header that is misplaced or
+     *         repeated, or has a header with an unknown or duplicate element, a source without a name,
+     *         an element nested in a text value, an unparseable date, stray text, an unexpected
+     *         attribute, or a character that XML 1.0 does not allow
      * @throws UncheckedIOException if the document cannot be read
      */
+    @Override
     public Optional<Provenance> readProvenance(InputStream input) {
-        return readProvenanceHeader(input, false);
-    }
-
-    /**
-     * Reads the provenance header of a training data file.
-     *
-     * <p>
-     * This reads as {@link #readProvenance(InputStream)} does and closes the file before returning.
-     *
-     * @param path the path to the training data file
-     * @return the header, or an empty optional if the file has none
-     * @throws IOException if the file cannot be opened or closed
-     * @throws InvalidTrainingDataException if the file or its header is malformed
-     * @throws UncheckedIOException if a read from the open file fails
-     */
-    public Optional<Provenance> readProvenance(Path path) throws IOException {
-        try (InputStream input = Files.newInputStream(path)) {
-            return readProvenance(input);
-        }
-    }
-
-    /**
-     * Reads the provenance header from the root's first child element.
-     *
-     * @param input the input stream to read the document from, which is left open
-     * @param checkLaterChildren whether to read on to the root close tag and reject a
-     *        {@code Provenance} element among the later children
-     * @return the header, or an empty optional if the root's first child is not a {@code Provenance}
-     *         element
-     * @throws InvalidTrainingDataException if the document cannot be parsed as far as it is read,
-     *         carries a DOCTYPE declaration, has a malformed header, or fails the check of the later
-     *         children
-     * @throws UncheckedIOException if the document cannot be read
-     */
-    private static Optional<Provenance> readProvenanceHeader(InputStream input, boolean checkLaterChildren) {
         try {
             XMLStreamReader reader = newHardenedInputFactory().createXMLStreamReader(input);
             try {
@@ -1265,60 +1209,13 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
                 boolean hasHeader = PROVENANCE_ELEMENT_NAME.equals(reader.getLocalName());
                 Optional<Provenance> header = hasHeader ? Optional.of(XmlProvenance.parseProvenance(reader))
                         : Optional.empty();
-                if (checkLaterChildren) {
-                    XmlProvenance.checkNoLaterHeader(reader, hasHeader);
-                }
+                XmlProvenance.checkNoLaterHeader(reader, hasHeader);
                 return header;
             } finally {
                 closeReader(reader);
             }
         } catch (XMLStreamException e) {
             throw readFailure(e);
-        }
-    }
-
-    /**
-     * Reads the provenance header of a training data document, rejecting a header that is misplaced or
-     * repeated.
-     *
-     * <p>
-     * Every child of the root is examined, so this suits a caller that rewrites the document and would
-     * otherwise lose a header that {@link #readProvenance(InputStream)} does not see. The document must
-     * be complete through its root close tag.
-     *
-     * <p>
-     * The input stream is left open for the caller to close. The parser reads ahead, so the position it
-     * is left at is unspecified.
-     *
-     * @param input the input stream to read the document from
-     * @return the header, or an empty optional if the document has none
-     * @throws InvalidTrainingDataException if {@link #readProvenance(InputStream)} would reject the
-     *         document, the header is not the root's first child, there is a second header, or the XML
-     *         is malformed before the root closes
-     * @throws UncheckedIOException if the document cannot be read
-     */
-    public Optional<Provenance> readProvenanceStrictly(InputStream input) {
-        return readProvenanceHeader(input, true);
-    }
-
-    /**
-     * Reads the provenance header of a training data file, rejecting a header that is misplaced or
-     * repeated.
-     *
-     * <p>
-     * This reads as {@link #readProvenanceStrictly(InputStream)} does and closes the file before
-     * returning.
-     *
-     * @param path the path to the training data file
-     * @return the header, or an empty optional if the file has none
-     * @throws IOException if the file cannot be opened or closed
-     * @throws InvalidTrainingDataException if the file or its header is malformed, or the header is
-     *         misplaced or repeated
-     * @throws UncheckedIOException if a read from the open file fails
-     */
-    public Optional<Provenance> readProvenanceStrictly(Path path) throws IOException {
-        try (InputStream input = Files.newInputStream(path)) {
-            return readProvenanceStrictly(input);
         }
     }
 
@@ -1504,6 +1401,7 @@ public class XmlTrainingData<T extends Comparable<T>> implements TrainingDataApp
      * @throws IOException if writing the document prolog, root element, or header fails
      * @throws NullPointerException if provenance is null
      */
+    @Override
     public TrainingSequenceWriter<T> writer(OutputStream output, Provenance provenance) throws IOException {
         return startDocument(output, openDocumentWithHeader(provenance));
     }

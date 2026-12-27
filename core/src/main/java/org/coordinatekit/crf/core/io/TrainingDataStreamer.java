@@ -45,7 +45,8 @@ public interface TrainingDataStreamer<T extends Comparable<T>> {
      *
      * <p>
      * The output is a valid document only after {@link TrainingSequenceWriter#close()} returns. The
-     * returned writer takes ownership of the stream and closes it on {@code close()}.
+     * returned writer takes ownership of the stream and closes it on {@code close()}. If this method
+     * throws, the stream is left open for the caller to close.
      *
      * @param output the output stream to write training data to
      * @return a writer positioned to emit new sequences

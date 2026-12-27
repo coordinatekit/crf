@@ -23,12 +23,15 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Where the data in a training data file came from: its sources and free-form notes.
+ * Where the data in a training data document came from: its sources and free-form notes.
  *
  * <p>
- * {@link XmlTrainingData} stores this as the {@code <crf:Provenance>} header of a file. The header
- * is for people reading the file, and training never consumes it. Both parts are optional, so an
- * empty provenance is legal. Instances are immutable and constructed through {@link #builder()}:
+ * A training data format that supports provenance records it through
+ * {@link TrainingDataProvenanceWriter} and reads it back through
+ * {@link TrainingDataProvenanceReader}. {@link XmlTrainingData} is the format that supports it
+ * today. Provenance is for people reading the data, and training never consumes it. Both parts are
+ * optional, so an empty provenance is legal. Instances are immutable and constructed through
+ * {@link #builder()}:
  *
  * <pre>
  * <code>
@@ -40,7 +43,8 @@ import java.util.Objects;
  * </pre>
  *
  * @see ProvenanceSource
- * @see XmlTrainingData#readProvenance(java.io.InputStream)
+ * @see TrainingDataProvenanceReader
+ * @see TrainingDataProvenanceWriter
  */
 @NullMarked
 public final class Provenance {
