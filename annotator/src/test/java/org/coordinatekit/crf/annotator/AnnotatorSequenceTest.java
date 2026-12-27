@@ -45,6 +45,7 @@ import java.util.stream.Stream;
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 
@@ -183,6 +184,38 @@ class AnnotatorSequenceTest {
         // ASSERT //
         assertEquals(Set.of(createFeature("k1")), sequence.tokens().getFirst().features());
         assertEquals(Set.of(createFeature("v1")), sequence.tokens().getFirst().verboseFeatures());
+    }
+
+    @Test
+    void builder__defensivelyCopiesInitialTags() {
+        // ARRANGE //
+        List<TestTag> initialTags = new ArrayList<>(List.of(TestTag.BETA));
+        AnnotatorSequence.Builder<TestTag> builder = AnnotatorSequence.builder(singleTokenTaggedSequence())
+                .position(1, 1)
+                .initialTags(initialTags);
+
+        // ACT //
+        initialTags.set(0, TestTag.GAMMA);
+        AnnotatorSequence<TestTag> sequence = builder.build();
+
+        // ASSERT //
+        assertEquals(TestTag.BETA, sequence.tokens().getFirst().initialTag());
+    }
+
+    @Test
+    void builder__defensivelyCopiesTokens() {
+        // ARRANGE //
+        List<String> tokens = new ArrayList<>(List.of("a"));
+        AnnotatorSequence.Builder<TestTag> builder = AnnotatorSequence
+                .builder(tokens, new TestTagProvider(TestTag.values()))
+                .position(1, 1);
+
+        // ACT //
+        tokens.set(0, "late");
+        AnnotatorSequence<TestTag> sequence = builder.build();
+
+        // ASSERT //
+        assertEquals("a", sequence.tokens().getFirst().token());
     }
 
     @SuppressWarnings({"DataFlowIssue", "NullAway"})
@@ -396,6 +429,28 @@ class AnnotatorSequenceTest {
         assertEquals(parameters.initialTag(), token.initialTag());
         assertEquals(parameters.expectedInitialConfidence(), token.initialConfidence());
         assertEquals(parameters.expectedScores(), List.copyOf(token.alternativeTagScores().entrySet()));
+    }
+
+    @Test
+    void builder__initialTagsAddUnknownTagToItsTokenOnly() {
+        // ARRANGE //
+        TestTagProvider tagProvider = new TestTagProvider(TestTag.ALPHA, TestTag.GAMMA);
+
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(List.of("a", "b"), tagProvider)
+                .position(1, 1)
+                .initialTags(List.of(TestTag.BETA, TestTag.ALPHA))
+                .build();
+
+        // ASSERT //
+        assertEquals(
+                List.of(TestTag.ALPHA, TestTag.BETA, TestTag.GAMMA),
+                List.copyOf(sequence.tokens().getFirst().alternativeTagScores().keySet())
+        );
+        assertEquals(
+                List.of(TestTag.ALPHA, TestTag.GAMMA),
+                List.copyOf(sequence.tokens().get(1).alternativeTagScores().keySet())
+        );
     }
 
     record InitialTagsWithoutTaggerParameters(
@@ -655,6 +710,29 @@ class AnnotatorSequenceTest {
         assertEquals(parameters.expectedEqual(), baseline.toString().equals(parameters.other().toString()));
     }
 
+    record EqualsNullOrOtherTypeParameters(String name, Object value, @Nullable Object other) {}
+
+    static Stream<EqualsNullOrOtherTypeParameters> equals__nullOrOtherType() {
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(singleTokenTaggedSequence())
+                .position(1, 1)
+                .build();
+        AnnotatorToken<TestTag> token = sequence.tokens().getFirst();
+        return Stream.of(
+                new EqualsNullOrOtherTypeParameters("annotatorSequence_null", sequence, null),
+                new EqualsNullOrOtherTypeParameters("annotatorSequence_otherType", sequence, "a"),
+                new EqualsNullOrOtherTypeParameters("annotatorToken_null", token, null),
+                new EqualsNullOrOtherTypeParameters("annotatorToken_otherType", token, "a")
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void equals__nullOrOtherType(EqualsNullOrOtherTypeParameters parameters) {
+        // ACT + ASSERT //
+        // The value goes first so that its own equals method is the one called.
+        assertNotEquals(parameters.value(), parameters.other());
+    }
+
     private static AnnotatorSequence<TestTag> immutableFeaturedSequence() {
         return AnnotatorSequence.builder(List.of("a"), new TestTagProvider(TestTag.values()))
                 .position(1, 1)
@@ -690,6 +768,23 @@ class AnnotatorSequenceTest {
         assertEquals(1.0, withScorer.probabilityOf(tags));
         Assertions.assertNull(withoutScorer.probabilityOf(tags));
         Assertions.assertNull(noTagger.probabilityOf(tags));
+    }
+
+    @Test
+    void probabilityOf__scoresInitialTags() {
+        // ARRANGE //
+        ToDoubleFunction<List<TestTag>> probabilityFunction = tags -> tags.equals(List.of(TestTag.BETA)) ? 0.25 : 0.75;
+
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(singleTokenTaggedSequence())
+                .position(1, 1)
+                .initialTags(List.of(TestTag.BETA))
+                .probabilityFunction(probabilityFunction)
+                .build();
+
+        // ASSERT //
+        List<TestTag> initialTags = sequence.tokens().stream().map(AnnotatorToken::initialTag).toList();
+        assertEquals(0.25, sequence.probabilityOf(initialTags));
     }
 
     private static TaggedSequence<TestTag> singleTokenTaggedSequence() {
