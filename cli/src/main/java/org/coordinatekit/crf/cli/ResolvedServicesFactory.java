@@ -25,6 +25,7 @@ import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.configuration.AssembledFeatureExtractors;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfiguration;
+import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
@@ -55,6 +56,10 @@ import java.util.function.Function;
  * could at worst mis-render features, never throw. The only residual risk is a non-conformant
  * {@link org.coordinatekit.crf.core.tag.CrfTaggerLoader} that ignores those arguments instead of
  * building the tagger over them.
+ *
+ * <p>
+ * The {@code crf} command reads and writes XML only, so both assemblers give their builder an
+ * {@link XmlTrainingData}.
  */
 @NullMarked
 final class ResolvedServicesFactory {
@@ -109,6 +114,7 @@ final class ResolvedServicesFactory {
         TagProvider tagProvider = resolvedServices.tagProvider();
         return Annotator.builder()
                 .tagProvider(tagProvider)
+                .trainingData(new XmlTrainingData(tagProvider))
                 .taggingInterface(taggingInterface)
                 .terminal(terminal)
                 .tokenizer(resolvedServices.tokenizer())
@@ -239,6 +245,7 @@ final class ResolvedServicesFactory {
         TagProvider tagProvider = resolvedServices.tagProvider();
         return RetokenizeReviewer.builder()
                 .tagProvider(tagProvider)
+                .trainingData(new XmlTrainingData(tagProvider))
                 .taggingInterface(taggingInterface)
                 .terminal(terminal)
                 .tokenizer(resolvedServices.tokenizer())

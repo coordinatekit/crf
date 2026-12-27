@@ -42,10 +42,10 @@ import java.util.Objects;
  * {@link TerminalSupport}.
  *
  * <p>
- * The {@code reviewerFactory} wires the typed beans (tag provider, tokenizer, feature extractor,
- * optional CRF tagger) into a {@link RetokenizeReviewer}, wiring the <em>same tokenizer</em> into
- * both the reviewer and any {@link org.coordinatekit.crf.core.tag.CrfTagger CrfTagger}, as
- * {@link RetokenizeReviewer}'s contract requires.
+ * The {@code reviewerFactory} wires the typed beans (tag provider, training data format, tokenizer,
+ * feature extractor, optional CRF tagger) into a {@link RetokenizeReviewer}, wiring the <em>same
+ * tokenizer</em> into both the reviewer and any {@link org.coordinatekit.crf.core.tag.CrfTagger
+ * CrfTagger}, as {@link RetokenizeReviewer}'s contract requires.
  *
  * <p>
  * Exit codes:
@@ -60,8 +60,8 @@ import java.util.Objects;
 @NullMarked
 public final class RetokenizeRunner {
     /**
-     * Factory that wires the typed beans (tag provider, tokenizer, feature extractor, optional CRF
-     * tagger) into a {@link RetokenizeReviewer}.
+     * Factory that wires the typed beans (tag provider, training data format, tokenizer, feature
+     * extractor, optional CRF tagger) into a {@link RetokenizeReviewer}.
      */
     @FunctionalInterface
     public interface ReviewerFactory {

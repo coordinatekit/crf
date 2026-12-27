@@ -30,6 +30,11 @@ import java.io.OutputStream;
  * Unlike {@link TrainingDataAppender}, this interface targets caller-owned streams and does not
  * support resuming a partially written document; each call produces a new document from the start.
  *
+ * <p>
+ * Callers may rely on {@link TrainingSequenceWriter#flush()} to push written sequences to the
+ * output stream, so that they are not lost in a buffer if the process dies before the writer is
+ * closed.
+ *
  * @param <T> the type of tag used in training sequences
  * @see TrainingSequenceWriter
  * @see XmlTrainingData

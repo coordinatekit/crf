@@ -85,7 +85,7 @@ public final class RetokenizeConfiguration {
         }
 
         /**
-         * Sets the path to the XML training-data file to review.
+         * Sets the path to the training data file to review.
          *
          * @param input the input file path
          * @return this builder
@@ -107,7 +107,7 @@ public final class RetokenizeConfiguration {
         }
 
         /**
-         * Sets the path to the XML output file; must be absent or empty, and must differ from the input.
+         * Sets the path to the output file; must be absent or empty, and must differ from the input.
          *
          * @param output the output file path
          * @return this builder
@@ -165,7 +165,7 @@ public final class RetokenizeConfiguration {
     }
 
     /**
-     * Returns the path to the XML training-data file to review.
+     * Returns the path to the training data file to review.
      *
      * @return the input file path
      */
@@ -185,7 +185,7 @@ public final class RetokenizeConfiguration {
     }
 
     /**
-     * Returns the path to the XML output file; must be absent or empty, and must differ from the input.
+     * Returns the path to the output file; must be absent or empty, and must differ from the input.
      *
      * @return the output file path
      */

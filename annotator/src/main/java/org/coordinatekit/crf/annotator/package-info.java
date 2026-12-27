@@ -18,9 +18,9 @@
  *
  * <p>
  * The {@link org.coordinatekit.crf.annotator.Annotator} ties together the I/O surface from
- * {@code core} (tokenization, the XML training-data appender) with the
+ * {@code core} (tokenization, the training data format interfaces) with the
  * {@link org.coordinatekit.crf.annotator.TaggingInterface} presentation contract, walking an input
- * file line-by-line and persisting each accepted sequence to the output XML file. The default
+ * file line-by-line and persisting each accepted sequence to the output file. The default
  * presentation implementation is
  * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
  * JLine terminal and lives in the {@code terminal} subpackage.

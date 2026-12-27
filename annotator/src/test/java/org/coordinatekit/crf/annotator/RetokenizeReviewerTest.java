@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
@@ -48,9 +49,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,6 +56,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertMessageContains;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertUntokenizableWarning;
@@ -124,26 +123,6 @@ class RetokenizeReviewerTest {
             String expectedSubstring
     ) {}
 
-    private static final class ScriptedTaggingInterface<T extends Comparable<T>> implements TaggingInterface<T> {
-        final List<AnnotatorSequence<T>> presented = new ArrayList<>();
-        final Deque<TaggingResult<T>> results = new ArrayDeque<>();
-
-        @Override
-        public TaggingResult<T> present(AnnotatorSequence<T> sequence) {
-            presented.add(sequence);
-            if (results.isEmpty()) {
-                throw new AssertionError(
-                        "ScriptedTaggingInterface exhausted: no scripted result for presentation " + presented.size()
-                );
-            }
-            return results.removeFirst();
-        }
-    }
-
-    private static TaggingResult<String> accept(String... tags) {
-        return taggingResult(ACCEPT, List.of(tags));
-    }
-
     @SuppressWarnings("SequencedCollectionMethodCanBeUsed")
     @Test
     void aligned__copiedThroughUnchanged(@TempDir Path tempDirectory) throws Exception {
@@ -172,6 +151,7 @@ class RetokenizeReviewerTest {
         assertEquals("a lazy dog", written.get(1).surface());
     }
 
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
     static Stream<BuilderExceptionParameters> builder__exception() {
         return Stream.of(
                 new BuilderExceptionParameters(
@@ -228,6 +208,56 @@ class RetokenizeReviewerTest {
                                         + " `tags()` returns a value on `%s`.",
                                 StringTagProvider.class.getName()
                         )
+                ),
+                new BuilderExceptionParameters(
+                        "no_trainingDataSequencer",
+                        () -> builderWithoutTrainingData().trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataSequencer must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "no_trainingDataStreamer",
+                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataStreamer must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "streamer_cannot_write_provenance",
+                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .trainingDataStreamer(new LineTrainingData())
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::read` as the sequencer to drop provenance"
+                ),
+                new BuilderExceptionParameters(
+                        "streamer_replaced_after_shortcut",
+                        () -> builderWithoutTrainingData().trainingData(new XmlTrainingData<>(TAG_PROVIDER))
+                                .trainingDataStreamer(new LineTrainingData())
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::read` as the sequencer to drop provenance"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingData",
+                        () -> RetokenizeReviewer.<String>builder().trainingData(null),
+                        NullPointerException.class,
+                        "trainingData must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingDataSequencer",
+                        () -> RetokenizeReviewer.<String>builder().trainingDataSequencer(null),
+                        NullPointerException.class,
+                        "trainingDataSequencer must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_trainingDataStreamer",
+                        () -> RetokenizeReviewer.<String>builder().trainingDataStreamer(null),
+                        NullPointerException.class,
+                        "trainingDataStreamer must not be null"
                 )
         );
     }
@@ -240,6 +270,14 @@ class RetokenizeReviewerTest {
 
         // ASSERT //
         assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    private static RetokenizeReviewer.Builder<String> builderWithoutTrainingData() throws IOException {
+        return RetokenizeReviewer.<String>builder()
+                .tagProvider(TAG_PROVIDER)
+                .taggingInterface(new ScriptedTaggingInterface<>())
+                .terminal(quietTerminal())
+                .tokenizer(new PunctuationTokenizer());
     }
 
     /**
@@ -532,6 +570,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = capturingTerminal(captured)) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(tagging)
                     .terminal(terminal)
                     .tokenizer(commaRejectingTokenizer(new ComponentInputException(parameters.message())))
@@ -579,6 +618,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(new ScriptedTaggingInterface<>())
                     .terminal(terminal)
                     .tokenizer(throwingTokenizer(parameters.failure()))
@@ -634,6 +674,7 @@ class RetokenizeReviewerTest {
     private static RetokenizeReviewer<String> reviewerWith(TaggingInterface<String> tagging, Terminal terminal) {
         return RetokenizeReviewer.<String>builder()
                 .tagProvider(TAG_PROVIDER)
+                .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                 .taggingInterface(tagging)
                 .terminal(terminal)
                 .tokenizer(new PunctuationTokenizer())
@@ -721,6 +762,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = capturingTerminal(captured)) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)
@@ -761,6 +803,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(new ScriptedTaggingInterface<>())
                     .terminal(terminal)
@@ -793,6 +836,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)
@@ -834,6 +878,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)
@@ -882,6 +927,7 @@ class RetokenizeReviewerTest {
         try (Terminal terminal = capturingTerminal(captured)) {
             RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .tagger(tagger)
                     .taggingInterface(tagging)
                     .terminal(terminal)

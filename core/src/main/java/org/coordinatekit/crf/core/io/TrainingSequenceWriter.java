@@ -31,7 +31,8 @@ import java.io.IOException;
  * previously written sequences durable, and must invoke {@link #close()} to finalize the output.
  *
  * <p>
- * Specific implementations document their durability guarantees with respect to {@link #flush()}.
+ * Every implementation's {@link #flush()} hands previously written sequences to the destination.
+ * Specific implementations document any durability guarantee beyond that.
  *
  * @param <T> the type of tag used in training sequences
  * @see XmlTrainingData
@@ -56,8 +57,11 @@ public interface TrainingSequenceWriter<T extends Comparable<T>> extends AutoClo
      * the same destination.
      *
      * <p>
-     * The exact durability guarantee provided by {@code flush} is implementation-defined; see the
-     * factory method that produced this writer for details.
+     * An implementation must pass every previously written sequence on to the destination before this
+     * method returns, so that they remain there if the process dies without calling {@link #close()}.
+     * The document may still lack its closing marker. Whether the sequences also survive an operating
+     * system crash or a power loss is implementation-defined; see the factory method that produced this
+     * writer for details.
      *
      * @throws IOException if an error occurs while flushing
      */

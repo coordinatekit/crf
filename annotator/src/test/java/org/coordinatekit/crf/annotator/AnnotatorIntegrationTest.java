@@ -20,6 +20,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
+import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.jline.terminal.Terminal;
@@ -114,6 +115,7 @@ class AnnotatorIntegrationTest {
                     .build();
             Annotator<String> annotator = Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(ui)
                     .terminal(terminal)
                     .tokenizer(new WhitespaceTokenizer())

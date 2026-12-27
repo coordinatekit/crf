@@ -44,7 +44,9 @@ import java.io.IOException;
 import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +54,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
+import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -121,6 +125,35 @@ public final class AnnotatorTestSupport {
     }
 
     /**
+     * A tagging interface that answers each presentation with the next of its {@link #results}, and
+     * records what it was asked to present.
+     */
+    public static final class ScriptedTaggingInterface<T extends Comparable<T>> implements TaggingInterface<T> {
+        final List<AnnotatorSequence<T>> presented = new ArrayList<>();
+        final Deque<TaggingResult<T>> results = new ArrayDeque<>();
+
+        /** Thrown once, by the first presentation after the scripted results run out. */
+        @Nullable
+        RuntimeException throwAfterScriptedResults;
+
+        @Override
+        public TaggingResult<T> present(AnnotatorSequence<T> sequence) {
+            presented.add(sequence);
+            if (!results.isEmpty()) {
+                return results.removeFirst();
+            }
+            RuntimeException toThrow = throwAfterScriptedResults;
+            if (toThrow != null) {
+                throwAfterScriptedResults = null;
+                throw toThrow;
+            }
+            throw new AssertionError(
+                    "ScriptedTaggingInterface exhausted: no scripted result for presentation " + presented.size()
+            );
+        }
+    }
+
+    /**
      * Malformed XML whose unterminated {@code xmlns:crf="unclosed} attribute makes parsing fail with an
      * {@code XMLStreamException} regardless of the root element name, for exercising the parse-failure
      * path.
@@ -130,6 +163,11 @@ public final class AnnotatorTestSupport {
     public static final TagProvider<String> TAG_PROVIDER = new StringTagProvider(Set.of("DT", "NN", "VB"), "NN");
 
     private AnnotatorTestSupport() {}
+
+    /** Returns a result that accepts the presented sequence with {@code tags}. */
+    public static TaggingResult<String> accept(String... tags) {
+        return taggingResult(ACCEPT, List.of(tags));
+    }
 
     /** Builds the annotate flow's typed beans (string tags, whitespace tokenizer) onto a terminal. */
     public static AnnotatorRunner.AnnotatorFactory annotatorFactory() {
@@ -141,6 +179,7 @@ public final class AnnotatorTestSupport {
                     .build();
             return Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(ui)
                     .terminal(sharedTerminal)
                     .tokenizer(new WhitespaceTokenizer())
@@ -259,6 +298,7 @@ public final class AnnotatorTestSupport {
                     .build();
             return RetokenizeReviewer.<String>builder()
                     .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
                     .taggingInterface(ui)
                     .terminal(sharedTerminal)
                     .tokenizer(new PunctuationTokenizer())
