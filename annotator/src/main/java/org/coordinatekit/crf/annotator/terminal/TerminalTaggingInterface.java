@@ -160,8 +160,8 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
 
         /**
          * Sets the confidence threshold below which token rows are highlighted (bold + yellow) on the
-         * sequence screen. A row is highlighted when its initial confidence is non-null and strictly less
-         * than this value.
+         * sequence screen. A row is highlighted when the confidence of its current tag is non-null and
+         * strictly less than this value.
          *
          * @param threshold the threshold, in the closed interval {@code [0.0, 1.0]}
          * @return this builder

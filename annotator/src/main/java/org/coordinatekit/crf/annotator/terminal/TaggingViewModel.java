@@ -49,16 +49,32 @@ record TaggingViewModel(
     record FeatureRow(String number, String token, String featuresText) {}
 
     /**
-     * A token row: the row number, the token, its current tag, its confidence, and whether the
-     * confidence is below the highlight threshold.
+     * The model's preferred tag for a token whose initial tag it scores lower.
+     *
+     * @param tagText the suggested tag, as displayed
+     * @param confidenceText the formatted confidence of the suggested tag
+     */
+    record Suggestion(String tagText, String confidenceText) {}
+
+    /**
+     * A token row: the row number, the token, its current tag, its confidence, whether the confidence
+     * is below the highlight threshold, and the model's suggestion when it has one.
      *
      * @param number the one-based row number, as displayed
      * @param token the token string
      * @param tagText the current tag, as displayed
      * @param confidenceText the formatted confidence, or a placeholder when absent
      * @param lowConfidence whether the row should be highlighted as low-confidence
+     * @param suggestion the model's suggestion, or {@code null} when no tag outscores the initial tag
      */
-    record TokenRow(String number, String token, String tagText, String confidenceText, boolean lowConfidence) {}
+    record TokenRow(
+            String number,
+            String token,
+            String tagText,
+            String confidenceText,
+            boolean lowConfidence,
+            @Nullable Suggestion suggestion
+    ) {}
 
     TaggingViewModel {
         tokenRows = List.copyOf(tokenRows);

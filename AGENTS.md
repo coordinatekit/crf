@@ -77,8 +77,8 @@ interfaces, and test parameters. Configuration objects are classes with a builde
 
 Public value types are constructed through a static factory method or builder, always reached through a static import.
 Whether the type is an interface with private implementations or a public final class follows Records vs Classes above.
-Factories are scoped to where the value type is used. `AnnotatorModels`, for example, lives in the annotator's `ui`
-package and exposes the types used there.
+Factories are scoped to where the value type is used. `AnnotatorModels`, for example, lives in the `annotator`
+package and constructs its `TaggingResult`.
 
 ### Code Analysis
 

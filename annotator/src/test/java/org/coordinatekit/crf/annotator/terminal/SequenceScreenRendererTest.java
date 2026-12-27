@@ -16,6 +16,7 @@
 package org.coordinatekit.crf.annotator.terminal;
 
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport;
+import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStringBuilder;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -60,7 +61,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false)),
+                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 parameters.featureRows(),
                 null,
                 "PROMPT"
@@ -83,14 +84,73 @@ class SequenceScreenRendererTest {
         }
     }
 
+    record ModelColumnsParameters(
+            String name,
+            List<TaggingViewModel.TokenRow> tokenRows,
+            String expectedHeader,
+            List<String> expectedRows
+    ) {}
+
+    static Stream<ModelColumnsParameters> appendTo__modelColumns() {
+        return Stream.of(
+                new ModelColumnsParameters(
+                        "omitted_without_suggestions",
+                        List.of(
+                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null),
+                                new TaggingViewModel.TokenRow("2", "jumps", "NN", "0.0200", true, null)
+                        ),
+                        "##  Token  Tag  Confidence",
+                        List.of("1   The    DT   0.9900", "2   jumps  NN   0.0200")
+                ),
+                new ModelColumnsParameters(
+                        "rendered_with_one_suggestion",
+                        List.of(
+                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null),
+                                new TaggingViewModel.TokenRow(
+                                        "2",
+                                        "jumps",
+                                        "NN",
+                                        "0.0200",
+                                        true,
+                                        new TaggingViewModel.Suggestion("VB", "0.9700")
+                                )
+                        ),
+                        "##  Token  Tag  Confidence  Model Tag  Model Confidence",
+                        List.of("1   The    DT   0.9900", "2   jumps  NN   0.0200      VB         0.9700")
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void appendTo__modelColumns(ModelColumnsParameters parameters) {
+        // ARRANGE //
+        TaggingViewModel viewModel = new TaggingViewModel(
+                "Sequence 1 of 1: The jumps",
+                parameters.tokenRows(),
+                null,
+                null,
+                "PROMPT"
+        );
+
+        // ACT //
+        String output = render(viewModel);
+
+        // ASSERT //
+        // Lines 0 and 2 are the sequence header and the dash underline.
+        List<String> lines = AttributedString.stripAnsi(output).lines().map(String::stripTrailing).toList();
+        assertEquals(parameters.expectedHeader(), lines.get(1));
+        assertEquals(parameters.expectedRows(), lines.subList(3, 5));
+    }
+
     @Test
     void appendTo__rendersHeaderTableAndPrompt() {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
                 List.of(
-                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false),
-                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true)
+                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
+                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
                 ),
                 null,
                 null,
@@ -126,8 +186,8 @@ class SequenceScreenRendererTest {
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
                 List.of(
-                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false),
-                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true)
+                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
+                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
                 ),
                 null,
                 null,
@@ -162,7 +222,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false)),
+                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 null,
                 parameters.totalLikelihoodText(),
                 "PROMPT"

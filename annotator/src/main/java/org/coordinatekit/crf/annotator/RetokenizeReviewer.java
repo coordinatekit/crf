@@ -50,7 +50,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.annotatorSequence;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
@@ -433,23 +432,14 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         List<Set<Feature>> features = extractDisplayFeatures(featureExtractor, presentedTokens);
         List<Set<Feature>> verboseFeatures = resolveVerboseFeatures(verboseFeatureExtractor, tagged, presentedTokens);
 
-        AnnotatorSequence<T> displaySequence = tagged != null
-                ? annotatorSequence(
-                        sequenceNumber,
-                        totalSequences,
-                        tagged.taggedSequence(),
-                        features,
-                        verboseFeatures,
-                        tagged::probabilityOf
-                )
-                : annotatorSequence(
-                        sequenceNumber,
-                        totalSequences,
-                        tokenization.sequence().stream().map(PositionedToken::token).toList(),
-                        tagProvider,
-                        features,
-                        verboseFeatures
-                );
+        AnnotatorSequence.Builder<T> sequenceBuilder = tagged != null
+                ? AnnotatorSequence.builder(tagged.taggedSequence()).probabilityFunction(tagged::probabilityOf)
+                : AnnotatorSequence
+                        .builder(tokenization.sequence().stream().map(PositionedToken::token).toList(), tagProvider);
+        AnnotatorSequence<T> displaySequence = sequenceBuilder.position(sequenceNumber, totalSequences)
+                .features(features)
+                .verboseFeatures(verboseFeatures)
+                .build();
 
         return new Presentation<>(tokenization, taggingInterface.present(displaySequence));
     }

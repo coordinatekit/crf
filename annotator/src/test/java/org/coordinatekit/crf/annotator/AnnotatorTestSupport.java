@@ -296,12 +296,11 @@ public final class AnnotatorTestSupport {
         List<String> tokens = List.of("the", "fox");
         List<Set<Feature>> key = List.of(Set.of(createFeature("k0")), Set.of(createFeature("k1")));
         List<Set<Feature>> verbose = List.of(Set.of(createFeature("v0")), Set.of(createFeature("v1")));
-        return switch (availability) {
-            case NONE -> AnnotatorModels.annotatorSequence(1, 1, tokens, TAG_PROVIDER, null, null);
-            case KEY_ONLY -> AnnotatorModels.annotatorSequence(1, 1, tokens, TAG_PROVIDER, key, null);
-            case VERBOSE_ONLY -> AnnotatorModels.annotatorSequence(1, 1, tokens, TAG_PROVIDER, null, verbose);
-            case BOTH -> AnnotatorModels.annotatorSequence(1, 1, tokens, TAG_PROVIDER, key, verbose);
-        };
+        return AnnotatorSequence.builder(tokens, TAG_PROVIDER)
+                .position(1, 1)
+                .features(availability.keyAvailable() ? key : null)
+                .verboseFeatures(availability.verboseAvailable() ? verbose : null)
+                .build();
     }
 
     public static List<String> tagsOf(TrainingSequence<String> sequence) {

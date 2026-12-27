@@ -52,7 +52,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.annotatorSequence;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
@@ -479,23 +478,13 @@ public final class Annotator<T extends Comparable<T>> {
 
         ++state.presentationNumber;
         int currentPresentation = state.skipped + state.untokenizable + state.presentationNumber;
-        AnnotatorSequence<T> displaySequence = tagged != null
-                ? annotatorSequence(
-                        currentPresentation,
-                        state.totalSequences,
-                        tagged.taggedSequence(),
-                        features,
-                        verboseFeatures,
-                        tagged::probabilityOf
-                )
-                : annotatorSequence(
-                        currentPresentation,
-                        state.totalSequences,
-                        tokens,
-                        tagProvider,
-                        features,
-                        verboseFeatures
-                );
+        AnnotatorSequence.Builder<T> sequenceBuilder = tagged != null
+                ? AnnotatorSequence.builder(tagged.taggedSequence()).probabilityFunction(tagged::probabilityOf)
+                : AnnotatorSequence.builder(tokens, tagProvider);
+        AnnotatorSequence<T> displaySequence = sequenceBuilder.position(currentPresentation, state.totalSequences)
+                .features(features)
+                .verboseFeatures(verboseFeatures)
+                .build();
 
         TaggingResult<T> result = taggingInterface.present(displaySequence);
 

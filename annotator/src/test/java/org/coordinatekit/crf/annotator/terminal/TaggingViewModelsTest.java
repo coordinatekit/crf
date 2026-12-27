@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.annotator.terminal;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
-import org.coordinatekit.crf.annotator.AnnotatorModels;
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.FeatureAvailability;
 import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
@@ -72,8 +71,9 @@ class TaggingViewModelsTest {
     @Test
     void editScreen__listsCandidateTagsInCanonicalOrder() {
         // ARRANGE //
-        AnnotatorSequence<String> sequence = AnnotatorModels
-                .annotatorSequence(1, 1, List.of("the", "fox"), TAG_PROVIDER);
+        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(List.of("the", "fox"), TAG_PROVIDER)
+                .position(1, 1)
+                .build();
 
         // ACT //
         EditScreen<String> editScreen = editScreen(sequence, 0, TAG_PROVIDER);
@@ -189,8 +189,8 @@ class TaggingViewModelsTest {
         assertEquals("Sequence 1 of 1: The fox", viewModel.headerLine());
         assertEquals(
                 List.of(
-                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false),
-                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true)
+                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
+                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
                 ),
                 viewModel.tokenRows()
         );
@@ -242,8 +242,10 @@ class TaggingViewModelsTest {
     @Test
     void sequenceViewModel__formatsPlaceholdersForEmptyFeaturesAndAbsentConfidence() {
         // ARRANGE //
-        AnnotatorSequence<String> sequence = AnnotatorModels
-                .annotatorSequence(1, 1, TOKENS, TAG_PROVIDER, List.of(Set.of(createFeature("CAP")), Set.of()), null);
+        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(TOKENS, TAG_PROVIDER)
+                .position(1, 1)
+                .features(List.of(Set.of(createFeature("CAP")), Set.of()))
+                .build();
 
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
@@ -262,6 +264,39 @@ class TaggingViewModelsTest {
         assertNotNull(viewModel.featureRows());
         assertEquals("CAP", viewModel.featureRows().getFirst().featuresText());
         assertEquals("—", viewModel.featureRows().get(1).featuresText());
+    }
+
+    @Test
+    void sequenceViewModel__keepsSuggestionAfterEditingToSuggestedTag() {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = storedTagSequence(scoreMap("VB", 0.97, "NN", 0.02), "NN");
+
+        // ACT //
+        TaggingViewModel viewModel = sequenceViewModel(
+                sequence,
+                List.of("VB"),
+                FeatureView.NONE,
+                TAG_PROVIDER,
+                new DefaultFeatureFormat(),
+                0.80,
+                null,
+                null
+        );
+
+        // ASSERT //
+        assertEquals(
+                List.of(
+                        new TaggingViewModel.TokenRow(
+                                "1",
+                                "jumps",
+                                "VB",
+                                "0.9700 (was 0.0200)",
+                                false,
+                                new TaggingViewModel.Suggestion("VB", "0.9700")
+                        )
+                ),
+                viewModel.tokenRows()
+        );
     }
 
     @Test
@@ -287,6 +322,59 @@ class TaggingViewModelsTest {
         // The edited token shows its chosen tag's confidence and the original; the unedited one does not.
         assertEquals("0.1000 (was 0.9000)", viewModel.tokenRows().get(0).confidenceText());
         assertEquals("0.5000", viewModel.tokenRows().get(1).confidenceText());
+    }
+
+    record SuggestionParameters(
+            String name,
+            Map<String, Double> scores,
+            String storedTag,
+            TaggingViewModel.@Nullable Suggestion expectedSuggestion,
+            boolean expectedLowConfidence
+    ) {}
+
+    static Stream<SuggestionParameters> sequenceViewModel__suggestion() {
+        return Stream.of(
+                new SuggestionParameters(
+                        "model_disagrees",
+                        scoreMap("VB", 0.97, "NN", 0.02),
+                        "NN",
+                        new TaggingViewModel.Suggestion("VB", "0.9700"),
+                        true
+                ),
+                new SuggestionParameters(
+                        "unknown_stored_tag",
+                        scoreMap("DT", 0.9, "NN", 0.1),
+                        "VB",
+                        new TaggingViewModel.Suggestion("DT", "0.9000"),
+                        true
+                ),
+                new SuggestionParameters("tie_with_the_top_score", scoreMap("NN", 0.5, "VB", 0.5), "VB", null, true),
+                new SuggestionParameters("no_disagreement", scoreMap("DT", 0.9, "NN", 0.1), "DT", null, false)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void sequenceViewModel__suggestion(SuggestionParameters parameters) {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = storedTagSequence(parameters.scores(), parameters.storedTag());
+
+        // ACT //
+        TaggingViewModel viewModel = sequenceViewModel(
+                sequence,
+                initialTagsOf(sequence),
+                FeatureView.NONE,
+                TAG_PROVIDER,
+                new DefaultFeatureFormat(),
+                0.80,
+                null,
+                null
+        );
+
+        // ASSERT //
+        TaggingViewModel.TokenRow row = viewModel.tokenRows().getFirst();
+        assertEquals(parameters.expectedSuggestion(), row.suggestion());
+        assertEquals(parameters.expectedLowConfidence(), row.lowConfidence());
     }
 
     static Stream<TotalLikelihoodParameters> sequenceViewModel__totalLikelihoodText() {
@@ -331,6 +419,11 @@ class TaggingViewModelsTest {
         assertEquals(parameters.expectedText(), viewModel.totalLikelihoodText());
     }
 
+    private static AnnotatorSequence<String> storedTagSequence(Map<String, Double> scores, String storedTag) {
+        TaggedSequence<String> tagged = new TaggedSequence<>(List.of("jumps"), List.of(Set.of()), List.of(scores));
+        return AnnotatorSequence.builder(tagged).position(1, 1).initialTags(List.of(storedTag)).build();
+    }
+
     private static AnnotatorSequence<String> taggedSequence(
             @Nullable List<Set<Feature>> key,
             @Nullable List<Set<Feature>> verbose
@@ -342,6 +435,6 @@ class TaggingViewModelsTest {
                 List.of(Set.of(), Set.of()),
                 List.of(firstScores, secondScores)
         );
-        return AnnotatorModels.annotatorSequence(1, 1, tagged, key, verbose);
+        return AnnotatorSequence.builder(tagged).position(1, 1).features(key).verboseFeatures(verbose).build();
     }
 }
