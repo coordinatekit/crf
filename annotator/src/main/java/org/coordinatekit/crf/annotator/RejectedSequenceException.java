@@ -37,8 +37,11 @@ public final class RejectedSequenceException extends RuntimeException implements
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /** The 1-based number of the first rejected sequence. */
     private final int firstRejected;
+    /** The number of rejected sequences. */
     private final int rejectedCount;
+    /** The number of sequences in the file. */
     private final int totalCount;
 
     /**

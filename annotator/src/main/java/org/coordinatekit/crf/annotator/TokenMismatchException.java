@@ -38,10 +38,13 @@ public final class TokenMismatchException extends RuntimeException implements Cr
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /** The 1-based number of the first mismatched sequence. */
     private final int firstMismatched;
     /** The 1-based number of the sequence, or {@code 0} when there is none. */
     private final int firstUnspaced;
+    /** The number of mismatched sequences. */
     private final int mismatchedCount;
+    /** The number of sequences in the file. */
     private final int totalCount;
 
     /**
