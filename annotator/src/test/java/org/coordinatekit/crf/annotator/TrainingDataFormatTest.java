@@ -185,7 +185,7 @@ class TrainingDataFormatTest {
     }
 
     @Test
-    void builder__shortcutWithProvenanceReaderOnlyClearsBothRoles() throws Exception {
+    void builder__shortcutWithProvenanceReaderOnlyThrows() throws Exception {
         // ARRANGE //
         try (Terminal terminal = quietTerminal()) {
             RetokenizeReviewer.Builder<String> builder = reviewerBuilder(scripted(), terminal)
@@ -218,9 +218,7 @@ class TrainingDataFormatTest {
         // ACT //
         try (Terminal terminal = quietTerminal()) {
             reviewerBuilder(tagging, terminal).trainingDataSequencer(xml)
-                    .trainingDataStreamer(xml)
-                    .trainingDataProvenanceReader(input -> xml.readProvenance(input))
-                    .trainingDataProvenanceWriter((output, header) -> xml.writer(output, header))
+                    .trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
                     .build()
                     .review(inputFile, outputFile);
         }
@@ -323,8 +321,33 @@ class TrainingDataFormatTest {
         assertFalse(Files.exists(outputFile), "the output is not created for input that does not parse");
     }
 
+    @SuppressWarnings("UnnecessaryMethodReference")
     @Test
-    void review__shortcutReplacesEarlierProvenanceRoles(@TempDir Path tempDirectory) throws Exception {
+    void review__methodReferenceAfterShortcutDropsProvenance(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
+        Path inputFile = tempDirectory.resolve("input.xml");
+        writeWithProvenance(xml, inputFile);
+        Path outputFile = tempDirectory.resolve("output.lines");
+        ScriptedTaggingInterface<String> tagging = scripted(accept("NN", "VB", "NN"));
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            reviewerBuilder(tagging, terminal).trainingData(xml)
+                    .trainingDataSequencer(xml::read)
+                    .trainingDataStreamer(new LineTrainingData())
+                    .build()
+                    .review(inputFile, outputFile);
+        }
+
+        // ASSERT //
+        List<TrainingSequence<String>> written = readLines(outputFile);
+        assertEquals(1, written.size(), "the output holds the sequence and nothing from the provenance");
+        assertEquals(List.of("Smith", ",", "Jones"), tokensOf(written.getFirst()));
+    }
+
+    @Test
+    void review__shortcutReplacesEarlierFormat(@TempDir Path tempDirectory) throws Exception {
         // ARRANGE //
         Path inputFile = writeLines(
                 tempDirectory.resolve("input.lines"),
@@ -348,7 +371,7 @@ class TrainingDataFormatTest {
     }
 
     @Test
-    void review__shortcutWithProvenanceWriterOnlyClearsBothRoles(@TempDir Path tempDirectory) throws Exception {
+    void review__shortcutWithProvenanceWriterOnlyCarriesNothing(@TempDir Path tempDirectory) throws Exception {
         // ARRANGE //
         Path inputFile = writeLines(
                 tempDirectory.resolve("input.lines"),
@@ -371,6 +394,8 @@ class TrainingDataFormatTest {
         );
     }
 
+    // Passing xml itself would expose its provenance support, which the method reference hides.
+    @SuppressWarnings("UnnecessaryMethodReference")
     @Test
     void review__xmlInputToLineOutputDropsProvenance(@TempDir Path tempDirectory) throws Exception {
         // ARRANGE //

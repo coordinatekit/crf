@@ -26,7 +26,8 @@ import java.io.OutputStream;
  * <p>
  * Provenance support is optional for a training data format. A format that cannot record provenance
  * does not implement this interface, and its documents are written through
- * {@link TrainingDataStreamer} alone.
+ * {@link TrainingDataStreamer} alone. A format that also implements {@link TrainingDataStreamer}
+ * writes the same format through both.
  *
  * @param <T> the type of tag used in training sequences
  * @see Provenance

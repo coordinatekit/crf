@@ -65,10 +65,10 @@ RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
         .build();
 ```
 
-A sequencer that can read provenance, such as `XmlTrainingData`, also needs
-`trainingDataProvenanceReader` and `trainingDataProvenanceWriter`, which
-`trainingData` sets for a format that implements both. To drop provenance
-instead, pass a method reference such as `xml::read` as the sequencer.
+A retokenize run carries provenance over when the input format can read it, as
+`XmlTrainingData` can. The output format must then be able to write it, or
+`build()` fails. To drop provenance instead, pass a method reference such as
+`xml::read` as the sequencer.
 
 A format that uses a tag provider must be given the same one as the builder. To
 have a file it cannot use reported as one line, a format throws an exception that

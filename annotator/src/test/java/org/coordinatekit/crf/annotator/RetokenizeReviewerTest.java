@@ -224,30 +224,22 @@ class RetokenizeReviewerTest {
                         "trainingDataStreamer must be set"
                 ),
                 new BuilderExceptionParameters(
-                        "provenance_reader_alone",
-                        () -> builderWithoutTrainingData().trainingData(new LineTrainingData())
-                                .trainingDataProvenanceReader(new XmlTrainingData<>(TAG_PROVIDER))
-                                .build(),
-                        IllegalStateException.class,
-                        "trainingDataProvenanceReader and trainingDataProvenanceWriter must be set together"
-                ),
-                new BuilderExceptionParameters(
-                        "provenance_writer_alone",
-                        () -> builderWithoutTrainingData().trainingData(new LineTrainingData())
-                                .trainingDataProvenanceWriter(new XmlTrainingData<>(TAG_PROVIDER))
-                                .build(),
-                        IllegalStateException.class,
-                        "trainingDataProvenanceReader and trainingDataProvenanceWriter must be set together"
-                ),
-                new BuilderExceptionParameters(
-                        "sequencer_reads_provenance_without_roles",
+                        "streamer_cannot_write_provenance",
                         () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
-                                .trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
+                                .trainingDataStreamer(new LineTrainingData())
                                 .build(),
                         IllegalStateException.class,
-                        "trainingDataSequencer can read provenance, so trainingDataProvenanceReader and"
-                                + " trainingDataProvenanceWriter must be set; pass a method reference such as"
-                                + " `format::read` to drop provenance"
+                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::read` as the sequencer to drop provenance"
+                ),
+                new BuilderExceptionParameters(
+                        "streamer_replaced_after_shortcut",
+                        () -> builderWithoutTrainingData().trainingData(new XmlTrainingData<>(TAG_PROVIDER))
+                                .trainingDataStreamer(new LineTrainingData())
+                                .build(),
+                        IllegalStateException.class,
+                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::read` as the sequencer to drop provenance"
                 ),
                 new BuilderExceptionParameters(
                         "null_trainingData",

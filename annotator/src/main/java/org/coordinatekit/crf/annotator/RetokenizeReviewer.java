@@ -128,10 +128,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * {@link #trainingDataStreamer(TrainingDataStreamer)} are required.
      * {@link #trainingData(TrainingDataSequencer) trainingData} sets the last two from one object.
      * Unlike {@link Annotator.Builder}, the tokenizer is always required: it is the alignment-detection
-     * authority. A {@link #tagger(CrfTagger) tagger} is optional and supplies tag suggestions only. The
-     * provenance {@link #trainingDataProvenanceReader(TrainingDataProvenanceReader) reader} and
-     * {@link #trainingDataProvenanceWriter(TrainingDataProvenanceWriter) writer} are optional, and are
-     * set together or not at all.
+     * authority. A {@link #tagger(CrfTagger) tagger} is optional and supplies tag suggestions only.
      *
      * @param <T> the tag type
      */
@@ -143,8 +140,6 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         private @Nullable TagProvider<T> tagProvider;
         private @Nullable Terminal terminal;
         private @Nullable Tokenizer tokenizer;
-        private @Nullable TrainingDataProvenanceReader trainingDataProvenanceReader;
-        private @Nullable TrainingDataProvenanceWriter<T> trainingDataProvenanceWriter;
         private @Nullable TrainingDataSequencer<T> trainingDataSequencer;
         private @Nullable TrainingDataStreamer<T> trainingDataStreamer;
         private @Nullable FeatureExtractor verboseFeatureExtractor;
@@ -176,8 +171,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
          *         terminal}, {@link #tokenizer(Tokenizer) tokenizer},
          *         {@link #trainingDataSequencer(TrainingDataSequencer) trainingDataSequencer}, or
          *         {@link #trainingDataStreamer(TrainingDataStreamer) trainingDataStreamer} have not been
-         *         set; if only one of the two provenance roles has been set; or if the sequencer is a
-         *         {@link TrainingDataProvenanceReader} and neither provenance role has been set
+         *         set; or if the sequencer is a {@link TrainingDataProvenanceReader} and the streamer is
+         *         not a {@link TrainingDataProvenanceWriter}
          */
         public RetokenizeReviewer<T> build() {
             if (tagProvider == null) {
@@ -200,16 +195,11 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                 throw new IllegalStateException("trainingDataSequencer must be set");
             } else if (trainingDataStreamer == null) {
                 throw new IllegalStateException("trainingDataStreamer must be set");
-            } else if ((trainingDataProvenanceReader == null) != (trainingDataProvenanceWriter == null)) {
-                throw new IllegalStateException(
-                        "trainingDataProvenanceReader and trainingDataProvenanceWriter must be set together"
-                );
             } else if (trainingDataSequencer instanceof TrainingDataProvenanceReader
-                    && trainingDataProvenanceReader == null) {
+                    && !(trainingDataStreamer instanceof TrainingDataProvenanceWriter<?>)) {
                 throw new IllegalStateException(
-                        "trainingDataSequencer can read provenance, so trainingDataProvenanceReader and"
-                                + " trainingDataProvenanceWriter must be set; pass a method reference such as"
-                                + " `format::read` to drop provenance"
+                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::read` as the sequencer to drop provenance"
                 );
             }
 
@@ -296,10 +286,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
 
         /**
          * Sets the training data format from one object that both reads and streams, such as
-         * {@link org.coordinatekit.crf.core.io.XmlTrainingData}. When the object implements both
-         * {@link TrainingDataProvenanceReader} and {@link TrainingDataProvenanceWriter}, it fills both
-         * provenance roles too. Otherwise both roles are cleared, so provenance handling from an earlier
-         * format is never kept.
+         * {@link org.coordinatekit.crf.core.io.XmlTrainingData}.
          *
          * <p>
          * A format that uses a tag provider must be given the same one as this builder. Nothing checks that
@@ -313,54 +300,6 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
             Objects.requireNonNull(trainingData, "trainingData must not be null");
             this.trainingDataSequencer = trainingData;
             this.trainingDataStreamer = trainingData;
-            if (trainingData instanceof TrainingDataProvenanceReader reader
-                    && trainingData instanceof TrainingDataProvenanceWriter<?> writer) {
-                // The format's tag type is not reified, so the writer is assumed to share it.
-                @SuppressWarnings("unchecked")
-                TrainingDataProvenanceWriter<T> typedWriter = (TrainingDataProvenanceWriter<T>) writer;
-                this.trainingDataProvenanceReader = reader;
-                this.trainingDataProvenanceWriter = typedWriter;
-            } else {
-                this.trainingDataProvenanceReader = null;
-                this.trainingDataProvenanceWriter = null;
-            }
-            return this;
-        }
-
-        /**
-         * Sets the reader of the input file's provenance. May be {@code null}; when {@code null}, no
-         * provenance is read or written. It is set together with the
-         * {@link #trainingDataProvenanceWriter(TrainingDataProvenanceWriter) writer} or not at all.
-         *
-         * @param trainingDataProvenanceReader the provenance reader, or {@code null} to carry over no
-         *        provenance
-         * @return this builder
-         */
-        public Builder<T> trainingDataProvenanceReader(
-                @Nullable TrainingDataProvenanceReader trainingDataProvenanceReader
-        ) {
-            this.trainingDataProvenanceReader = trainingDataProvenanceReader;
-            return this;
-        }
-
-        /**
-         * Sets the writer that records the input's provenance in the output file. May be {@code null}. It
-         * is set together with the {@link #trainingDataProvenanceReader(TrainingDataProvenanceReader)
-         * reader} or not at all.
-         *
-         * <p>
-         * When the input has provenance, this writer writes the whole output document in place of the
-         * {@link #trainingDataStreamer(TrainingDataStreamer) streamer}, so both must write the same format.
-         * {@link #build()} does not detect a mismatch.
-         *
-         * @param trainingDataProvenanceWriter the provenance writer, or {@code null} to carry over no
-         *        provenance
-         * @return this builder
-         */
-        public Builder<T> trainingDataProvenanceWriter(
-                @Nullable TrainingDataProvenanceWriter<T> trainingDataProvenanceWriter
-        ) {
-            this.trainingDataProvenanceWriter = trainingDataProvenanceWriter;
             return this;
         }
 
@@ -368,9 +307,9 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
          * Sets the sequencer that reads the input file.
          *
          * <p>
-         * Provenance is carried over only when both provenance roles are set. A sequencer that implements
-         * {@link TrainingDataProvenanceReader} requires them. To drop provenance on purpose, pass
-         * {@code format::read}.
+         * When the sequencer is a {@link TrainingDataProvenanceReader}, the input's provenance is carried
+         * over to the output, and the {@link #trainingDataStreamer(TrainingDataStreamer) streamer} must be
+         * a {@link TrainingDataProvenanceWriter}. To drop provenance, pass {@code format::read}.
          *
          * @param trainingDataSequencer the sequencer
          * @return this builder
@@ -385,11 +324,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
          * Sets the streamer that writes the output file.
          *
          * <p>
-         * When the input has provenance, the
-         * {@link #trainingDataProvenanceWriter(TrainingDataProvenanceWriter) provenance writer} writes the
-         * whole output document instead, so both must write the same format. Replacing the streamer after
-         * {@link #trainingData(TrainingDataSequencer) trainingData} means replacing or clearing the
-         * provenance roles too. {@link #build()} does not detect a mismatch.
+         * When the input has provenance, the output is opened through the streamer's
+         * {@link TrainingDataProvenanceWriter} method instead.
          *
          * @param trainingDataStreamer the streamer
          * @return this builder
@@ -473,12 +409,14 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         this.taggingInterface = Objects.requireNonNull(builder.taggingInterface, "taggingInterface must be set");
         this.terminal = Objects.requireNonNull(builder.terminal, "terminal must be set");
         this.tokenizer = Objects.requireNonNull(builder.tokenizer, "tokenizer must be set");
-        this.trainingDataProvenanceReader = builder.trainingDataProvenanceReader;
-        this.trainingDataProvenanceWriter = builder.trainingDataProvenanceWriter;
         this.trainingDataSequencer = Objects
                 .requireNonNull(builder.trainingDataSequencer, "trainingDataSequencer must be set");
         this.trainingDataStreamer = Objects
                 .requireNonNull(builder.trainingDataStreamer, "trainingDataStreamer must be set");
+        this.trainingDataProvenanceReader = trainingDataSequencer instanceof TrainingDataProvenanceReader reader
+                ? reader
+                : null;
+        this.trainingDataProvenanceWriter = provenanceWriterOf(trainingDataStreamer);
         this.verboseFeatureExtractor = builder.verboseFeatureExtractor;
     }
 
@@ -635,6 +573,25 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     }
 
     /**
+     * Returns {@code streamer} as a provenance writer.
+     *
+     * @param <T> the tag type
+     * @param streamer the streamer that writes the output file
+     * @return the streamer itself, or {@code null} if it cannot write provenance
+     */
+    private static <T extends Comparable<T>> @Nullable TrainingDataProvenanceWriter<T> provenanceWriterOf(
+            TrainingDataStreamer<T> streamer
+    ) {
+        if (streamer instanceof TrainingDataProvenanceWriter<?> writer) {
+            // The format's tag type is not reified, so the writer is assumed to share it.
+            @SuppressWarnings("unchecked")
+            TrainingDataProvenanceWriter<T> typedWriter = (TrainingDataProvenanceWriter<T>) writer;
+            return typedWriter;
+        }
+        return null;
+    }
+
+    /**
      * Reviews the input file against the configured tokenizer, writing a complete corrected dataset to
      * the output file.
      *
@@ -648,10 +605,10 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * pass completes.
      *
      * <p>
-     * When a provenance reader and writer are configured, the input's provenance is carried over to the
-     * output. It is carried over by value, so its formatting in the input is not preserved. Provenance
-     * that the reader rejects, such as a misplaced or repeated one, fails the review before the output
-     * is created.
+     * When the sequencer can read provenance, the input's provenance is carried over to the output. It
+     * is carried over by value, so its formatting in the input is not preserved. Provenance that the
+     * reader rejects, such as a misplaced or repeated one, fails the review before the output is
+     * created.
      *
      * @param inputFile the training data file to review
      * @param outputFile the training data file to write the corrected dataset to; must be absent or
