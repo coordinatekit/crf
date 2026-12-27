@@ -54,6 +54,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.requireTags;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
 
@@ -160,15 +161,9 @@ public final class Annotator<T extends Comparable<T>> {
                 throw new IllegalStateException("taggingInterface must be set");
             } else if (terminal == null) {
                 throw new IllegalStateException("terminal must be set");
-            } else if (tagProvider.tags().isEmpty()) {
-                throw new EmptyTagSetException(
-                        String.format(
-                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
-                                        + " `tags()` returns a value on `%s`.",
-                                tagProvider.getClass().getName()
-                        )
-                );
-            } else if (tokenizer == null && tagger == null) {
+            }
+            requireTags(tagProvider);
+            if (tokenizer == null && tagger == null) {
                 throw new IllegalStateException("at least one of tokenizer or tagger must be set");
             } else if (trainingDataSequencer == null) {
                 throw new IllegalStateException("trainingDataSequencer must be set");

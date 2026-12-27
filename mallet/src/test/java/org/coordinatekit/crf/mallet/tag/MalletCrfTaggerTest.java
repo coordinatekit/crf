@@ -35,6 +35,7 @@ import java.io.Serializable;
 import java.io.StreamCorruptedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -147,6 +148,20 @@ class MalletCrfTaggerTest {
         assertTrue(best > 0.0 && best <= 1.0, "the best tagging's probability must lie in (0, 1], got: " + best);
         assertTrue(worst >= 0.0 && worst <= 1.0, "the worst tagging's probability must lie in [0, 1], got: " + worst);
         assertTrue(worst < best, "an obviously-wrong tagging must score strictly lower than the best, got: " + worst);
+    }
+
+    @Test
+    void probabilityOf__tagUnknownToModelScoresZero() {
+        // ARRANGE //
+        TaggedTokenization<String> tagged = tagger.tag("They quickly opened the door");
+        List<String> tags = new ArrayList<>(tagged.taggedSequence().stream().map(TaggedPositionedToken::tag).toList());
+        tags.set(2, "UNSEEN");
+
+        // ACT //
+        double actual = tagged.probabilityOf(tags);
+
+        // ASSERT //
+        assertEquals(0.0, actual);
     }
 
     @BeforeEach

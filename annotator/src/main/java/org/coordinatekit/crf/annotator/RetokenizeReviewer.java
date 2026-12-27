@@ -50,6 +50,8 @@ import java.util.Objects;
 import java.util.Set;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.requireProvenanceWriter;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.requireTags;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
 import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrategy;
@@ -178,25 +180,14 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                 throw new IllegalStateException("terminal must be set");
             } else if (tokenizer == null) {
                 throw new IllegalStateException("tokenizer must be set");
-            } else if (tagProvider.tags().isEmpty()) {
-                throw new EmptyTagSetException(
-                        String.format(
-                                "The tag provider must contain at least one tag. This can be accomplished by ensuring"
-                                        + " `tags()` returns a value on `%s`.",
-                                tagProvider.getClass().getName()
-                        )
-                );
-            } else if (trainingDataSequencer == null) {
+            }
+            requireTags(tagProvider);
+            if (trainingDataSequencer == null) {
                 throw new IllegalStateException("trainingDataSequencer must be set");
             } else if (trainingDataStreamer == null) {
                 throw new IllegalStateException("trainingDataStreamer must be set");
-            } else if (trainingDataSequencer instanceof TrainingDataProvenanceReader
-                    && !(trainingDataStreamer instanceof TrainingDataProvenanceWriter<?>)) {
-                throw new IllegalStateException(
-                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
-                                + " method reference such as `format::read` as the sequencer to drop provenance"
-                );
             }
+            requireProvenanceWriter(trainingDataSequencer, trainingDataStreamer);
 
             return new RetokenizeReviewer<>(this);
         }

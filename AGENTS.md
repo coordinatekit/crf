@@ -243,7 +243,7 @@ This is a Conditional Random Fields (CRF) library for sequence labeling tasks, b
 
 - **core**: Abstractions, interfaces, and preprocessing pipeline (no MALLET dependency)
 - **mallet**: MALLET-based CRF trainer implementation
-- **annotator**: Parser-free `Configuration` and `Runner` types for the interactive `annotate` and `retokenize` flows
+- **annotator**: Parser-free `Configuration` and `Runner` types for the interactive `annotate`, `retokenize`, and `review` flows
 - **cli**: The picocli command-line front end. Wires the `annotate` and `retokenize` subcommands under a root `crf` command and delegates to the `annotator` runners
 - **verification**: Unpublished. Plays a downstream application building the libraries, and the `crf` command line, into a GraalVM native image; CI builds and runs it
 
