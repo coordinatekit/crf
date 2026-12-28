@@ -30,18 +30,17 @@ command doesn't fit. This module is only the command-line wiring.
 `crf` resolves five slots through `ServiceLoader`, each as
 `explicit > a single registered service > a built-in default`:
 
-| Slot                   | Service interface                                         | Default                          | Needed when                |
-| ---------------------- | --------------------------------------------------------- | -------------------------------- | -------------------------- |
-| Tag provider           | `org.coordinatekit.crf.core.TagProvider`                  | none (required)                  | always                     |
-| Tokenizer              | `org.coordinatekit.crf.core.preprocessing.Tokenizer`      | `WhitespaceTokenizer`            | always                     |
-| Full feature extractor | `org.coordinatekit.crf.core.feature.FullFeatureExtractor` | none (tags without features)     | recommended with `--model` |
-| Key feature extractor  | `org.coordinatekit.crf.core.feature.KeyFeatureExtractor`  | falls back to the full extractor | optional                   |
-| Model loader           | `org.coordinatekit.crf.core.tag.CrfTaggerLoader`          | `mallet` (bundled)               | overriding the bundled one |
+| Slot                   | Service interface                                         | Default                       | Needed when                |
+| ---------------------- | --------------------------------------------------------- | ----------------------------- | -------------------------- |
+| Tag provider           | `org.coordinatekit.crf.core.TagProvider`                  | none (required)               | always                     |
+| Tokenizer              | `org.coordinatekit.crf.core.preprocessing.Tokenizer`      | `WhitespaceTokenizer`         | always                     |
+| Full feature extractor | `org.coordinatekit.crf.core.feature.FullFeatureExtractor` | none (tags without features)  | recommended with `--model` |
+| Key feature extractor  | `org.coordinatekit.crf.core.feature.KeyFeatureExtractor`  | none (no "key features" view) | optional                   |
+| Model loader           | `org.coordinatekit.crf.core.tag.CrfTaggerLoader`          | `mallet` (bundled)            | overriding the bundled one |
 
 The full feature extractor is the one your model was trained with: it drives the
 tagger and the verbose "all features" view. The key feature extractor backs the
-simpler "key features" view and falls back to the full extractor when you don't
-register one.
+simpler "key features" view, which is absent when you don't register one.
 
 Only the tag provider is required, and it stays yours to supply even with `mallet`
 bundled: a tag provider defines the task's label space, so it is task-specific in a
@@ -63,8 +62,8 @@ com.example.MyFullFeatureExtractor
 ```
 
 Optionally register a key feature extractor the same way to give the "key
-features" view a simpler, easier-to-read feature set; without one it falls back
-to the full extractor:
+features" view a simpler, easier-to-read feature set; without one there is no
+such view:
 
 ```
 # src/main/resources/META-INF/services/org.coordinatekit.crf.core.feature.KeyFeatureExtractor
@@ -72,8 +71,8 @@ com.example.MyKeyFeatureExtractor
 ```
 
 The named class must implement the marker interface it is registered under:
-`FullFeatureExtractor<F>` for a full extractor, `KeyFeatureExtractor<F>` for a key
-one. Implementing only the base `FeatureExtractor<F>` is not enough. `ServiceLoader`
+`FullFeatureExtractor` for a full extractor, `KeyFeatureExtractor` for a key
+one. Implementing only the base `FeatureExtractor` is not enough. `ServiceLoader`
 matches on the exact interface and rejects a class that is not assignable to it with
 a `ServiceConfigurationError` at load time.
 
@@ -115,15 +114,16 @@ crf annotate --input lines.txt --output labeled.xml
 crf annotate --input lines.txt --output labeled.xml --model pos.crf
 ```
 
-| Flag                | Required | Default  | Notes                                                                           |
-| ------------------- | -------- | -------- | ------------------------------------------------------------------------------- |
-| `--input`, `-i`     | yes      | —        | Plain-text UTF-8 input file, one sequence per line.                             |
-| `--output`, `-o`    | yes      | —        | XML output; created or appended. Flushed after every acceptance.                |
-| `--model`, `-m`     | no       | none     | Path to a serialized model. Without it, the annotator runs without suggestions. |
-| `--tagger-loader`   | no       | `mallet` | Model loader to select when more than one is on the classpath.                  |
-| `--threshold`, `-t` | no       | `0.80`   | Confidence below which tokens are highlighted. Must be in `[0.0, 1.0]`.         |
-| `--help`, `-h`      | —        | —        | Print the usage banner and exit.                                                |
-| `--version`, `-V`   | —        | —        | Print the version and exit.                                                     |
+| Flag                      | Required | Default  | Notes                                                                                   |
+| ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
+| `--input`, `-i`           | yes      | —        | Plain-text UTF-8 input file, one sequence per line.                                     |
+| `--output`, `-o`          | yes      | —        | XML output; created or appended. Flushed after every acceptance.                        |
+| `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, the annotator runs without suggestions.         |
+| `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
+| `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
+| `--threshold`, `-t`       | no       | `0.80`   | Confidence below which tokens are highlighted. Must be in `[0.0, 1.0]`.                 |
+| `--help`, `-h`            | —        | —        | Print the usage banner and exit.                                                        |
+| `--version`, `-V`         | —        | —        | Print the version and exit.                                                             |
 
 See [`annotator/README.md`](../annotator/README.md) for the per-sequence key
 bindings, the resume behavior, and the rule about keeping your tokenizer stable
@@ -146,15 +146,16 @@ crf retokenize --input labeled.xml --output retokenized.xml
 crf retokenize --input labeled.xml --output retokenized.xml --model pos.crf
 ```
 
-| Flag                | Required | Default  | Notes                                                                        |
-| ------------------- | -------- | -------- | ---------------------------------------------------------------------------- |
-| `--input`, `-i`     | yes      | —        | XML training-data file to review.                                            |
-| `--output`, `-o`    | yes      | —        | XML output; must be absent or empty.                                         |
-| `--model`, `-m`     | no       | none     | Path to a serialized model. Without it, re-tagging runs without suggestions. |
-| `--tagger-loader`   | no       | `mallet` | Model loader to select when more than one is on the classpath.               |
-| `--threshold`, `-t` | no       | `0.80`   | Confidence below which tokens are highlighted. Must be in `[0.0, 1.0]`.      |
-| `--help`, `-h`      | —        | —        | Print the usage banner and exit.                                             |
-| `--version`, `-V`   | —        | —        | Print the version and exit.                                                  |
+| Flag                      | Required | Default  | Notes                                                                                   |
+| ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
+| `--input`, `-i`           | yes      | —        | XML training-data file to review.                                                       |
+| `--output`, `-o`          | yes      | —        | XML output; must be absent or empty.                                                    |
+| `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, re-tagging runs without suggestions.            |
+| `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
+| `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
+| `--threshold`, `-t`       | no       | `0.80`   | Confidence below which tokens are highlighted. Must be in `[0.0, 1.0]`.                 |
+| `--help`, `-h`            | —        | —        | Print the usage banner and exit.                                                        |
+| `--version`, `-V`         | —        | —        | Print the version and exit.                                                             |
 
 The interactive prompt is the same one `annotate` uses; run `crf retokenize
 --help` for the authoritative flag list.
@@ -165,7 +166,9 @@ Walks an existing XML training-data file, scores each stored tag with a model,
 and presents the sequences in which any tag scores below the threshold. The
 output is a complete copy of the input with your corrections, and it must be
 absent or empty. A `crf:Provenance` header is carried over as it is for
-`retokenize`.
+`retokenize`. A review that ends with an error can leave a well-formed output that
+holds only the sequences written so far, so discard it, or compare its sequence
+count with the input's before relying on it.
 
 ```bash
 crf review --input labeled.xml --output reviewed.xml --model pos.crf

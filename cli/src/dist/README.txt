@@ -43,9 +43,9 @@ bin/crf review --input training.xml --output reviewed.xml --model model.crf
 ```
 
 The `--model <path>` flag names a trained model. It is optional for `annotate`
-and `retokenize`, which use it for tag suggestions, and required for `review`. Run a
-subcommand with `--help`, such as `bin/crf review --help`, for its full flag
-list.
+and `retokenize`, which use it for tag suggestions, and required for `review`.
+Run a subcommand with `--help`, such as `bin/crf review --help`, for its full
+flag list.
 
 ## Registering your components
 

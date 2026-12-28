@@ -250,9 +250,9 @@ This is a Conditional Random Fields (CRF) library for sequence labeling tasks, b
 ### Key Abstractions
 
 - `TagProvider<T>`: Encodes/decodes tags between typed values and strings; defines the label space
-- `FeatureExtractor<F>`: Extracts features from tokens at each position in a sequence
+- `FeatureExtractor`: Extracts features from tokens at each position in a sequence
 - `CrfTrainer`: Trains CRF models from paths and serializes output
-- `CrfTagger<F, T>`: Tags input sequences using a trained model
+- `CrfTagger<T>`: Tags input sequences using a trained model
 - `CrfTaggerLoader`: Loads a `CrfTagger` from a serialized model file; the SPI the `mallet` module implements with `MalletCrfTaggerLoader`
 - `TrainingDataSequencer<T>`: Reads training data from files into `TrainingSequence` streams
 

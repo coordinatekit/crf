@@ -25,15 +25,16 @@ must already be installed and on your `PATH`. How it is packaged for your projec
 (a launcher script, a single jar) is a build concern the `cli` module's README
 covers.
 
-`crf` fills four slots, each from the one service registered for it, or from a
+`crf` fills five slots, each from the one service registered for it, or from a
 built-in default where there is one:
 
-| Slot              | Service interface                                     | Built-in default      | You register                    |
-| ----------------- | ----------------------------------------------------- | --------------------- | ------------------------------- |
-| Tag provider      | `org.coordinatekit.crf.core.TagProvider`              | none                  | yes, required                   |
-| Tokenizer         | `org.coordinatekit.crf.core.preprocessing.Tokenizer`  | `WhitespaceTokenizer` | only to override the default    |
-| Feature extractor | `org.coordinatekit.crf.core.feature.FeatureExtractor` | none                  | for model suggestions           |
-| Model loader      | `org.coordinatekit.crf.core.tag.CrfTaggerLoader`      | none                  | the `mallet` module provides it |
+| Slot                   | Service interface                                         | Built-in default      | You register                    |
+| ---------------------- | --------------------------------------------------------- | --------------------- | ------------------------------- |
+| Tag provider           | `org.coordinatekit.crf.core.TagProvider`                  | none                  | yes, required                   |
+| Tokenizer              | `org.coordinatekit.crf.core.preprocessing.Tokenizer`      | `WhitespaceTokenizer` | only to override the default    |
+| Full feature extractor | `org.coordinatekit.crf.core.feature.FullFeatureExtractor` | none                  | for model suggestions           |
+| Key feature extractor  | `org.coordinatekit.crf.core.feature.KeyFeatureExtractor`  | none                  | only for a "key features" view  |
+| Model loader           | `org.coordinatekit.crf.core.tag.CrfTaggerLoader`          | none                  | the `mallet` module provides it |
 
 Only the tag provider is required. Without one, `crf` has no label set and will
 not run. It defines the parts of speech and the starting tag, and the running
@@ -63,7 +64,7 @@ com.example.pos.PartOfSpeechTagProvider
 
 The tokenizer slot falls back to `WhitespaceTokenizer`, which splits on
 whitespace. That suits the space-separated input used here, so you do not need to
-register one. The feature extractor and model loader matter only once you bring in
+register one. The full feature extractor and model loader matter once you bring in
 a model, in [Tagging with a model](#tagging-with-a-model); leave them until then.
 
 To check `crf` is installed and on your `PATH`, print the usage:
@@ -233,15 +234,18 @@ that file, annotation turns from data entry into review.
 
 Loading a model needs the `mallet` module on the classpath, which provides the
 model loader that reads `pos-model.crf`. Register the feature extractor you trained
-with as well, so the model sees the same features it learned on:
+with as well, so the model sees the same features it learned on. The class must
+implement `org.coordinatekit.crf.core.feature.FullFeatureExtractor`:
 
 ```
-# src/main/resources/META-INF/services/org.coordinatekit.crf.core.feature.FeatureExtractor
+# src/main/resources/META-INF/services/org.coordinatekit.crf.core.feature.FullFeatureExtractor
 com.example.pos.PartOfSpeechFeatureExtractor
 ```
 
-Skip the feature extractor and `crf` still runs, but its suggestions will not match
-the model and are not worth trusting.
+If your extractors are declared in a feature-configuration file, pass it with
+`--feature-configuration` instead. It overrides any registered extractor. With
+neither, `crf` still runs, but its suggestions will not match the model and are
+not worth trusting.
 
 Then point `annotate` at the model with `--model`:
 
@@ -304,11 +308,11 @@ file. Here `pos-batch.xml` holds a batch the model was not trained on:
 crf review --input pos-batch.xml --output reviewed.xml --model pos-model.crf
 ```
 
-The model is required, and the output file must be absent or empty. Register the
-extractor the model was trained with as a
-`org.coordinatekit.crf.core.feature.FullFeatureExtractor` service, naming a class
-that implements that interface. A model loaded without its features scores stored
-tags poorly and flags nearly everything.
+The model is required, and the output file must be absent or empty. Supply the
+extractor the model was trained with, either registered as a
+`FullFeatureExtractor` service as in [Tagging with a model](#tagging-with-a-model)
+or declared in a file passed with `--feature-configuration`. A model loaded
+without its features scores stored tags poorly and flags nearly everything.
 
 The model tags the text of each stored sequence and gives every stored tag a
 probability. A sequence is flagged when any of its stored tags scores strictly
@@ -353,6 +357,10 @@ key writes the sequence differently:
 Sequences that are not flagged are copied as stored, so a completed review holds
 one sequence for each input sequence, in order. The XML is written afresh, so its
 layout can differ from the input's.
+
+A review that ends with an error can leave an output that is well-formed but
+holds only the sequences written so far. Discard it, or compare its sequence
+count with the input's before relying on it.
 
 After `X`, the closing message says where the review stopped:
 
