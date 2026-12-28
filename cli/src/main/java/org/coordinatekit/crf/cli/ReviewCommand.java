@@ -25,12 +25,10 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 
-import picocli.CommandLine;
 import picocli.CommandLine.Command;
-import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.ParameterException;
-import picocli.CommandLine.Spec;
 
 /**
  * The {@code review} subcommand: parses the standard flags into a {@link ReviewConfiguration} and
@@ -61,11 +59,6 @@ import picocli.CommandLine.Spec;
 @Command(name = "review", mixinStandardHelpOptions = true, versionProvider = CrfVersionProvider.class, description = "Find the sequences in an XML training-data file whose stored tags a model "
         + "considers unlikely, re-tag them via an interactive prompt, and write a corrected XML file.")
 final class ReviewCommand implements Callable<Integer> {
-    @Option(names = "--feature-configuration", description = "Feature-configuration file (for example features.xml) "
-            + "that declares the extractors to use. Optional; overrides any registered feature extractor.")
-    @Nullable
-    Path featureConfiguration;
-
     @Option(names = {"-i", "--input"}, required = true, description = "XML training-data file to review.")
     @Nullable
     Path input;
@@ -75,25 +68,17 @@ final class ReviewCommand implements Callable<Integer> {
     @Nullable
     Path model;
 
+    @Mixin
+    private final SubcommandOptions options;
+
     @Option(names = {"-o", "--output"}, required = true, description = "XML output file; must be absent or empty.")
     @Nullable
     Path output;
-
-    private final ResolvedServices.Builder servicesBuilder;
-
-    @Spec
-    @Nullable
-    CommandSpec spec;
 
     @Option(names = "--start-at", defaultValue = ReviewConfiguration.DEFAULT_START_AT_TEXT, description = "Position "
             + "of the first sequence to present, counting from 1. Use digits only: 1001, not 1,001. Earlier "
             + "sequences are written as stored (default ${DEFAULT-VALUE}).")
     int startAt;
-
-    @Option(names = "--tagger-loader", description = "Name of the model loader to select when more than one is on "
-            + "the classpath (for example \"mallet\"). Optional; a single registered loader is selected automatically.")
-    @Nullable
-    String taggerLoader;
 
     @Option(names = {"-t",
                     "--threshold"}, defaultValue = ReviewConfiguration.DEFAULT_THRESHOLD_TEXT, description = "Score below which a stored tag flags its sequence (in [0.0, 1.0]; "
@@ -101,29 +86,21 @@ final class ReviewCommand implements Callable<Integer> {
     double threshold;
 
     ReviewCommand(ResolvedServices.Builder servicesBuilder) {
-        this.servicesBuilder = servicesBuilder;
+        this.options = new SubcommandOptions(servicesBuilder);
     }
 
     @Override
     public Integer call() throws IOException {
         ReviewConfiguration configuration = configuration();
-        ReviewRunner.ReviewerFactory factory;
-        try {
-            ResolvedServicesFactory.requireReadableFile("input file", input);
-            ResolvedServicesFactory.requireReadableFile("feature configuration file", featureConfiguration);
-            ResolvedServicesFactory.requireReadableFile("model file", model);
-            ResolvedServicesFactory.applyFeatureConfiguration(servicesBuilder, featureConfiguration);
-            servicesBuilder.taggerLoaderName(taggerLoader);
-            factory = ResolvedServicesFactory.trainingDataReviewerFactory(servicesBuilder, configuration.model());
-        } catch (CrfStartupException exception) {
-            commandLine().getErr().println(exception.getMessage());
+        var factory = options.assembleFactory(
+                input,
+                model,
+                builder -> ResolvedServicesFactory.trainingDataReviewerFactory(builder, configuration.model())
+        );
+        if (factory.isEmpty()) {
             return 1;
         }
-        return ReviewRunner.run(configuration, factory);
-    }
-
-    private CommandLine commandLine() {
-        return Objects.requireNonNull(spec, "spec must be injected by picocli").commandLine();
+        return ReviewRunner.run(configuration, factory.orElseThrow());
     }
 
     /**
@@ -144,7 +121,7 @@ final class ReviewCommand implements Callable<Integer> {
                     .threshold(threshold)
                     .build();
         } catch (IllegalArgumentException exception) {
-            throw new ParameterException(commandLine(), exception.getMessage());
+            throw new ParameterException(options.commandLine(), exception.getMessage());
         }
     }
 }

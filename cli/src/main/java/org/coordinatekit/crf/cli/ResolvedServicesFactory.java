@@ -25,6 +25,7 @@ import org.coordinatekit.crf.annotator.TrainingDataReviewer;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
 import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.feature.configuration.AssembledFeatureExtractors;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfiguration;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -78,7 +79,6 @@ final class ResolvedServicesFactory {
 
     // The production path: builds the terminal-bound tagging interface, then delegates the extractor
     // routing to the package-private seam below.
-    @SuppressWarnings({"rawtypes", "unchecked"})
     private static Annotator<?> annotator(
             ResolvedServices resolvedServices,
             @Nullable CrfTagger<?> tagger,
@@ -86,14 +86,12 @@ final class ResolvedServicesFactory {
             double threshold
     ) {
         warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        TerminalTaggingInterface taggingInterface = TerminalTaggingInterface.builder()
-                .tagProvider(tagProvider)
-                .terminal(terminal)
-                .threshold(threshold)
-                .featureFormat(resolvedServices.featureFormat())
-                .build();
-        return annotator(resolvedServices, tagger, terminal, taggingInterface);
+        return annotator(
+                resolvedServices,
+                tagger,
+                terminal,
+                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
+        );
     }
 
     /**
@@ -208,24 +206,21 @@ final class ResolvedServicesFactory {
         }
     }
 
-    // See annotator(...): the production path builds the tagging interface, then delegates the
-    // extractor routing to the package-private seam below.
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static RetokenizeReviewer<?> reviewer(
+    // The production path: builds the terminal-bound tagging interface, then delegates the extractor
+    // routing to the package-private seam below.
+    private static RetokenizeReviewer<?> retokenizeReviewer(
             ResolvedServices resolvedServices,
             @Nullable CrfTagger<?> tagger,
             Terminal terminal,
             double threshold
     ) {
         warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        TerminalTaggingInterface taggingInterface = TerminalTaggingInterface.builder()
-                .tagProvider(tagProvider)
-                .terminal(terminal)
-                .threshold(threshold)
-                .featureFormat(resolvedServices.featureFormat())
-                .build();
-        return reviewer(resolvedServices, tagger, terminal, taggingInterface);
+        return retokenizeReviewer(
+                resolvedServices,
+                tagger,
+                terminal,
+                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
+        );
     }
 
     /**
@@ -239,7 +234,7 @@ final class ResolvedServicesFactory {
      */
     // See annotator(...): the same erasure gap applies to the reviewer's services.
     @SuppressWarnings({"rawtypes", "unchecked"})
-    static RetokenizeReviewer<?> reviewer(
+    static RetokenizeReviewer<?> retokenizeReviewer(
             ResolvedServices resolvedServices,
             @Nullable CrfTagger<?> tagger,
             Terminal terminal,
@@ -269,19 +264,35 @@ final class ResolvedServicesFactory {
      * @throws CrfStartupException if the services cannot be resolved or the model is not valid
      * @throws IOException if reading the model fails
      */
-    static RetokenizeRunner.ReviewerFactory reviewerFactory(
+    static RetokenizeRunner.ReviewerFactory retokenizeReviewerFactory(
             ResolvedServices.Builder servicesBuilder,
             @Nullable Path modelPath
     ) throws IOException {
         ResolvedServices resolvedServices = servicesBuilder.resolve();
         CrfTagger<?> tagger = resolvedServices.loadTagger(modelPath);
-        return (configuration, terminal) -> reviewer(resolvedServices, tagger, terminal, configuration.threshold());
+        return (
+                configuration,
+                terminal) -> retokenizeReviewer(resolvedServices, tagger, terminal, configuration.threshold());
     }
 
-    // See annotator(...): the production path builds the tagging interface, then delegates the
-    // extractor routing to the package-private seam below. The one threshold goes to both the
-    // interface and the reviewer, so a highlighted row is what explains why a sequence was flagged.
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    // Generic so that a caller's TagProvider<?> is captured, which needs no raw types.
+    private static <T extends Comparable<T>> TaggingInterface<T> taggingInterface(
+            TagProvider<T> tagProvider,
+            FeatureFormat featureFormat,
+            Terminal terminal,
+            double threshold
+    ) {
+        return TerminalTaggingInterface.<T>builder()
+                .tagProvider(tagProvider)
+                .terminal(terminal)
+                .threshold(threshold)
+                .featureFormat(featureFormat)
+                .build();
+    }
+
+    // The production path: builds the terminal-bound tagging interface, then delegates the extractor
+    // routing to the package-private seam below. The one threshold goes to both the interface and the
+    // training data reviewer, so a highlighted row is what explains why a sequence was flagged.
     private static TrainingDataReviewer<?> trainingDataReviewer(
             ResolvedServices resolvedServices,
             CrfTagger<?> tagger,
@@ -289,14 +300,13 @@ final class ResolvedServicesFactory {
             double threshold
     ) {
         warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        TerminalTaggingInterface taggingInterface = TerminalTaggingInterface.builder()
-                .tagProvider(tagProvider)
-                .terminal(terminal)
-                .threshold(threshold)
-                .featureFormat(resolvedServices.featureFormat())
-                .build();
-        return trainingDataReviewer(resolvedServices, tagger, terminal, threshold, taggingInterface);
+        return trainingDataReviewer(
+                resolvedServices,
+                tagger,
+                terminal,
+                threshold,
+                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
+        );
     }
 
     /**
