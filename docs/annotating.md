@@ -25,15 +25,16 @@ must already be installed and on your `PATH`. How it is packaged for your projec
 (a launcher script, a single jar) is a build concern the `cli` module's README
 covers.
 
-`crf` fills four slots, each from the one service registered for it, or from a
+`crf` fills five slots, each from the one service registered for it, or from a
 built-in default where there is one:
 
-| Slot              | Service interface                                     | Built-in default      | You register                    |
-| ----------------- | ----------------------------------------------------- | --------------------- | ------------------------------- |
-| Tag provider      | `org.coordinatekit.crf.core.TagProvider`              | none                  | yes, required                   |
-| Tokenizer         | `org.coordinatekit.crf.core.preprocessing.Tokenizer`  | `WhitespaceTokenizer` | only to override the default    |
-| Feature extractor | `org.coordinatekit.crf.core.feature.FeatureExtractor` | none                  | for model suggestions           |
-| Model loader      | `org.coordinatekit.crf.core.tag.CrfTaggerLoader`      | none                  | the `mallet` module provides it |
+| Slot                   | Service interface                                         | Built-in default      | You register                    |
+| ---------------------- | --------------------------------------------------------- | --------------------- | ------------------------------- |
+| Tag provider           | `org.coordinatekit.crf.core.TagProvider`                  | none                  | yes, required                   |
+| Tokenizer              | `org.coordinatekit.crf.core.preprocessing.Tokenizer`      | `WhitespaceTokenizer` | only to override the default    |
+| Full feature extractor | `org.coordinatekit.crf.core.feature.FullFeatureExtractor` | none                  | for model suggestions           |
+| Key feature extractor  | `org.coordinatekit.crf.core.feature.KeyFeatureExtractor`  | none                  | only for a "key features" view  |
+| Model loader           | `org.coordinatekit.crf.core.tag.CrfTaggerLoader`          | none                  | the `mallet` module provides it |
 
 Only the tag provider is required. Without one, `crf` has no label set and will
 not run. It defines the parts of speech and the starting tag, and the running
@@ -63,7 +64,7 @@ com.example.pos.PartOfSpeechTagProvider
 
 The tokenizer slot falls back to `WhitespaceTokenizer`, which splits on
 whitespace. That suits the space-separated input used here, so you do not need to
-register one. The feature extractor and model loader matter only once you bring in
+register one. The full feature extractor and model loader matter once you bring in
 a model, in [Tagging with a model](#tagging-with-a-model); leave them until then.
 
 To check `crf` is installed and on your `PATH`, print the usage:
@@ -233,15 +234,18 @@ that file, annotation turns from data entry into review.
 
 Loading a model needs the `mallet` module on the classpath, which provides the
 model loader that reads `pos-model.crf`. Register the feature extractor you trained
-with as well, so the model sees the same features it learned on:
+with as well, so the model sees the same features it learned on. The class must
+implement `org.coordinatekit.crf.core.feature.FullFeatureExtractor`:
 
 ```
-# src/main/resources/META-INF/services/org.coordinatekit.crf.core.feature.FeatureExtractor
+# src/main/resources/META-INF/services/org.coordinatekit.crf.core.feature.FullFeatureExtractor
 com.example.pos.PartOfSpeechFeatureExtractor
 ```
 
-Skip the feature extractor and `crf` still runs, but its suggestions will not match
-the model and are not worth trusting.
+If your extractors are declared in a feature-configuration file, pass it with
+`--feature-configuration` instead. It overrides any registered extractor. With
+neither, `crf` still runs, but its suggestions will not match the model and are
+not worth trusting.
 
 Then point `annotate` at the model with `--model`:
 
@@ -293,6 +297,99 @@ wrong, or keeps flagging at low confidence, point to parts of the label set that
 need more examples. Over the rounds the loop tightens, and you correct less and
 accept more.
 
+## Reviewing labels with a model
+
+Training data picks up wrong labels, such as a `quick` tagged `Noun`. The
+`crf review` command finds the sequences where a model doubts a stored tag,
+presents them for annotation again, and writes a corrected copy of the whole
+file. Here `pos-batch.xml` holds a batch the model was not trained on:
+
+```bash
+crf review --input pos-batch.xml --output reviewed.xml --model pos-model.crf
+```
+
+The model is required, and the output file must be absent or empty. Supply the
+extractor the model was trained with, either registered as a
+`FullFeatureExtractor` service as in [Tagging with a model](#tagging-with-a-model)
+or declared in a file passed with `--feature-configuration`. A model loaded
+without its features scores stored tags poorly and flags nearly everything.
+
+The model tags the text of each stored sequence and gives every stored tag a
+probability. A sequence is flagged when any of its stored tags scores strictly
+below the threshold, `0.80` unless `--threshold` sets another: a tag scoring
+`0.79` flags its sequence and one scoring `0.80` does not. A tag the model does
+not know scores `0.0`. Only flagged sequences are presented. The file in this
+example stores `quick` as `Noun`:
+
+```
+Sequence 1 of 1: The quick brown fox jumps over the lazy dog
+##  Token  Tag          Confidence  Model Tag  Model Confidence
+--  -----  -----------  ----------  ---------  ----------------
+1   The    Determiner   0.9823
+2   quick  Noun         0.0180      Adjective  0.9604
+3   brown  Adjective    0.9745
+4   fox    Noun         0.9851
+5   jumps  Verb         0.9818
+6   over   Preposition  0.9666
+7   the    Determiner   0.9889
+8   lazy   Adjective    0.9796
+9   dog    Noun         0.9838
+
+Total likelihood: 0.0116
+Enter A to accept, the number to edit the token, FA to show all features, S to skip, U to undo, or X to exit.
+```
+
+The `Tag` column holds the stored tag, and `Confidence` is the probability the
+model gives it. The `Model Tag` and `Model Confidence` columns show the model's
+own choice on rows where it scores a tag above the stored one. Rows below the
+threshold are in bold yellow, here `quick`. The `Sequence 1 of 1` header counts
+flagged sequences, not every sequence in the file.
+
+Correct a tag with the same number-then-edit step as before, then accept. Each
+key writes the sequence differently:
+
+| Key | What is written                                                                                 |
+| --- | ----------------------------------------------------------------------------------------------- |
+| `A` | The sequence with the tags on screen and its stored spacing. Unchanged tags leave it as stored. |
+| `S` | The sequence as stored.                                                                         |
+| `X` | The sequence and every later one as stored.                                                     |
+
+Sequences that are not flagged are copied as stored, so a completed review holds
+one sequence for each input sequence, in order. The XML is written afresh, so its
+layout can differ from the input's.
+
+A review that ends with an error can leave an output that is well-formed but
+holds only the sequences written so far. Discard it, or compare its sequence
+count with the input's before relying on it.
+
+After `X`, the closing message says where the review stopped:
+
+```
+Reviewed 5 sequence(s): 2 not flagged, 0 confirmed, 0 changed, 0 skipped, 3 copied after exit.
+Stopped at sequence 3 of 5. To continue, review reviewed.xml and start at sequence 3.
+```
+
+To continue, review that output file, pass the number as `--start-at`, and name
+another new output file:
+
+```bash
+crf review --input reviewed.xml --output reviewed-2.xml --model pos-model.crf --start-at 3
+```
+
+Sequences before the start are written as stored, which keeps the corrections
+from the first run. A number beyond the last sequence is an error.
+
+The model's tokenizer must split each sequence into its stored tokens, or the
+stored tags cannot be scored. When any sequence splits differently, `crf review`
+stops before writing anything and asks you to retokenize the file. Run
+`crf retokenize` first and review its output. Retokenizing cannot restore spacing
+the file never stored, so when the message says a sequence has no text between its
+tokens, check how the file was produced.
+
+The choice of model decides what the review finds. A model trained on the file
+under review has learned that file's mistakes, and can give a wrong tag a high
+score. A model trained on other data has not, and finds more of them.
+
 ## Recording provenance
 
 A training file can say where its data came from in a `<crf:Provenance>` header.
@@ -300,8 +397,8 @@ The header is for people reading the file, and training ignores it.
 
 `crf` does not write one, so add it by hand after a session. It goes directly
 after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`.
-`retokenize` stops with an error if it finds a header anywhere else, or a second
-one:
+Both `retokenize` and `review` stop with an error if they find a header anywhere
+else, or a second one:
 
 ```xml
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
@@ -323,11 +420,10 @@ elements, followed by an optional `<crf:Notes>`. Each source needs a
 `<crf:Name>`. `<crf:Location>`, `<crf:License>`, and `<crf:Retrieved>` are
 optional, keep that order, and `<crf:Retrieved>` is a date written as
 `YYYY-MM-DD`. Escape `&` as `&amp;` and `<` as `&lt;`. Text between the header's
-elements and attributes on them are errors, and `retokenize` reports the line and
-column.
+elements and attributes on them are errors, reported with the line and column.
 
-Both `annotate` and `retokenize` keep the header. `annotate` appends after what
-the file already holds. `retokenize` copies the header's values into the new
+All three commands keep the header. `annotate` appends after what the file
+already holds. `retokenize` and `review` copy the header's values into the new
 file, so comments and formatting inside the header are not carried over.
 
 ## When things go wrong
@@ -348,8 +444,8 @@ For exit codes and the full flag reference, see the `cli` module's README.
 
 - [Getting Started](getting-started) trains a model from the data you annotate and
   tags new text in code.
-- The `cli` module's README gives the full flag and exit-code reference for the
-  `annotate` command.
+- The `cli` module's README gives the full flag and exit-code reference for
+  `annotate`, `retokenize`, and `review`.
 - When you change tokenizers, `crf retokenize` repairs existing training data so it
   stays aligned with how new input is split. It uses the same tagging screen as
   `annotate`.

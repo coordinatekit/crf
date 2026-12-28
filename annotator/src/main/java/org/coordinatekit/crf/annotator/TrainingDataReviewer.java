@@ -407,10 +407,11 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         }
         message.append('.').append(System.lineSeparator());
         if (summary.stoppedAt > 0) {
+            // The resume number is not grouped, so that it can be typed back as printed.
             message.append(
                     String.format(
                             Locale.getDefault(),
-                            "Stopped at sequence %,d of %,d. To continue, review %s and start at sequence %,d.",
+                            "Stopped at sequence %,d of %,d. To continue, review %s and start at sequence %s.",
                             summary.stoppedAt,
                             total,
                             outputFile,

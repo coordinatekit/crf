@@ -18,7 +18,7 @@ bin/crf --help
 bin/crf --version
 ```
 
-With no subcommand, `crf` prints usage and exits `2`. Two subcommands do the
+With no subcommand, `crf` prints usage and exits `2`. Three subcommands do the
 work.
 
 `annotate` walks a plain-text input file line by line, tags each line through an
@@ -35,8 +35,16 @@ sequence, re-tags the ones that no longer line up, and writes a corrected file:
 bin/crf retokenize --input training.xml --output retokenized.xml
 ```
 
-Pass `--model <path>` to either command for tag suggestions from a trained
-model; without it they run unaided. Run `bin/crf annotate --help` for the full
+`review` walks an existing XML training-data file, presents the sequences whose
+stored tags a model considers unlikely, and writes a corrected file:
+
+```
+bin/crf review --input training.xml --output reviewed.xml --model model.crf
+```
+
+The `--model <path>` flag names a trained model. It is optional for `annotate`
+and `retokenize`, which use it for tag suggestions, and required for `review`.
+Run a subcommand with `--help`, such as `bin/crf review --help`, for its full
 flag list.
 
 ## Registering your components

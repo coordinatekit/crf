@@ -244,15 +244,15 @@ This is a Conditional Random Fields (CRF) library for sequence labeling tasks, b
 - **core**: Abstractions, interfaces, and preprocessing pipeline (no MALLET dependency)
 - **mallet**: MALLET-based CRF trainer implementation
 - **annotator**: Parser-free `Configuration` and `Runner` types for the interactive `annotate`, `retokenize`, and `review` flows
-- **cli**: The picocli command-line front end. Wires the `annotate` and `retokenize` subcommands under a root `crf` command and delegates to the `annotator` runners
+- **cli**: The picocli command-line front end. Wires the `annotate`, `retokenize`, and `review` subcommands under a root `crf` command and delegates to the `annotator` runners
 - **verification**: Unpublished. Plays a downstream application building the libraries, and the `crf` command line, into a GraalVM native image; CI builds and runs it
 
 ### Key Abstractions
 
 - `TagProvider<T>`: Encodes/decodes tags between typed values and strings; defines the label space
-- `FeatureExtractor<F>`: Extracts features from tokens at each position in a sequence
+- `FeatureExtractor`: Extracts features from tokens at each position in a sequence
 - `CrfTrainer`: Trains CRF models from paths and serializes output
-- `CrfTagger<F, T>`: Tags input sequences using a trained model
+- `CrfTagger<T>`: Tags input sequences using a trained model
 - `CrfTaggerLoader`: Loads a `CrfTagger` from a serialized model file; the SPI the `mallet` module implements with `MalletCrfTaggerLoader`
 - `TrainingDataSequencer<T>`: Reads training data from files into `TrainingSequence` streams
 

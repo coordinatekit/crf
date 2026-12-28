@@ -78,7 +78,8 @@ implements `CrfInputException`.
 ## Reviewing labels
 
 A `TrainingDataReviewer` looks for stored tags that a model disagrees with and
-writes a corrected copy of the training data:
+writes a corrected copy of the training data. The `crf review` command in the
+`cli` module runs this flow. From Java, build the reviewer yourself:
 
 ```java
 TrainingDataReviewer<String> reviewer = TrainingDataReviewer.<String>builder()

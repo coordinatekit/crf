@@ -743,7 +743,7 @@ class TrainingDataReviewerTest {
     }
 
     @Test
-    void review__stopLineGroupsStartAt(@TempDir Path tempDirectory) throws IOException {
+    void review__stopLinePrintsStartAtUngrouped(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         List<TrainingSequence<String>> sequences = sequences(1_001);
         Path input = writeSequences(tempDirectory.resolve("input.xml"), sequences);
@@ -767,7 +767,7 @@ class TrainingDataReviewerTest {
                         "Reviewed " + grouped + " sequence(s): " + String.format("%,d", 1_000)
                                 + " not flagged, 0 confirmed, 0 changed, 0 skipped, 1 copied after exit.",
                         "Stopped at sequence " + grouped + " of " + grouped + ". To continue, review " + output
-                                + " and start at sequence " + grouped + "."
+                                + " and start at sequence 1001."
                 ),
                 terminalOutput.toString(StandardCharsets.UTF_8)
         );

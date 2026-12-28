@@ -120,6 +120,10 @@ class CrfLauncherTest {
                 streams.out().contains("retokenize"),
                 "help should list the retokenize subcommand; was: " + streams.out()
         );
+        assertTrue(
+                streams.out().lines().anyMatch(line -> line.strip().startsWith("review ")),
+                "help should list the review subcommand; was: " + streams.out()
+        );
         // The banner renders above the usage block...
         assertTrue(streams.out().contains(BANNER_MARKER), "help should show the brand banner; was: " + streams.out());
         assertTrue(
@@ -151,6 +155,24 @@ class CrfLauncherTest {
 
         // ACT //
         int exitCode = CrfLauncher.run(new String[] {"retokenize", "-i", input.toString(), "-o", "out.xml"});
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        assertTrue(
+                streams.err().contains("TagProvider"),
+                "stderr should guide the user to register a TagProvider; was: " + streams.err()
+        );
+    }
+
+    @Test
+    void run__reviewWithoutTagProviderFailsFast(@TempDir Path temporaryDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.xml"));
+        Path model = Files.createFile(temporaryDirectory.resolve("model.bin"));
+
+        // ACT //
+        int exitCode = CrfLauncher
+                .run(new String[] {"review", "-i", input.toString(), "-o", "out.xml", "-m", model.toString()});
 
         // ASSERT //
         assertEquals(1, exitCode);

@@ -19,10 +19,13 @@ import org.coordinatekit.crf.annotator.Annotator;
 import org.coordinatekit.crf.annotator.AnnotatorRunner;
 import org.coordinatekit.crf.annotator.RetokenizeReviewer;
 import org.coordinatekit.crf.annotator.RetokenizeRunner;
+import org.coordinatekit.crf.annotator.ReviewRunner;
 import org.coordinatekit.crf.annotator.TaggingInterface;
+import org.coordinatekit.crf.annotator.TrainingDataReviewer;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
 import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.feature.configuration.AssembledFeatureExtractors;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfiguration;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -35,11 +38,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.function.Function;
 
 /**
  * Builds the runner factories that turn a resolved {@link ResolvedServices} set into an
- * {@link Annotator} or {@link RetokenizeReviewer}.
+ * {@link Annotator}, {@link RetokenizeReviewer}, or {@link TrainingDataReviewer}.
  *
  * <p>
  * Resolution and model loading happen eagerly when a factory is requested, so a missing tag
@@ -58,14 +62,14 @@ import java.util.function.Function;
  * building the tagger over them.
  *
  * <p>
- * The {@code crf} command reads and writes XML only, so both assemblers give their builder an
+ * The {@code crf} command reads and writes XML only, so every assembler gives its builder an
  * {@link XmlTrainingData}.
  */
 @NullMarked
 final class ResolvedServicesFactory {
-    private static final String MISSING_FEATURE_EXTRACTOR_WARNING = "Warning: no FullFeatureExtractor is registered; the model will tag without features. Register a"
-            + " FullFeatureExtractor for real features — a loaded model's suggestions are only"
-            + " meaningful if it was trained with the same extractor.";
+    private static final String MISSING_FEATURE_EXTRACTOR_WARNING = "Warning: no FullFeatureExtractor is registered, so the model runs without features and its"
+            + " scores and suggestions cannot be trusted. Pass --feature-configuration or register the"
+            + " FullFeatureExtractor the model was trained with.";
 
     private ResolvedServicesFactory() {
         throw new UnsupportedOperationException(
@@ -75,7 +79,6 @@ final class ResolvedServicesFactory {
 
     // The production path: builds the terminal-bound tagging interface, then delegates the extractor
     // routing to the package-private seam below.
-    @SuppressWarnings({"rawtypes", "unchecked"})
     private static Annotator<?> annotator(
             ResolvedServices resolvedServices,
             @Nullable CrfTagger<?> tagger,
@@ -83,14 +86,12 @@ final class ResolvedServicesFactory {
             double threshold
     ) {
         warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        TerminalTaggingInterface taggingInterface = TerminalTaggingInterface.builder()
-                .tagProvider(tagProvider)
-                .terminal(terminal)
-                .threshold(threshold)
-                .featureFormat(resolvedServices.featureFormat())
-                .build();
-        return annotator(resolvedServices, tagger, terminal, taggingInterface);
+        return annotator(
+                resolvedServices,
+                tagger,
+                terminal,
+                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
+        );
     }
 
     /**
@@ -205,24 +206,21 @@ final class ResolvedServicesFactory {
         }
     }
 
-    // See annotator(...): the production path builds the tagging interface, then delegates the
-    // extractor routing to the package-private seam below.
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static RetokenizeReviewer<?> reviewer(
+    // The production path: builds the terminal-bound tagging interface, then delegates the extractor
+    // routing to the package-private seam below.
+    private static RetokenizeReviewer<?> retokenizeReviewer(
             ResolvedServices resolvedServices,
             @Nullable CrfTagger<?> tagger,
             Terminal terminal,
             double threshold
     ) {
         warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        TerminalTaggingInterface taggingInterface = TerminalTaggingInterface.builder()
-                .tagProvider(tagProvider)
-                .terminal(terminal)
-                .threshold(threshold)
-                .featureFormat(resolvedServices.featureFormat())
-                .build();
-        return reviewer(resolvedServices, tagger, terminal, taggingInterface);
+        return retokenizeReviewer(
+                resolvedServices,
+                tagger,
+                terminal,
+                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
+        );
     }
 
     /**
@@ -236,7 +234,7 @@ final class ResolvedServicesFactory {
      */
     // See annotator(...): the same erasure gap applies to the reviewer's services.
     @SuppressWarnings({"rawtypes", "unchecked"})
-    static RetokenizeReviewer<?> reviewer(
+    static RetokenizeReviewer<?> retokenizeReviewer(
             ResolvedServices resolvedServices,
             @Nullable CrfTagger<?> tagger,
             Terminal terminal,
@@ -266,13 +264,101 @@ final class ResolvedServicesFactory {
      * @throws CrfStartupException if the services cannot be resolved or the model is not valid
      * @throws IOException if reading the model fails
      */
-    static RetokenizeRunner.ReviewerFactory reviewerFactory(
+    static RetokenizeRunner.ReviewerFactory retokenizeReviewerFactory(
             ResolvedServices.Builder servicesBuilder,
             @Nullable Path modelPath
     ) throws IOException {
         ResolvedServices resolvedServices = servicesBuilder.resolve();
         CrfTagger<?> tagger = resolvedServices.loadTagger(modelPath);
-        return (configuration, terminal) -> reviewer(resolvedServices, tagger, terminal, configuration.threshold());
+        return (
+                configuration,
+                terminal) -> retokenizeReviewer(resolvedServices, tagger, terminal, configuration.threshold());
+    }
+
+    // Generic so that a caller's TagProvider<?> is captured, which needs no raw types.
+    private static <T extends Comparable<T>> TaggingInterface<T> taggingInterface(
+            TagProvider<T> tagProvider,
+            FeatureFormat featureFormat,
+            Terminal terminal,
+            double threshold
+    ) {
+        return TerminalTaggingInterface.<T>builder()
+                .tagProvider(tagProvider)
+                .terminal(terminal)
+                .threshold(threshold)
+                .featureFormat(featureFormat)
+                .build();
+    }
+
+    // The production path: builds the terminal-bound tagging interface, then delegates the extractor
+    // routing to the package-private seam below. The one threshold goes to both the interface and the
+    // training data reviewer, so a highlighted row is what explains why a sequence was flagged.
+    private static TrainingDataReviewer<?> trainingDataReviewer(
+            ResolvedServices resolvedServices,
+            CrfTagger<?> tagger,
+            Terminal terminal,
+            double threshold
+    ) {
+        warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
+        return trainingDataReviewer(
+                resolvedServices,
+                tagger,
+                terminal,
+                threshold,
+                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
+        );
+    }
+
+    /**
+     * Assembles a training data reviewer over a supplied tagging interface, routing the key feature
+     * extractor to the key view and the full feature extractor to the verbose view.
+     *
+     * <p>
+     * No tokenizer is set, because the reviewer uses the tagger's.
+     */
+    // See annotator(...): the same erasure gap applies to the reviewer's services.
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static TrainingDataReviewer<?> trainingDataReviewer(
+            ResolvedServices resolvedServices,
+            CrfTagger<?> tagger,
+            Terminal terminal,
+            double threshold,
+            TaggingInterface taggingInterface
+    ) {
+        TagProvider tagProvider = resolvedServices.tagProvider();
+        return TrainingDataReviewer.builder()
+                .tagProvider(tagProvider)
+                .trainingData(new XmlTrainingData(tagProvider))
+                .taggingInterface(taggingInterface)
+                .terminal(terminal)
+                .threshold(threshold)
+                .featureExtractor(resolvedServices.keyFeatureExtractor())
+                .verboseFeatureExtractor(resolvedServices.fullFeatureExtractor())
+                .tagger(tagger)
+                .build();
+    }
+
+    /**
+     * Resolves the services, loads the model, and returns a factory that assembles a training data
+     * reviewer on the runner's terminal.
+     *
+     * @param servicesBuilder the builder whose {@link ResolvedServices.Builder#resolve() resolve}
+     *        supplies the services
+     * @param modelPath the model that scores the stored tags
+     * @return a factory for {@link ReviewRunner}
+     * @throws CrfStartupException if the services cannot be resolved or the model is not valid
+     * @throws IOException if reading the model fails
+     */
+    static ReviewRunner.ReviewerFactory trainingDataReviewerFactory(
+            ResolvedServices.Builder servicesBuilder,
+            Path modelPath
+    ) throws IOException {
+        ResolvedServices resolvedServices = servicesBuilder.resolve();
+        CrfTagger<?> tagger = Objects
+                .requireNonNull(resolvedServices.loadTagger(modelPath), "a model path must load a tagger");
+        return (
+                configuration,
+                terminal) -> trainingDataReviewer(resolvedServices, tagger, terminal, configuration.threshold());
     }
 
     /**
@@ -280,9 +366,9 @@ final class ResolvedServicesFactory {
      * resolved without a full feature extractor, and flushes it.
      *
      * <p>
-     * The warning is model-centric — a missing extractor only undermines a loaded model's suggestions —
-     * so it stays silent when no model was loaded ({@code tagger == null}). It keys on the full
-     * extractor because that is the one the model is built over.
+     * A missing extractor undermines a loaded model's scores and suggestions, so nothing is written
+     * when no model was loaded ({@code tagger == null}). The check is on the full extractor because
+     * that is the one the model is built over.
      *
      * @param resolvedServices the resolved set of services
      * @param tagger the loaded tagger, or {@code null} when no model was supplied
