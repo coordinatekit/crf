@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 /**
- * The command-line front end for the interactive {@code annotate} and {@code retokenize} flows.
+ * The command-line front end for the interactive {@code annotate}, {@code retokenize}, and
+ * {@code review} flows.
  *
  * <p>
  * This package owns all of the project's picocli usage.
- * {@link org.coordinatekit.crf.cli.CrfLauncher} is the entry point: it wires the two subcommands
+ * {@link org.coordinatekit.crf.cli.CrfLauncher} is the entry point: it wires the three subcommands
  * under a root {@code crf} command and resolves the domain services (tag provider, tokenizer,
  * feature extractor, model loader) through {@link java.util.ServiceLoader}, so a downstream
  * registers {@code META-INF/services} files instead of writing a {@code main} or a factory. Each

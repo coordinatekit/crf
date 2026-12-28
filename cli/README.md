@@ -1,11 +1,11 @@
 # CLI
 
 The `crf` command-line tool: a [picocli](https://picocli.info) front end hosting
-the interactive `annotate` and `retokenize` flows. It discovers your tag provider,
-tokenizer, and feature extractors through `ServiceLoader` and assembles the tool
-around them, so there is no `main` to write. The distribution bundles the `mallet`
-model loader, so `--model` reads MALLET models out of the box; you supply the
-task-specific pieces.
+the interactive `annotate`, `retokenize`, and `review` flows. It discovers your
+tag provider, tokenizer, and feature extractors through `ServiceLoader` and
+assembles the tool around them, so there is no `main` to write. The distribution
+bundles the `mallet` model loader, so `--model` reads MALLET models out of the
+box; you supply the task-specific pieces.
 
 ## Getting the tool
 
@@ -22,8 +22,8 @@ directory, which is on the `crf` classpath (see [Registering your
 components](#registering-your-components)).
 
 The underlying `annotator` module stays a plain published library, so you can
-embed the `annotate` and `retokenize` flows directly if the `crf` command doesn't
-fit. This module is only the command-line wiring.
+embed the `annotate`, `retokenize`, and `review` flows directly if the `crf`
+command doesn't fit. This module is only the command-line wiring.
 
 ## Registering your components
 
@@ -96,10 +96,11 @@ available. With a single loader on the classpath the flag is unnecessary.
 
 ## Subcommands
 
-Both subcommands resolve the same services, open an interactive terminal, and
-walk you through tagging one sequence at a time. They differ in what they read:
+All three subcommands resolve the same services, open an interactive terminal,
+and walk you through tagging one sequence at a time. They differ in purpose:
 `annotate` builds new training data from raw text, `retokenize` repairs existing
-training data after a tokenizer change.
+training data after a tokenizer change, and `review` corrects the labels a model
+doubts.
 
 ### `annotate`
 
@@ -158,13 +159,41 @@ crf retokenize --input labeled.xml --output retokenized.xml --model pos.crf
 The interactive prompt is the same one `annotate` uses; run `crf retokenize
 --help` for the authoritative flag list.
 
+### `review`
+
+Walks an existing XML training-data file, scores each stored tag with a model,
+and presents the sequences in which any tag scores below the threshold. The
+output is a complete copy of the input with your corrections, and it must be
+absent or empty. A `crf:Provenance` header is carried over as it is for
+`retokenize`.
+
+```bash
+crf review --input labeled.xml --output reviewed.xml --model pos.crf
+crf review --input reviewed.xml --output reviewed-2.xml --model pos.crf --start-at 1001
+```
+
+| Flag                      | Required | Default  | Notes                                                                                   |
+| ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
+| `--input`, `-i`           | yes      | —        | XML training-data file to review.                                                       |
+| `--output`, `-o`          | yes      | —        | XML output; must be absent or empty.                                                    |
+| `--model`, `-m`           | yes      | —        | Path to the serialized model that scores the stored tags.                               |
+| `--threshold`, `-t`       | no       | `0.80`   | Score below which a stored tag flags its sequence. Must be in `[0.0, 1.0]`.             |
+| `--start-at`              | no       | `1`      | Number of the first sequence to present, as digits only (`1001`, not `1,001`).          |
+| `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
+| `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
+| `--help`, `-h`            | —        | —        | Print the usage banner and exit.                                                        |
+| `--version`, `-V`         | —        | —        | Print the version and exit.                                                             |
+
+[The annotating guide](../docs/annotating.md#reviewing-labels-with-a-model)
+covers the screen, what each key writes, and how to continue a stopped review.
+
 ## Exit codes
 
-Both subcommands share one contract. The root `crf` command with no subcommand
-prints usage and exits `2`.
+All three subcommands share one contract. The root `crf` command with no
+subcommand prints usage and exits `2`.
 
-| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The run completed (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                           |
-| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, or a `retokenize` output file that is not absent or empty), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
-| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold, or an unknown option.                                                                                                                                                                                                                                                                                 |
+| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The run completed, including a review you stopped (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                                                |
+| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `retokenize` or `review` output file that is not absent or empty, or a `--start-at` beyond the last sequence), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
+| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold or start position, or an unknown option.                                                                                                                                                                                                                                                                                                                    |

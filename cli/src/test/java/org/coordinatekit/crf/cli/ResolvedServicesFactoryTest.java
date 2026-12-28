@@ -18,6 +18,8 @@ package org.coordinatekit.crf.cli;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,9 +35,12 @@ import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
 import org.coordinatekit.crf.annotator.RetokenizeConfiguration;
 import org.coordinatekit.crf.annotator.RetokenizeReviewer;
+import org.coordinatekit.crf.annotator.ReviewConfiguration;
 import org.coordinatekit.crf.annotator.ReviewPreconditionException;
+import org.coordinatekit.crf.annotator.ReviewRunner;
 import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.TaggingResult;
+import org.coordinatekit.crf.annotator.TrainingDataReviewer;
 import org.coordinatekit.crf.core.InputSequence;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.Sequence;
@@ -46,12 +51,17 @@ import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfigurationParseException;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
+import org.coordinatekit.crf.core.tag.TaggedSequence;
+import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
+import org.jline.utils.AttributedString;
+import org.jline.utils.AttributedStyle;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,7 +77,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -75,15 +87,17 @@ import java.util.stream.Stream;
 
 /**
  * Tests {@link ResolvedServicesFactory}: that a fully wired {@link ResolvedServices} builder yields
- * factories whose {@code create} assembles a real {@link Annotator} or {@link RetokenizeReviewer},
- * both with a model (stub tagger) and without one (null tagger), and that the default-extractor
- * warning is emitted only when a model is loaded over an unresolved feature extractor. The
- * {@code annotator}/{@code reviewer} wiring tests drive an assembled component through the
+ * factories whose {@code create} assembles a real {@link Annotator}, {@link RetokenizeReviewer}, or
+ * {@link TrainingDataReviewer}, with a model (stub tagger) and, where the flow allows it, without
+ * one (null tagger), and that the default-extractor warning is emitted only when a model is loaded
+ * over an unresolved feature extractor. The wiring tests drive an assembled component through the
  * package-private tagging-interface seam with a capturing interface, pinning that the key extractor
- * reaches the key view and the full extractor reaches the verbose view — a swap of the two builder
- * lines fails them. Behavioral coverage of tagging itself lives in {@code AnnotatorRunnerTest} /
- * {@code RetokenizeRunnerTest}. The resolution precedence and the model-loading guards are covered
- * by {@link ResolvedServicesTest}.
+ * reaches the key view and the full extractor reaches the verbose view: a swap of the two builder
+ * lines fails them. One test drives the review factory through a scripted terminal to show that the
+ * configured threshold reaches both the reviewer and the tagging interface. Behavioral coverage of
+ * the flows lives in {@code AnnotatorRunnerTest}, {@code RetokenizeRunnerTest}, and
+ * {@code ReviewRunnerTest}. The resolution precedence and the model-loading guards are covered by
+ * {@link ResolvedServicesTest}.
  */
 class ResolvedServicesFactoryTest {
     /** Assembles a CLI component from a factory, given a terminal; mirrors {@code create}. */
@@ -397,6 +411,11 @@ class ResolvedServicesFactoryTest {
                         "reviewer_without_model",
                         terminal -> ResolvedServicesFactory.reviewerFactory(builder(), null)
                                 .create(retokenizeConfiguration(), terminal)
+                ),
+                new AssemblyParameters(
+                        "training_data_reviewer",
+                        terminal -> ResolvedServicesFactory.trainingDataReviewerFactory(builder(), Path.of("model.bin"))
+                                .create(reviewConfiguration(Path.of("in.xml"), Path.of("out.xml"), 0.80), terminal)
                 )
         );
     }
@@ -421,6 +440,15 @@ class ResolvedServicesFactoryTest {
 
     private static RetokenizeConfiguration retokenizeConfiguration() {
         return RetokenizeConfiguration.builder().input(Path.of("in.xml")).output(Path.of("out.xml")).build();
+    }
+
+    private static ReviewConfiguration reviewConfiguration(Path input, Path output, double threshold) {
+        return ReviewConfiguration.builder()
+                .input(input)
+                .model(Path.of("model.bin"))
+                .output(output)
+                .threshold(threshold)
+                .build();
     }
 
     @Test
@@ -451,6 +479,135 @@ class ResolvedServicesFactoryTest {
                 .resolve();
     }
 
+    /**
+     * A tagger that splits on whitespace and gives every token the tag {@code NN} with {@code score}.
+     */
+    private static CrfTagger<String> scoringTagger(double score) {
+        WhitespaceTokenizer tokenizer = new WhitespaceTokenizer();
+        return input -> {
+            Tokenization tokenization = tokenizer.tokenize(input);
+            List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
+            TaggedSequence<String> taggedSequence = new TaggedSequence<>(
+                    tokens,
+                    Collections.nCopies(tokens.size(), Set.of()),
+                    Collections.nCopies(tokens.size(), Map.of("NN", score))
+            );
+            return TaggedTokenizations.of(taggedSequence, tokenization, tags -> score);
+        };
+    }
+
+    @Test
+    void trainingDataReviewer__routesKeyToKeyViewAndFullToVerboseView(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("input.xml");
+        writeSpacedSequence(inputFile);
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ResolvedServices resolvedServices = routingServices();
+        CapturingTaggingInterface tagging = new CapturingTaggingInterface();
+
+        // ACT //
+        try (Terminal terminal = dumbTerminal(OutputStream.nullOutputStream())) {
+            ResolvedServicesFactory.trainingDataReviewer(resolvedServices, scoringTagger(0.5), terminal, 0.80, tagging)
+                    .review(inputFile, outputFile, 1);
+        }
+
+        // ASSERT //
+        assertEquals(1, tagging.presented.size(), "exactly one sequence should be presented");
+        assertRoutedToViews(tagging.presented.getFirst());
+    }
+
+    record TrainingDataReviewerFactoryThresholdParameters(String name, double threshold, boolean expectPresented) {}
+
+    static Stream<TrainingDataReviewerFactoryThresholdParameters> trainingDataReviewerFactory__threshold() {
+        return Stream.of(
+                new TrainingDataReviewerFactoryThresholdParameters("score_below_configured_threshold", 0.90, true),
+                new TrainingDataReviewerFactoryThresholdParameters(
+                        "score_above_default_threshold",
+                        ReviewConfiguration.DEFAULT_THRESHOLD,
+                        false
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void trainingDataReviewerFactory__threshold(
+            TrainingDataReviewerFactoryThresholdParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws IOException {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("input.xml");
+        writeSpacedSequence(inputFile);
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ReviewRunner.ReviewerFactory factory = ResolvedServicesFactory.trainingDataReviewerFactory(
+                builder().taggerLoader(TestCrfTaggerLoader.returning(scoringTagger(0.85))),
+                Path.of("model.bin")
+        );
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ByteArrayInputStream input = new ByteArrayInputStream("X\n".getBytes(StandardCharsets.UTF_8));
+
+        // ACT //
+        try (Terminal terminal = new DumbTerminal("test", "ansi", input, output, StandardCharsets.UTF_8)) {
+            factory.create(reviewConfiguration(inputFile, outputFile, parameters.threshold()), terminal)
+                    .review(inputFile, outputFile, 1);
+        }
+
+        // ASSERT //
+        String written = output.toString(StandardCharsets.UTF_8);
+        assertEquals(
+                parameters.expectPresented(),
+                written.contains("Stopped at sequence 1 of 1."),
+                "the stop line shows whether the sequence was presented; output was: " + written
+        );
+        // The tagging interface highlights with its own threshold, so this fails if it kept the default.
+        String boldYellow = new AttributedString("X", AttributedStyle.BOLD.foreground(AttributedStyle.YELLOW)).toAnsi();
+        assertEquals(
+                parameters.expectPresented(),
+                written.contains(boldYellow.substring(0, boldYellow.indexOf('X'))),
+                "a presented sequence should highlight the flagged row; output was: " + written
+        );
+    }
+
+    record TrainingDataReviewerFactoryWarningParameters(
+            String name,
+            Supplier<ResolvedServices.Builder> servicesBuilder,
+            boolean expectWarning
+    ) {}
+
+    static Stream<TrainingDataReviewerFactoryWarningParameters> trainingDataReviewerFactory__warning() {
+        return Stream.of(
+                new TrainingDataReviewerFactoryWarningParameters(
+                        "explicit_extractor_no_warning",
+                        ResolvedServicesFactoryTest::builder,
+                        false
+                ),
+                new TrainingDataReviewerFactoryWarningParameters(
+                        "missing_extractor_warns",
+                        () -> configuredBuilder().taggerLoader(TAGGER_LOADER),
+                        true
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void trainingDataReviewerFactory__warning(TrainingDataReviewerFactoryWarningParameters parameters)
+            throws IOException {
+        // ARRANGE //
+        ReviewRunner.ReviewerFactory factory = ResolvedServicesFactory
+                .trainingDataReviewerFactory(parameters.servicesBuilder().get(), Path.of("model.bin"));
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        // ACT //
+        try (Terminal terminal = dumbTerminal(output)) {
+            factory.create(reviewConfiguration(Path.of("in.xml"), Path.of("out.xml"), 0.80), terminal);
+        }
+
+        // ASSERT //
+        boolean warned = output.toString(StandardCharsets.UTF_8).contains("no FullFeatureExtractor is registered");
+        assertEquals(parameters.expectWarning(), warned, "warning mismatch; output was: " + output);
+    }
+
     private static Path writeFeatureConfiguration(Path directory, String extractorsBody) throws IOException {
         Path file = directory.resolve("features.xml");
         Files.writeString(
@@ -469,6 +626,27 @@ class ResolvedServicesFactoryTest {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         try (var writer = xml.appendingWriter(inputFile)) {
             writer.write(TrainingSequence.ofTokens(List.of("the quick brown"), List.of("NN")));
+        }
+    }
+
+    /**
+     * Writes a one-sequence XML file whose stored tokens and spacing match what
+     * {@link WhitespaceTokenizer} produces, so the training data reviewer can score it.
+     */
+    private static void writeSpacedSequence(Path inputFile) throws IOException {
+        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
+        try (var writer = xml.appendingWriter(inputFile)) {
+            writer.write(
+                    TrainingSequence.ofSegments(
+                            List.of(
+                                    token("NN", "the"),
+                                    excluded(" "),
+                                    token("NN", "quick"),
+                                    excluded(" "),
+                                    token("NN", "brown")
+                            )
+                    )
+            );
         }
     }
 }

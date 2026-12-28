@@ -38,16 +38,17 @@ import java.util.stream.Stream;
 import picocli.CommandLine;
 
 /**
- * Shared execution contract for the {@code annotate} and {@code retokenize} subcommands: the exit
- * codes picocli produces for help, a startup failure, a rejected argument list, and the version
- * flag. These cases never touch the concrete configuration type, so they live here once; each
- * command's configuration parsing is tested in its own subclass. Subclasses supply the command
- * under test via {@link #newCommand}. The input content is irrelevant to every case here, so an
- * empty file stands in where a case must pass the file checks, and a neutral literal where the
- * arguments are rejected first.
+ * Shared execution contract for the {@code annotate}, {@code retokenize}, and {@code review}
+ * subcommands: the exit codes picocli produces for help, a startup failure, a rejected argument
+ * list, and the version flag. These cases never touch the concrete configuration type, so they live
+ * here once; each command's configuration parsing is tested in its own subclass. Subclasses supply
+ * the command under test via {@link #newCommand}, and override {@link #requiresModel} when the
+ * command cannot be parsed without {@code --model}. The input and model contents are irrelevant to
+ * every case here, so an empty file stands in where a case must pass the file checks, and a neutral
+ * literal where the arguments are rejected first.
  */
 abstract class CommandExecutionTestSupport {
-    private record Execution(int exitCode, String out, String err) {}
+    record Execution(int exitCode, String out, String err) {}
 
     record ExitTwoParameters(String name, List<String> arguments, List<String> expectedErrorSubstrings) {}
 
@@ -59,7 +60,7 @@ abstract class CommandExecutionTestSupport {
         }
     }
 
-    private Execution execute(String... arguments) {
+    Execution execute(String... arguments) {
         CommandLine commandLine = new CommandLine(newCommand(ResolvedServices.builder()));
         StringWriter out = new StringWriter();
         StringWriter err = new StringWriter();
@@ -87,15 +88,19 @@ abstract class CommandExecutionTestSupport {
         Path file = tempDirectory.resolve("features.xml");
         Files.writeString(file, "not xml");
         Path input = Files.createFile(tempDirectory.resolve("input"));
+        Path model = Files.createFile(tempDirectory.resolve("model"));
 
         // ACT //
         Execution execution = execute(
-                "--input",
-                input.toString(),
-                "--output",
-                "output.xml",
-                "--feature-configuration",
-                file.toString()
+                withRequiredModel(
+                        model.toString(),
+                        "--input",
+                        input.toString(),
+                        "--output",
+                        "output.xml",
+                        "--feature-configuration",
+                        file.toString()
+                )
         );
 
         // ASSERT //
@@ -110,9 +115,12 @@ abstract class CommandExecutionTestSupport {
     void execute__missingComponentsReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         Path input = Files.createFile(tempDirectory.resolve("input"));
+        Path model = Files.createFile(tempDirectory.resolve("model"));
 
         // ACT //
-        Execution execution = execute("--input", input.toString(), "--output", "output.xml");
+        Execution execution = execute(
+                withRequiredModel(model.toString(), "--input", input.toString(), "--output", "output.xml")
+        );
 
         // ASSERT //
         assertEquals(1, execution.exitCode());
@@ -148,7 +156,7 @@ abstract class CommandExecutionTestSupport {
     @ParameterizedTest
     void execute__rejectsBadArguments(ExitTwoParameters parameters) {
         // ACT //
-        Execution execution = execute(parameters.arguments().toArray(String[]::new));
+        Execution execution = execute(withRequiredModel("model", parameters.arguments().toArray(String[]::new)));
 
         // ASSERT //
         assertEquals(2, execution.exitCode());
@@ -164,12 +172,23 @@ abstract class CommandExecutionTestSupport {
     void execute__unknownTaggerLoaderNameFailsFast(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         Path input = Files.createFile(tempDirectory.resolve("input"));
+        Path model = Files.createFile(tempDirectory.resolve("model"));
 
         // ACT //
         // mallet is the only loader bundled on the CLI classpath, so an unknown --tagger-loader name fails
         // during resolution (before the tag provider is read), proving the flag reaches the services
         // builder.
-        Execution execution = execute("--input", input.toString(), "--output", "output.xml", "--tagger-loader", "nope");
+        Execution execution = execute(
+                withRequiredModel(
+                        model.toString(),
+                        "--input",
+                        input.toString(),
+                        "--output",
+                        "output.xml",
+                        "--tagger-loader",
+                        "nope"
+                )
+        );
 
         // ASSERT //
         assertEquals(1, execution.exitCode());
@@ -199,6 +218,7 @@ abstract class CommandExecutionTestSupport {
         // ARRANGE //
         Files.createDirectory(tempDirectory.resolve("directory"));
         Path input = Files.createFile(tempDirectory.resolve("input"));
+        Path model = Files.createFile(tempDirectory.resolve("model"));
         Path unreadable = tempDirectory.resolve(parameters.fileName());
         List<String> arguments = new ArrayList<>(List.of("--output", "output.xml"));
         if (!parameters.option().equals("--input")) {
@@ -206,8 +226,12 @@ abstract class CommandExecutionTestSupport {
         }
         arguments.addAll(List.of(parameters.option(), unreadable.toString()));
 
+        // picocli rejects a repeated option, so the case that names a model supplies the only one.
+        String[] allArguments = parameters.option().equals("--model") ? arguments.toArray(String[]::new)
+                : withRequiredModel(model.toString(), arguments.toArray(String[]::new));
+
         // ACT //
-        Execution execution = execute(arguments.toArray(String[]::new));
+        Execution execution = execute(allArguments);
 
         // ASSERT //
         assertEquals(1, execution.exitCode());
@@ -233,4 +257,18 @@ abstract class CommandExecutionTestSupport {
     }
 
     abstract Callable<Integer> newCommand(ResolvedServices.Builder servicesBuilder);
+
+    /** Whether the command under test requires {@code --model}. */
+    boolean requiresModel() {
+        return false;
+    }
+
+    /** Returns {@code arguments}, followed by {@code --model model} when the command requires one. */
+    private String[] withRequiredModel(String model, String... arguments) {
+        List<String> allArguments = new ArrayList<>(List.of(arguments));
+        if (requiresModel()) {
+            allArguments.addAll(List.of("--model", model));
+        }
+        return allArguments.toArray(String[]::new);
+    }
 }
