@@ -48,9 +48,22 @@ import picocli.CommandLine;
  * literal where the arguments are rejected first.
  */
 abstract class CommandExecutionTestSupport {
-    record Execution(int exitCode, String out, String err) {}
+    private record Execution(int exitCode, String out, String err) {}
 
     record ExitTwoParameters(String name, List<String> arguments, List<String> expectedErrorSubstrings) {}
+
+    /** Asserts that {@code arguments} exit {@code 2} with every expected substring on stderr. */
+    void assertExitsTwo(List<String> expectedErrorSubstrings, String... arguments) {
+        Execution execution = execute(arguments);
+
+        assertEquals(2, execution.exitCode());
+        for (String expected : expectedErrorSubstrings) {
+            assertTrue(
+                    execution.err().contains(expected),
+                    "expected stderr to contain '" + expected + "'; was: " + execution.err()
+            );
+        }
+    }
 
     static void assertMessageContains(Throwable exception, String... fragments) {
         String message = exception.getMessage();
@@ -60,7 +73,7 @@ abstract class CommandExecutionTestSupport {
         }
     }
 
-    Execution execute(String... arguments) {
+    private Execution execute(String... arguments) {
         CommandLine commandLine = new CommandLine(newCommand(ResolvedServices.builder()));
         StringWriter out = new StringWriter();
         StringWriter err = new StringWriter();
@@ -132,8 +145,16 @@ abstract class CommandExecutionTestSupport {
 
     static Stream<ExitTwoParameters> execute__rejectsBadArguments() {
         return Stream.of(
-                new ExitTwoParameters("missing_input", List.of("--output", "output.xml"), List.of("--input")),
-                new ExitTwoParameters("missing_output", List.of("--input", "input"), List.of("--output")),
+                new ExitTwoParameters(
+                        "missing_input",
+                        List.of("--output", "output.xml"),
+                        List.of("Missing required option: '--input=<input>'")
+                ),
+                new ExitTwoParameters(
+                        "missing_output",
+                        List.of("--input", "input"),
+                        List.of("Missing required option: '--output=<output>'")
+                ),
                 new ExitTwoParameters(
                         "threshold_negative",
                         List.of("--input", "input", "--output", "output.xml", "--threshold", "-0.1"),
@@ -155,17 +176,11 @@ abstract class CommandExecutionTestSupport {
     @MethodSource
     @ParameterizedTest
     void execute__rejectsBadArguments(ExitTwoParameters parameters) {
-        // ACT //
-        Execution execution = execute(withRequiredModel("model", parameters.arguments().toArray(String[]::new)));
-
-        // ASSERT //
-        assertEquals(2, execution.exitCode());
-        for (String expected : parameters.expectedErrorSubstrings()) {
-            assertTrue(
-                    execution.err().contains(expected),
-                    "expected stderr to contain '" + expected + "'; was: " + execution.err()
-            );
-        }
+        // ACT & ASSERT //
+        assertExitsTwo(
+                parameters.expectedErrorSubstrings(),
+                withRequiredModel("model", parameters.arguments().toArray(String[]::new))
+        );
     }
 
     @Test

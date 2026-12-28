@@ -67,9 +67,9 @@ import java.util.function.Function;
  */
 @NullMarked
 final class ResolvedServicesFactory {
-    private static final String MISSING_FEATURE_EXTRACTOR_WARNING = "Warning: no FullFeatureExtractor is registered; the model will tag without features. Register a"
-            + " FullFeatureExtractor for real features — a loaded model's suggestions are only"
-            + " meaningful if it was trained with the same extractor.";
+    private static final String MISSING_FEATURE_EXTRACTOR_WARNING = "Warning: no FullFeatureExtractor is registered, so the model runs without features and its"
+            + " scores and suggestions cannot be trusted. Pass --feature-configuration or register the"
+            + " FullFeatureExtractor the model was trained with.";
 
     private ResolvedServicesFactory() {
         throw new UnsupportedOperationException(
@@ -366,9 +366,9 @@ final class ResolvedServicesFactory {
      * resolved without a full feature extractor, and flushes it.
      *
      * <p>
-     * The warning is model-centric — a missing extractor only undermines a loaded model's suggestions —
-     * so it stays silent when no model was loaded ({@code tagger == null}). It keys on the full
-     * extractor because that is the one the model is built over.
+     * A missing extractor undermines a loaded model's scores and suggestions, so nothing is written
+     * when no model was loaded ({@code tagger == null}). The check is on the full extractor because
+     * that is the one the model is built over.
      *
      * @param resolvedServices the resolved set of services
      * @param tagger the loaded tagger, or {@code null} when no model was supplied

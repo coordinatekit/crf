@@ -35,13 +35,17 @@ import picocli.CommandLine.ParameterException;
  * delegates to {@link ReviewRunner}.
  *
  * <p>
- * The peer of {@link RetokenizeCommand} for the label review flow, with one difference: a model is
- * required, because its scores decide which sequences to present. This class owns only argument
- * parsing; picocli handles the {@code --help} / {@code --version} short-circuit and maps a rejected
- * argument list to exit {@code 2}, and a bad threshold or start position is translated to the same
- * exit {@code 2}. The domain services are resolved through {@link ResolvedServicesFactory} before
- * the runner opens a terminal; the interactive-terminal precondition, the fresh-pass precondition,
- * and the remaining exit codes live in {@link ReviewRunner}.
+ * The peer of {@link RetokenizeCommand} for the label review flow, with three differences. A model
+ * is required. The threshold decides which sequences are presented, not only which rows are
+ * highlighted. The {@code --start-at} option sets the first sequence to present.
+ *
+ * <p>
+ * This class owns only argument parsing; picocli handles the {@code --help} / {@code --version}
+ * short-circuit and maps a rejected argument list to exit {@code 2}, and a bad threshold or start
+ * position is translated to the same exit {@code 2}. The domain services are resolved through
+ * {@link ResolvedServicesFactory} before the runner opens a terminal; the interactive-terminal
+ * precondition, the fresh-pass precondition, and the remaining exit codes live in
+ * {@link ReviewRunner}.
  *
  * <p>
  * Exit codes:
@@ -76,7 +80,7 @@ final class ReviewCommand implements Callable<Integer> {
     Path output;
 
     @Option(names = "--start-at", defaultValue = ReviewConfiguration.DEFAULT_START_AT_TEXT, description = "Position "
-            + "of the first sequence to present, counting from 1. Use digits only: 1001, not 1,001. Earlier "
+            + "of the first sequence to present, counting from 1. Earlier "
             + "sequences are written as stored (default ${DEFAULT-VALUE}).")
     int startAt;
 
@@ -112,6 +116,10 @@ final class ReviewCommand implements Callable<Integer> {
      *         is less than {@code 1}
      */
     ReviewConfiguration configuration() {
+        // The builder rejects this too, but names its Java parameter rather than the flag.
+        if (startAt < 1) {
+            throw new ParameterException(options.commandLine(), "--start-at must be at least 1, got: " + startAt);
+        }
         try {
             return ReviewConfiguration.builder()
                     .input(Objects.requireNonNull(input, "input must not be null after parsing"))

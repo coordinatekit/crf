@@ -455,6 +455,11 @@ class ResolvedServicesFactoryTest {
         // ASSERT //
         boolean warned = output.toString(StandardCharsets.UTF_8).contains("no FullFeatureExtractor is registered");
         assertEquals(parameters.expectWarning(), warned, "warning mismatch; output was: " + output);
+        assertEquals(
+                parameters.expectWarning(),
+                output.toString(StandardCharsets.UTF_8).contains("--feature-configuration"),
+                "the warning should name the flag that fixes it; output was: " + output
+        );
     }
 
     private static Set<String> renderFeatures(FeatureExtractor extractor, List<String> tokens, int position) {

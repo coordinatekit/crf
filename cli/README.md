@@ -178,7 +178,7 @@ crf review --input reviewed.xml --output reviewed-2.xml --model pos.crf --start-
 | `--output`, `-o`          | yes      | —        | XML output; must be absent or empty.                                                    |
 | `--model`, `-m`           | yes      | —        | Path to the serialized model that scores the stored tags.                               |
 | `--threshold`, `-t`       | no       | `0.80`   | Score below which a stored tag flags its sequence. Must be in `[0.0, 1.0]`.             |
-| `--start-at`              | no       | `1`      | Number of the first sequence to present, as digits only (`1001`, not `1,001`).          |
+| `--start-at`              | no       | `1`      | Number of the first sequence to present, counting from 1.                               |
 | `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
 | `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
 | `--help`, `-h`            | —        | —        | Print the usage banner and exit.                                                        |

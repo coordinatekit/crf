@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.annotator.ReviewConfiguration;
 import org.junit.jupiter.api.Test;
@@ -39,8 +38,6 @@ import picocli.CommandLine;
  * precondition are covered by {@code ReviewRunnerTest} in the annotator module.
  */
 class ReviewCommandTest extends CommandExecutionTestSupport {
-    record ThresholdAcceptedParameters(String name, String threshold, double expected) {}
-
     private static List<String> append(List<String> arguments, String... more) {
         return Stream.concat(arguments.stream(), Stream.of(more)).toList();
     }
@@ -94,6 +91,8 @@ class ReviewCommandTest extends CommandExecutionTestSupport {
         assertEquals(1001, configuration.startAt());
     }
 
+    record ThresholdAcceptedParameters(String name, String threshold, double expected) {}
+
     static Stream<ThresholdAcceptedParameters> configuration__thresholdBoundariesAccepted() {
         return Stream.of(
                 new ThresholdAcceptedParameters("lower_bound", "0.0", 0.0),
@@ -122,27 +121,27 @@ class ReviewCommandTest extends CommandExecutionTestSupport {
                 new ExitTwoParameters(
                         "missing_model",
                         List.of("--input", "input", "--output", "output.xml"),
-                        List.of("--model")
+                        List.of("Missing required option: '--model=<model>'")
                 ),
                 new ExitTwoParameters(
                         "start_at_zero",
                         append(required, "--start-at", "0"),
-                        List.of("startAt must be at least 1, got: 0")
+                        List.of("--start-at must be at least 1, got: 0")
                 ),
                 new ExitTwoParameters(
                         "start_at_negative",
                         append(required, "--start-at", "-1"),
-                        List.of("startAt must be at least 1, got: -1")
+                        List.of("--start-at must be at least 1, got: -1")
                 ),
                 new ExitTwoParameters(
                         "start_at_with_group_separator",
                         append(required, "--start-at", "1,001"),
-                        List.of("--start-at", "1,001")
+                        List.of("Invalid value for option '--start-at': '1,001' is not an int")
                 ),
                 new ExitTwoParameters(
                         "start_at_not_a_number",
                         append(required, "--start-at", "abc"),
-                        List.of("--start-at", "abc")
+                        List.of("Invalid value for option '--start-at': 'abc' is not an int")
                 )
         );
     }
@@ -150,17 +149,8 @@ class ReviewCommandTest extends CommandExecutionTestSupport {
     @MethodSource
     @ParameterizedTest
     void execute__rejectsBadReviewArguments(ExitTwoParameters parameters) {
-        // ACT //
-        Execution execution = execute(parameters.arguments().toArray(String[]::new));
-
-        // ASSERT //
-        assertEquals(2, execution.exitCode());
-        for (String expected : parameters.expectedErrorSubstrings()) {
-            assertTrue(
-                    execution.err().contains(expected),
-                    "expected stderr to contain '" + expected + "'; was: " + execution.err()
-            );
-        }
+        // ACT & ASSERT //
+        assertExitsTwo(parameters.expectedErrorSubstrings(), parameters.arguments().toArray(String[]::new));
     }
 
     @Override
