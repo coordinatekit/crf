@@ -168,4 +168,37 @@ class AnnotatorRunnerTest {
         }
         assertEquals("", streams.err(), "an I/O failure is left to the caller to report");
     }
+
+    @Test
+    void run__unwritableLineReturnsExitCodeOne(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path inputFile = tempDirectory.resolve("in.txt");
+        Path outputFile = tempDirectory.resolve("out.xml");
+        Files.writeString(inputFile, "the quick brown\nfox\fjumps over\n", StandardCharsets.UTF_8);
+        AnnotatorConfiguration configuration = AnnotatorConfiguration.builder()
+                .input(inputFile)
+                .output(outputFile)
+                .threshold(0.80)
+                .build();
+
+        // ACT //
+        int exitCode;
+        try (Terminal terminal = interactiveTerminal("A\nA\n")) {
+            exitCode = AnnotatorRunner.run(configuration, annotatorFactory(), terminal);
+        }
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        // SLF4J prints its missing-provider notice once per JVM, into whichever test first loads a logger.
+        assertEquals(
+                List.of(
+                        "Annotation failed: The sequence cannot be written as XML: it contains U+000C at index 3, "
+                                + "which XML does not allow."
+                ),
+                streams.err().lines().filter(line -> !line.startsWith("SLF4J")).toList()
+        );
+        List<TrainingSequence<String>> written = readOutput(outputFile);
+        assertEquals(1, written.size());
+        assertEquals(List.of("the", "quick", "brown"), tokensOf(written.getFirst()));
+    }
 }

@@ -85,6 +85,7 @@ public interface TrainingEntryWriter<T extends Comparable<T>> extends AutoClosea
      *
      * @param entry the entry to write, tagged or untagged
      * @throws IOException if an error occurs while writing
+     * @throws InvalidTrainingDataException if the XML writer is given text that XML does not allow
      */
     void write(TrainingEntry<T> entry) throws IOException;
 }
