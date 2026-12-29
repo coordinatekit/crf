@@ -511,7 +511,8 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      *         written
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input or its provenance
      *         is malformed, the input has a token under a tag that a non-empty tag set does not list,
-     *         or its provenance is misplaced or repeated
+     *         its provenance is misplaced or repeated, or a sequence holds text that the output format
+     *         cannot store
      * @throws java.io.UncheckedIOException if reading the input fails after it is opened
      */
     public void review(Path inputFile, Path outputFile, int startAt) throws IOException {

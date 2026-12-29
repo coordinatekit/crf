@@ -33,10 +33,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
@@ -307,6 +309,42 @@ class XmlTrainingDataWriterTest {
         assertThrows(IOException.class, () -> DATA.appendingWriter(temporaryDirectory).close());
     }
 
+    @Test
+    void appendingWriter__refusedSequenceLeavesFileUnchanged() throws IOException {
+        // ARRANGE //
+        Path file = temporaryDirectory.resolve("training.xml");
+        try (var writer = DATA.appendingWriter(file)) {
+            writer.write(tagged(brownFox()));
+        }
+        byte[] original = Files.readAllBytes(file);
+
+        // ACT //
+        try (var writer = DATA.appendingWriter(file)) {
+            assertThrows(InvalidTrainingDataException.class, () -> writer.write(tagged(formFeedSequence())));
+        }
+
+        // ASSERT //
+        assertArrayEquals(original, Files.readAllBytes(file));
+    }
+
+    @Test
+    void appendingWriter__refusedSkippedSequenceLeavesFileUnchanged() throws IOException {
+        // ARRANGE //
+        Path file = temporaryDirectory.resolve("training.xml");
+        try (var writer = DATA.appendingWriter(file)) {
+            writer.write(tagged(brownFox()));
+        }
+        byte[] original = Files.readAllBytes(file);
+
+        // ACT //
+        try (var writer = DATA.appendingWriter(file)) {
+            assertThrows(InvalidTrainingDataException.class, () -> writer.write(untagged("a\fb")));
+        }
+
+        // ASSERT //
+        assertArrayEquals(original, Files.readAllBytes(file));
+    }
+
     @ParameterizedTest(name = "preCreate={0}")
     @ValueSource(booleans = {true, false})
     void appendingWriter__singleSession__freshFile(boolean preCreate) throws IOException {
@@ -327,6 +365,30 @@ class XmlTrainingDataWriterTest {
     }
 
     @Test
+    void appendingWriter__writesAfterRefusal() throws IOException {
+        // ARRANGE //
+        Path file = temporaryDirectory.resolve("training.xml");
+
+        // ACT //
+        try (var writer = DATA.appendingWriter(file)) {
+            writer.write(tagged(brownFox()));
+            assertThrows(InvalidTrainingDataException.class, () -> writer.write(tagged(formFeedSequence())));
+            writer.write(tagged(lazySleepingDog()));
+        }
+
+        // ASSERT //
+        assertContainsBrownFoxThenLazyDog(file, DATA);
+    }
+
+    private static void assertSameText(String expected, String actual) {
+        // assertEquals on the whole texts would put both into the failure message.
+        int index = Arrays.mismatch(expected.toCharArray(), actual.toCharArray());
+        if (index >= 0) {
+            assertEquals(codePointAt(expected, index), codePointAt(actual, index), "Text differs at index " + index);
+        }
+    }
+
+    @Test
     void close__idempotent() throws IOException {
         // ARRANGE //
         ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -342,11 +404,24 @@ class XmlTrainingDataWriterTest {
         assertArrayEquals(snapshot, output.toByteArray());
     }
 
+    private static String codePointAt(String text, int index) {
+        return index < text.length() ? String.format("U+%04X", text.codePointAt(index)) : "end of text";
+    }
+
+    private static TrainingSequence<String> formFeedSequence() {
+        return TrainingSequence.ofTokens(List.of("a\fb"), List.of("Noun"));
+    }
+
+    private static boolean isXmlCharacter(int codePoint) {
+        return codePoint == 0x9 || codePoint == 0xA || codePoint == 0xD || (codePoint >= 0x20 && codePoint <= 0xD7FF)
+                || (codePoint >= 0xE000 && codePoint <= 0xFFFD) || codePoint >= 0x10000;
+    }
+
     private static List<TrainingEntry<String>> mixedEntries() {
         return List.of(
                 untagged("123 Main St N/A"),
                 tagged(brownFox()),
-                untagged("  "),
+                untagged(" \r\n "),
                 tagged(lazySleepingDog()),
                 untagged("")
         );
@@ -387,6 +462,128 @@ class XmlTrainingDataWriterTest {
                 "No dangling <crf:Sequence> open tag should be left in the stream"
         );
         assertDoesNotThrow(writer::close);
+    }
+
+    record WriteRefusesEmptyTokenParameters(String name, List<TrainingSegment<String>> segments, int expectedIndex) {}
+
+    static Stream<WriteRefusesEmptyTokenParameters> write__refusesEmptyToken() {
+        return Stream.of(
+                new WriteRefusesEmptyTokenParameters("only_token", List.of(token("Noun", "")), 0),
+                new WriteRefusesEmptyTokenParameters(
+                        "later_token",
+                        List.of(token("Adjective", "Brown"), excluded(" "), token("Noun", "")),
+                        6
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void write__refusesEmptyToken(WriteRefusesEmptyTokenParameters parameters) throws IOException {
+        // ARRANGE //
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        TrainingEntryWriter<String> writer = DATA.writer(output);
+        writer.flush();
+        int sizeBeforeWrite = output.size();
+        TrainingSequence<String> sequence = TrainingSequence.ofSegments(parameters.segments());
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> writer.write(tagged(sequence))
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The sequence cannot be written as XML: the token tagged 'Noun' at index " + parameters.expectedIndex()
+                        + " is empty, and reading would drop it.",
+                exception.getMessage()
+        );
+        writer.flush();
+        assertEquals(sizeBeforeWrite, output.size(), "No part of a refused sequence should be written");
+        writer.close();
+    }
+
+    record WriteRefusesForbiddenCharacterParameters(
+            String name,
+            List<TrainingSegment<String>> segments,
+            String expectedCharacter,
+            int expectedIndex
+    ) {}
+
+    static Stream<WriteRefusesForbiddenCharacterParameters> write__refusesForbiddenCharacter() {
+        return Stream.of(
+                new WriteRefusesForbiddenCharacterParameters(
+                        "form_feed_in_token",
+                        List.of(token("Noun", "a\fb")),
+                        "U+000C",
+                        1
+                ),
+                new WriteRefusesForbiddenCharacterParameters(
+                        "form_feed_in_excluded_run",
+                        List.of(excluded("\f"), token("Noun", "Fox")),
+                        "U+000C",
+                        0
+                ),
+                new WriteRefusesForbiddenCharacterParameters(
+                        "form_feed_in_later_segment",
+                        List.of(token("Adjective", "Brown"), excluded(" "), token("Noun", "F\fx")),
+                        "U+000C",
+                        7
+                ),
+                new WriteRefusesForbiddenCharacterParameters(
+                        "null_character",
+                        List.of(token("Noun", "a\0")),
+                        "U+0000",
+                        1
+                ),
+                new WriteRefusesForbiddenCharacterParameters(
+                        "noncharacter",
+                        List.of(token("Noun", "\uFFFE")),
+                        "U+FFFE",
+                        0
+                ),
+                new WriteRefusesForbiddenCharacterParameters(
+                        "unpaired_surrogate",
+                        List.of(token("Noun", "ab\uDE00")),
+                        "U+DE00",
+                        2
+                ),
+                // The joined surface holds a valid pair, but each element would hold half of it.
+                new WriteRefusesForbiddenCharacterParameters(
+                        "surrogate_pair_split_across_segments",
+                        List.of(token("Noun", "a\uD83D"), token("Noun", "\uDE00b")),
+                        "U+D83D",
+                        1
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void write__refusesForbiddenCharacter(WriteRefusesForbiddenCharacterParameters parameters) throws IOException {
+        // ARRANGE //
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        TrainingEntryWriter<String> writer = DATA.writer(output);
+        writer.flush();
+        int sizeBeforeWrite = output.size();
+        TrainingSequence<String> sequence = TrainingSequence.ofSegments(parameters.segments());
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> writer.write(tagged(sequence))
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The sequence cannot be written as XML: it contains " + parameters.expectedCharacter() + " at index "
+                        + parameters.expectedIndex() + ", which XML does not allow.",
+                exception.getMessage()
+        );
+        writer.flush();
+        assertEquals(sizeBeforeWrite, output.size(), "No part of a refused sequence should be written");
+        writer.close();
     }
 
     @Test
@@ -626,6 +823,60 @@ class XmlTrainingDataWriterTest {
         }
     }
 
+    record WriterRoundTripsExactTextParameters(String name, String text) {
+        // The default would put the whole text, control characters included, into the test's name.
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    static Stream<WriterRoundTripsExactTextParameters> writer__roundTripsExactText() {
+        String everyXmlCharacter = IntStream.rangeClosed(0, Character.MAX_CODE_POINT)
+                .filter(XmlTrainingDataWriterTest::isXmlCharacter)
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+                .toString();
+        return Stream.of(
+                new WriterRoundTripsExactTextParameters("carriage_return_at_start", "\rab"),
+                new WriterRoundTripsExactTextParameters("carriage_return_in_middle", "a\rb"),
+                new WriterRoundTripsExactTextParameters("carriage_return_at_end", "ab\r"),
+                new WriterRoundTripsExactTextParameters("carriage_return_line_feed", "a\r\nb"),
+                new WriterRoundTripsExactTextParameters("consecutive_carriage_returns", "a\r\rb"),
+                new WriterRoundTripsExactTextParameters("whitespace_only", " \t\n "),
+                new WriterRoundTripsExactTextParameters("leading_and_trailing_whitespace", " \ta b\n "),
+                new WriterRoundTripsExactTextParameters("cdata_end_marker", "a]]>b"),
+                new WriterRoundTripsExactTextParameters("markup_characters", "<a b=\"c\">&amp;'"),
+                new WriterRoundTripsExactTextParameters("supplementary_character", "a\uD83D\uDE00b"),
+                new WriterRoundTripsExactTextParameters("every_xml_character", everyXmlCharacter)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void writer__roundTripsExactText(WriterRoundTripsExactTextParameters parameters) throws IOException {
+        // ARRANGE //
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        TrainingSequence<String> sequence = TrainingSequence
+                .ofSegments(List.of(token("Noun", parameters.text()), excluded(parameters.text())));
+
+        // ACT //
+        try (var writer = DATA.writer(output)) {
+            writer.write(tagged(sequence));
+        }
+
+        // ASSERT //
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(output.toByteArray()))) {
+            List<TrainingSegment<String>> actual = sequences.toList().getFirst().segments();
+            assertEquals(sequence.segments().size(), actual.size());
+            for (int index = 0; index < actual.size(); index++) {
+                TrainingSegment<String> expected = sequence.segments().get(index);
+                assertEquals(expected.kind(), actual.get(index).kind());
+                assertEquals(expected.tag(), actual.get(index).tag());
+                assertSameText(expected.text(), actual.get(index).text());
+            }
+        }
+    }
+
     record RoundTripsMixedEntriesParameters(String name, ThrowingConsumer<Path> write) {}
 
     static Stream<RoundTripsMixedEntriesParameters> writer__roundTripsMixedEntries() {
@@ -691,5 +942,26 @@ class XmlTrainingDataWriterTest {
                     <crf:SkippedSequence></crf:SkippedSequence>
                 </crf:Collection>
                 """, output.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void writer__writesCarriageReturnsAsCharacterReferences() throws IOException {
+        // ARRANGE //
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        TrainingSequence<String> sequence = TrainingSequence
+                .ofSegments(List.of(token("Noun", "a\rb"), excluded("\r\n")));
+
+        // ACT //
+        try (var writer = DATA.writer(output)) {
+            writer.write(tagged(sequence));
+        }
+
+        // ASSERT //
+        String emitted = output.toString(StandardCharsets.UTF_8);
+        assertTrue(
+                emitted.contains("<Noun>a&#xD;b</Noun><crf:Excluded>&#xD;\n</crf:Excluded>"),
+                "Each carriage return should be a character reference: " + emitted
+        );
+        assertFalse(emitted.contains("\r"), "No raw carriage return should be written: " + emitted);
     }
 }

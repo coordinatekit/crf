@@ -109,8 +109,16 @@ import java.util.stream.StreamSupport;
  * token whose element name is not the encoded name of a listed tag fails the read with
  * {@link InvalidTrainingDataException}, before {@link TagProvider#decode} sees the name. Only local
  * names are compared, so the element's namespace does not matter. Elements that yield no token,
- * because they are empty, hold only whitespace, or nest another element, are dropped unchecked. An
- * empty tag set means the tags are inferred from the data, and every name is accepted.
+ * because they are empty or nest another element, are dropped unchecked. An empty tag set means the
+ * tags are inferred from the data, and every name is accepted.
+ *
+ * <p>
+ * Whitespace in token, excluded, and untagged text is part of the text. A carriage return is
+ * written as {@code &#xD;} so that it reads back as written. A raw one in a file, as in a document
+ * saved with Windows line endings, is read as a line feed, as XML requires. An entry with a
+ * character that XML 1.0 does not allow, such as a form feed, is refused with
+ * {@link InvalidTrainingDataException} before any of it is written. A sequence with an empty token
+ * is refused the same way, because reading would drop the token.
  *
  * <p>
  * A {@code <Sequence>} that yields no token, such as an empty element or one that holds only
@@ -119,9 +127,10 @@ import java.util.stream.StreamSupport;
  * <p>
  * When writing XML, the root element is configured by
  * {@link XmlTrainingDataConfiguration#rootElementName()} in the CRF schema namespace (defaulting to
- * {@code <crf:Collection>}). Each tagged entry is serialized as a single-line
- * {@code <crf:Sequence>} element with its tag elements inline, and each untagged entry as a
- * {@code <crf:SkippedSequence>} element around its text.
+ * {@code <crf:Collection>}). Each tagged entry is serialized as a {@code <crf:Sequence>} element
+ * with its tag elements inline, and each untagged entry as a {@code <crf:SkippedSequence>} element
+ * around its text. The writer adds no line breaks inside either element, so an entry spans several
+ * lines only when its text holds a line feed.
  *
  * <p>
  * A file may carry one {@code <crf:Provenance>} header, the first child of the root, recording
@@ -300,9 +309,9 @@ public class XmlTrainingData<T extends Comparable<T>>
          * document order. {@code <crf:Excluded>} elements in the CRF schema namespace are captured verbatim
          * as {@link SegmentKind#EXCLUDED} segments (preserving whitespace, never trimmed), but an empty
          * (zero-length) excluded run is dropped; other CRF-namespace elements are skipped; non-CRF elements
-         * become trimmed token segments, dropped when empty. A token element that contains a nested child
-         * element is skipped and logged rather than aborting the parse. A segment that would be kept as a
-         * token is rejected when the tag set is non-empty and does not list its element name.
+         * become token segments, also verbatim, dropped when empty. A token element that contains a nested
+         * child element is skipped and logged rather than aborting the parse. A segment that would be kept
+         * as a token is rejected when the tag set is non-empty and does not list its element name.
          *
          * @return the parsed training sequence
          * @throws InvalidTrainingDataException if a token's element name is not a listed tag, or the
@@ -332,18 +341,14 @@ public class XmlTrainingData<T extends Comparable<T>>
                         // Taken before readElementText(), which moves the reader past the element.
                         int lineNumber = reader.getLocation().getLineNumber();
                         String raw = readElementText();
-                        if (raw != null) {
-                            String token = raw.trim();
-                            if (!token.isEmpty()) {
-                                if (!knownTagNames.isEmpty() && !knownTagNames.contains(localName)) {
-                                    throw new InvalidTrainingDataException(
-                                            "The training data has an unknown tag '" + localName + "' on line "
-                                                    + lineNumber + "; expected one of: "
-                                                    + String.join(", ", knownTagNames) + "."
-                                    );
-                                }
-                                segments.add(token(tagProvider.decode(localName), token));
+                        if (raw != null && !raw.isEmpty()) {
+                            if (!knownTagNames.isEmpty() && !knownTagNames.contains(localName)) {
+                                throw new InvalidTrainingDataException(
+                                        "The training data has an unknown tag '" + localName + "' on line " + lineNumber
+                                                + "; expected one of: " + String.join(", ", knownTagNames) + "."
+                                );
                             }
+                            segments.add(token(tagProvider.decode(localName), raw));
                         }
                     }
                 } else if (event == XMLStreamConstants.END_ELEMENT) {
@@ -547,6 +552,24 @@ public class XmlTrainingData<T extends Comparable<T>>
             output.flush();
         }
 
+        /**
+         * Refuses text that holds a character XML 1.0 does not allow.
+         *
+         * @param text the text of one element
+         * @param offset the index in the sequence at which the text starts
+         * @throws InvalidTrainingDataException if the text holds such a character
+         */
+        private static void requireXmlCharacters(String text, int offset) {
+            int forbiddenIndex = XmlProvenance.indexOfForbiddenCharacter(text);
+            if (forbiddenIndex >= 0) {
+                throw new InvalidTrainingDataException(
+                        "The sequence cannot be written as XML: it contains "
+                                + XmlProvenance.codePointLabel(text.codePointAt(forbiddenIndex)) + " at index "
+                                + (offset + forbiddenIndex) + ", which XML does not allow."
+                );
+            }
+        }
+
         @Override
         public void write(TrainingEntry<T> entry) throws IOException {
             if (closed) {
@@ -562,9 +585,12 @@ public class XmlTrainingData<T extends Comparable<T>>
 
         private void writeSequence(TrainingSequence<T> sequence) throws IOException {
             // Validate the entire sequence before emitting any bytes: a tag that encodes to null is a
-            // TagProvider contract violation, and throwing here keeps a half-written <crf:Sequence>
-            // out of the stream. The resolved names are reused by the write pass below.
+            // TagProvider contract violation, text that XML cannot hold would leave the file
+            // unreadable, and reading drops an empty token. Throwing here keeps a
+            // half-written <crf:Sequence> out of the stream. The resolved names are reused by the write
+            // pass below.
             List<String> encodedTagNames = new ArrayList<>();
+            int segmentStart = 0;
             for (TrainingSegment<T> segment : sequence.segments()) {
                 if (segment.kind() != SegmentKind.EXCLUDED) {
                     T tag = Objects.requireNonNull(segment.tag());
@@ -575,7 +601,17 @@ public class XmlTrainingData<T extends Comparable<T>>
                         );
                     }
                     encodedTagNames.add(tagName);
+                    if (segment.text().isEmpty()) {
+                        throw new InvalidTrainingDataException(
+                                "The sequence cannot be written as XML: the token tagged '" + tagName + "' at index "
+                                        + segmentStart + " is empty, and reading would drop it."
+                        );
+                    }
                 }
+                // Each segment is checked alone, not as part of the surface: a surrogate pair split
+                // across two segments would put half of it in each element.
+                requireXmlCharacters(segment.text(), segmentStart);
+                segmentStart += segment.text().length();
             }
             try {
                 Iterator<String> tagNames = encodedTagNames.iterator();
@@ -584,11 +620,11 @@ public class XmlTrainingData<T extends Comparable<T>>
                 for (TrainingSegment<T> segment : sequence.segments()) {
                     if (segment.kind() == SegmentKind.EXCLUDED) {
                         xmlWriter.writeStartElement(CRF_SCHEMA_NAMESPACE_URI, EXCLUDED_ELEMENT_NAME);
-                        xmlWriter.writeCharacters(segment.text());
+                        writeText(xmlWriter, segment.text());
                         xmlWriter.writeEndElement();
                     } else {
                         xmlWriter.writeStartElement(tagNames.next());
-                        xmlWriter.writeCharacters(segment.text());
+                        writeText(xmlWriter, segment.text());
                         xmlWriter.writeEndElement();
                     }
                 }
@@ -600,15 +636,27 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
 
         private void writeSkippedSequence(String text) throws IOException {
+            requireXmlCharacters(text, 0);
             try {
                 xmlWriter.writeCharacters("    ");
                 xmlWriter.writeStartElement(CRF_SCHEMA_NAMESPACE_URI, SKIPPED_SEQUENCE_ELEMENT_NAME);
-                xmlWriter.writeCharacters(text);
+                writeText(xmlWriter, text);
                 xmlWriter.writeEndElement();
                 xmlWriter.writeCharacters("\n");
             } catch (XMLStreamException e) {
                 throw new IOException("Failed to write skipped sequence.", e);
             }
+        }
+
+        private static void writeText(XMLStreamWriter writer, String text) throws XMLStreamException {
+            // A parser turns a raw carriage return into a line feed, so each is written as a reference.
+            int start = 0;
+            for (int index = text.indexOf('\r'); index >= 0; index = text.indexOf('\r', start)) {
+                writer.writeCharacters(text.substring(start, index));
+                writer.writeEntityRef("#xD");
+                start = index + 1;
+            }
+            writer.writeCharacters(text.substring(start));
         }
     }
 
@@ -758,6 +806,11 @@ public class XmlTrainingData<T extends Comparable<T>>
      * The file is a valid XML document only after {@link TrainingEntryWriter#close()} returns. If the
      * JVM dies before {@code close} runs, the file will be missing a root close tag; passing it back to
      * this method on the next session resumes appending.
+     *
+     * <p>
+     * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
+     * {@link InvalidTrainingDataException} for an empty token or text that XML 1.0 does not allow, and
+     * writes none of that entry.
      *
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new entries
@@ -1516,6 +1569,11 @@ public class XmlTrainingData<T extends Comparable<T>>
      * <p>
      * The output is a valid XML document only after {@code close()} returns.
      *
+     * <p>
+     * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
+     * {@link InvalidTrainingDataException} for an empty token or text that XML 1.0 does not allow, and
+     * writes none of that entry.
+     *
      * @param output the output stream to write training data to
      * @return a single-pass training entry writer
      * @throws IOException if writing the document prolog or root element fails
@@ -1531,6 +1589,11 @@ public class XmlTrainingData<T extends Comparable<T>>
      * <p>
      * This writes as {@link #writer(OutputStream)} does, with the {@code <crf:Provenance>} element
      * ahead of the first entry. Values that are {@code null} are omitted from the header.
+     *
+     * <p>
+     * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
+     * {@link InvalidTrainingDataException} for an empty token or text that XML 1.0 does not allow, and
+     * writes none of that entry.
      *
      * @param output the output stream to write training data to
      * @param provenance the header to write

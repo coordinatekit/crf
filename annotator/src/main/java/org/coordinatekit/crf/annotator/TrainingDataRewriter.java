@@ -226,9 +226,9 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      *         {@code output} already exists and is non-empty
      * @throws IOException if the input cannot be opened, read, or closed, the output cannot be checked
      *         or written, or the step fails
-     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input is malformed; a
-     *         format may report this with a different
-     *         {@link org.coordinatekit.crf.core.CrfInputException}
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the input is malformed, or
+     *         a sequence holds text that the output format cannot store; a format may report either
+     *         with a different {@link org.coordinatekit.crf.core.CrfInputException}
      * @throws java.io.UncheckedIOException if reading the input fails after it is opened
      * @throws IllegalArgumentException if {@code provenance} is given and the streamer cannot write it
      */

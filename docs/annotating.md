@@ -181,9 +181,12 @@ closes the file, writes that final tag, and your accepted sequences are saved:
 </crf:Collection>
 ```
 
-Each element name is a tag and its text is the token. The `<crf:Excluded>` runs
-hold the whitespace between tokens so the original line can be reconstructed
-exactly. This is the same XML format Getting Started feeds to the trainer.
+Each element name is a tag and its text is the token. Spaces and line breaks
+inside a tag element are part of the token, so a file edited by hand must not pad
+them: `<Noun> cat </Noun>` reads as the token `cat` with a space on each side.
+The `<crf:Excluded>` runs hold the whitespace between tokens so the original line
+can be reconstructed exactly. This is the same XML format Getting Started feeds to
+the trainer.
 
 Re-running against the same output file continues from where you stopped.
 

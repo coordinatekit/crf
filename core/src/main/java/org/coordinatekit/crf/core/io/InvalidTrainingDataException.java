@@ -22,7 +22,8 @@ import java.io.Serial;
 
 /**
  * Thrown when a training data document cannot be used: it is not well-formed XML, it carries a
- * {@code DOCTYPE} declaration, it does not match its schema, or it cannot be appended to.
+ * {@code DOCTYPE} declaration, it does not match its schema, or it cannot be appended to. Writing a
+ * sequence with an empty token or a character that XML 1.0 does not allow throws it too.
  *
  * <p>
  * An I/O failure while reading the document is not one of these cases, and surfaces as an

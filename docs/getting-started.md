@@ -227,7 +227,7 @@ This section walks through a complete parts-of-speech tagging example: creating 
 
 ### Creating training data XML
 
-Training data is provided as XML where each element name is the tag and the element text is the token. Sequences are grouped under `<Sequence>` elements within a root `<Collection>` element.
+Training data is provided as XML where each element name is the tag and the element text is the token. Spaces and line breaks inside a tag element are part of the token, so do not pad them: `<Noun> cat </Noun>` reads as the token `cat` with a space on each side, which trains as a different word from `cat`. Sequences are grouped under `<Sequence>` elements within a root `<Collection>` element.
 
 Create a file called `training.xml`:
 

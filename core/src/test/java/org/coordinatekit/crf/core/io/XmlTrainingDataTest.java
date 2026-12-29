@@ -53,6 +53,7 @@ import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.emptyTagPro
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.failingInputStream;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.invalidUtf8Document;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.unsupportedEncodingDocument;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -176,7 +177,6 @@ class XmlTrainingDataTest {
                     <Adjective>Lazy</Adjective>
                     <crf:Excluded> </crf:Excluded>
                     <Adjective>Sleeping</Adjective>
-                    <Excluded> </Excluded>
                     <Noun>Dog</Noun>
                     <crf:Excluded>!</crf:Excluded>
                 </crf:Sequence>
@@ -507,17 +507,21 @@ class XmlTrainingDataTest {
     }
 
     @Test
-    void readSequences__bareTagsNamespaceExcludedDropped() {
-        // The second sequence contains a bare <Excluded> </Excluded> in the tags (default) namespace,
-        // which is not crf-namespaced and is therefore treated as a trimmed, dropped-if-empty tag element.
-        try (var sequences = DATA.readSequences(
-                new ByteArrayInputStream(READ__MULTIPLE_RECORDS_SCHEMA_XML.getBytes(StandardCharsets.UTF_8))
-        )) {
-            TrainingSequence<String> second = sequences.toList().get(1);
+    void readSequences__bareExcludedElementIsToken() {
+        // Only <crf:Excluded> marks an excluded run. A bare <Excluded> is a tag element like any other,
+        // so its whitespace is a token.
+        // ARRANGE //
+        String xml = """
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                    <crf:Sequence><Noun>Dog</Noun><Excluded> </Excluded></crf:Sequence>
+                </crf:Collection>
+                """;
 
-            assertLazySleepingDog(second);
-            assertEquals("Lazy SleepingDog!", second.surface());
-        }
+        // ACT //
+        List<TrainingSequence<String>> actual = readAll(DATA, xml);
+
+        // ASSERT //
+        assertEquals(List.of(token("Noun", "Dog"), token("Excluded", " ")), actual.getFirst().segments());
     }
 
     record ReadSegmentsParameters(
@@ -656,16 +660,23 @@ class XmlTrainingDataTest {
                         List.of("the", "dog", "ran")
                 ),
                 new ReadLoadsAllowedTagsParameters(
+                        "listed_whitespace_only_token",
+                        LISTED_TAGS_DATA,
+                        "<DT>the</DT><NN>  </NN>",
+                        List.of("DT", "NN"),
+                        List.of("the", "  ")
+                ),
+                new ReadLoadsAllowedTagsParameters(
+                        "token_with_whitespace_at_both_edges",
+                        LISTED_TAGS_DATA,
+                        "<NN> \tdog\n </NN>",
+                        List.of("NN"),
+                        List.of(" \tdog\n ")
+                ),
+                new ReadLoadsAllowedTagsParameters(
                         "unlisted_empty_element_dropped",
                         LISTED_TAGS_DATA,
                         "<DT>the</DT><JJ/><NN>dog</NN>",
-                        List.of("DT", "NN"),
-                        List.of("the", "dog")
-                ),
-                new ReadLoadsAllowedTagsParameters(
-                        "unlisted_whitespace_only_element_dropped",
-                        LISTED_TAGS_DATA,
-                        "<DT>the</DT><JJ>  </JJ><NN>dog</NN>",
                         List.of("DT", "NN"),
                         List.of("the", "dog")
                 ),
@@ -759,8 +770,8 @@ class XmlTrainingDataTest {
                         "<crf:Sequence><crf:Excluded>x</crf:Excluded></crf:Sequence>"
                 ),
                 new ReadRejectsSequenceWithoutTokensParameters(
-                        "only_whitespace_token",
-                        "<crf:Sequence><NN>  </NN></crf:Sequence>"
+                        "only_empty_token",
+                        "<crf:Sequence><NN></NN></crf:Sequence>"
                 ),
                 new ReadRejectsSequenceWithoutTokensParameters(
                         "closing_tag_on_later_line",
@@ -815,7 +826,12 @@ class XmlTrainingDataTest {
                             <crf:Sequence><NN>dog</NN></crf:Sequence>
                             <crf:Sequence><JJ>red</JJ></crf:Sequence>
                         </crf:Collection>
-                        """, "The training data has an unknown tag 'JJ' on line 4; expected one of: DT, NN, VB.")
+                        """, "The training data has an unknown tag 'JJ' on line 4; expected one of: DT, NN, VB."),
+                new ReadRejectsUnlistedTagParameters("whitespace_only_element", """
+                        <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                            <crf:Sequence><DT>the</DT><JJ>  </JJ><NN>dog</NN></crf:Sequence>
+                        </crf:Collection>
+                        """, "The training data has an unknown tag 'JJ' on line 2; expected one of: DT, NN, VB.")
         );
     }
 

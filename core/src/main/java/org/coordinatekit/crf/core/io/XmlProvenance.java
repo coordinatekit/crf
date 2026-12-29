@@ -133,7 +133,7 @@ final class XmlProvenance {
         return normalizeLineBreaks(stripped);
     }
 
-    private static String codePointLabel(int codePoint) {
+    static String codePointLabel(int codePoint) {
         return String.format("U+%04X", codePoint);
     }
 

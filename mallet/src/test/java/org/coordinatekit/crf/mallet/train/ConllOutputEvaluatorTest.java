@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ConllOutputEvaluatorTest {
     private enum TestSequenceFixture {
-        MULTIPLE, NONE, SINGLE_WITH_SPACES_IN_TOKENS
+        MULTIPLE, NONE, SINGLE_WITH_WHITESPACE_IN_TOKEN
     }
 
     private static final String FILE_PREFIX = "output";
@@ -129,19 +129,19 @@ class ConllOutputEvaluatorTest {
         return switch (testSequences) {
             case NONE -> new InstanceList(dataAlphabet, targetAlphabet);
             case MULTIPLE -> createMultiSequenceTestData();
-            case SINGLE_WITH_SPACES_IN_TOKENS -> createTestDataWithSpacesInTokens();
+            case SINGLE_WITH_WHITESPACE_IN_TOKEN -> createTestDataWithWhitespaceInToken();
         };
     }
 
-    private InstanceList createTestDataWithSpacesInTokens() {
+    private InstanceList createTestDataWithWhitespaceInToken() {
         InstanceList instances = new InstanceList(dataAlphabet, targetAlphabet);
 
-        // Feature vectors don't contain spaces, so this tests that the output format is correct
+        // Only the token holds whitespace, so this tests how the output writes it
         instances.add(
                 createInstance(
                         new String[][] {{"word=new_york", "cap=yes"}},
                         new String[] {"B-LOC"},
-                        new String[] {"New York"}
+                        new String[] {"\nNew York\tCity\n"}
                 )
         );
 
@@ -313,6 +313,35 @@ class ConllOutputEvaluatorTest {
         for (Path expectedFile : parameters.expectedFiles()) {
             validateOutputFile(temporaryDirectory.resolve(expectedFile));
         }
+    }
+
+    @Test
+    void evaluate__replacesWhitespaceInTokens() throws IOException {
+        // ARRANGE //
+        InstanceList trainingData = createTrainingData();
+        InstanceList testData = createTestData(TestSequenceFixture.SINGLE_WITH_WHITESPACE_IN_TOKEN);
+
+        ConllOutputEvaluator evaluator = new ConllOutputEvaluator(
+                testData,
+                TEST_DESCRIPTION,
+                ConllOutputConfiguration.builder().iterationInterval(1).outputDirectory(temporaryDirectory).build()
+        );
+
+        CRF crf = createAndInitializeCrf(trainingData);
+        CRFTrainerByThreadedLabelLikelihood trainer = new CRFTrainerByThreadedLabelLikelihood(crf, 1);
+
+        // ACT //
+        try {
+            trainer.addEvaluator(evaluator);
+            trainer.train(trainingData, 1);
+        } finally {
+            trainer.shutdown();
+        }
+
+        // ASSERT //
+        List<String> lines = Files.readAllLines(temporaryDirectory.resolve("output_iter1.conll"));
+        assertEquals(3, lines.size());
+        assertTrue(lines.get(2).matches("_New_York_City_ B-LOC \\S+ \\d\\.\\d{4}"), lines.get(2));
     }
 
     @Test
