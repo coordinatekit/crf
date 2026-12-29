@@ -72,6 +72,7 @@ public interface CrfTaggerLoader {
      * @param tokenizer the tokenizer that splits input text into tokens
      * @return a tagger backed by the loaded model
      * @throws IOException if the model file cannot be read
+     * @throws NoDefinedTagsException if the model holds none of the tags the provider defines
      */
     <T extends Comparable<T>> CrfTagger<T> load(
             Path modelPath,

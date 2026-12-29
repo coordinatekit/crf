@@ -45,9 +45,11 @@ public interface CrfTagger<T extends Comparable<T>> {
      * the original surface without re-tokenizing.
      *
      * <p>
-     * A tag that the {@link org.coordinatekit.crf.core.TagProvider} does not define has no score, and
-     * its score is not credited to another tag. The scores of a token can therefore add up to less than
-     * 1.
+     * A tag in the model is defined when its encoded name is that of a tag in
+     * {@link org.coordinatekit.crf.core.TagProvider#tags()}, and an empty set defines every tag. The
+     * provider's {@code decode} method is not consulted for any other name, so it cannot map a retired
+     * name to a current tag. An undefined tag has no score, and its score is not credited to another
+     * tag. The scores of a token can therefore add up to less than 1.
      *
      * @param input the raw text to tag
      * @return the tagged tokens paired with the tokenization they came from
