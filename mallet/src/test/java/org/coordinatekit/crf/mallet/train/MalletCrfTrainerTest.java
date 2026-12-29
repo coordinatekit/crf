@@ -162,7 +162,7 @@ class MalletCrfTrainerTest {
 
     @MethodSource
     @ParameterizedTest
-    void createCrf(CreateCrfParameters parameters) throws IOException {
+    void createCrf(CreateCrfParameters parameters) {
         var trainer = createMalletCrfTrainer(
                 SIMPLE_FEATURE_EXTRACTOR,
                 parameters.tagProvider(),
@@ -238,8 +238,7 @@ class MalletCrfTrainerTest {
 
     @MethodSource
     @ParameterizedTest
-    void createCrfTrainer(CreateCrfTrainerParameters parameters)
-            throws IOException, NoSuchFieldException, IllegalAccessException {
+    void createCrfTrainer(CreateCrfTrainerParameters parameters) throws NoSuchFieldException, IllegalAccessException {
         var trainer = createMalletCrfTrainer(
                 SIMPLE_FEATURE_EXTRACTOR,
                 TAG_PROVIDER,
@@ -278,7 +277,7 @@ class MalletCrfTrainerTest {
                 : new MalletCrfTrainer<>(featureExtractor, tagProvider, trainingDataReader);
     }
 
-    private InstanceList createTrainingInstanceList(MalletCrfTrainer<String> trainer) throws IOException {
+    private InstanceList createTrainingInstanceList(MalletCrfTrainer<String> trainer) {
         Alphabet dataAlphabet = new Alphabet();
         LabelAlphabet targetAlphabet = new LabelAlphabet();
 
@@ -315,7 +314,7 @@ class MalletCrfTrainerTest {
 
     @SuppressWarnings("SequencedCollectionMethodCanBeUsed")
     @Test
-    void mapSequenceToInstance() throws IOException {
+    void mapSequenceToInstance() {
         List<String> sequence = List.of("5521", "W", "Center", "St,", "Milwaukee,", "WI", "53210");
 
         SortedSet<String> expectedFeatures = new TreeSet<>();

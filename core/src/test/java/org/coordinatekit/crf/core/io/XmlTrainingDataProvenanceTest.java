@@ -535,7 +535,7 @@ class XmlTrainingDataProvenanceTest {
     }
 
     @Test
-    void readSequences__sameSequencesWithAndWithoutHeader() throws IOException {
+    void readSequences__sameSequencesWithAndWithoutHeader() {
         // ARRANGE //
         XmlTrainingData<String> data = data();
         String header = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source>"

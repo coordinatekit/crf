@@ -32,8 +32,9 @@ import java.util.stream.Stream;
  * <p>
  * Implementations of this interface parse training data from various formats (such as XML). An
  * implementation provides {@link #readEntries(InputStream)}, which returns every entry in document
- * order. {@link #readSequences(InputStream)} leaves out the untagged ones, so a caller that trains
- * a CRF model never receives text without tags.
+ * order. An untagged entry that the format stores is returned in its place among the tagged ones,
+ * as the {@link TrainingEntryWriter} contract requires. {@link #readSequences(InputStream)} leaves
+ * out the untagged ones, so a caller that trains a CRF model never receives text without tags.
  *
  * <p>
  * An implementation reports a file it cannot use, such as a malformed one, with an unchecked

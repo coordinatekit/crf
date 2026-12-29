@@ -403,13 +403,13 @@ class XmlTrainingDataTest {
         return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static List<TrainingSequence<String>> readAll(InputStream input) throws IOException {
+    private static List<TrainingSequence<String>> readAll(InputStream input) {
         try (var sequences = DATA.readSequences(input)) {
             return sequences.toList();
         }
     }
 
-    private static List<TrainingSequence<String>> readAll(XmlTrainingData<String> data, String xml) throws IOException {
+    private static List<TrainingSequence<String>> readAll(XmlTrainingData<String> data, String xml) {
         try (var sequences = data.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             return sequences.toList();
         }
@@ -507,7 +507,7 @@ class XmlTrainingDataTest {
     }
 
     @Test
-    void readSequences__bareTagsNamespaceExcludedDropped() throws IOException {
+    void readSequences__bareTagsNamespaceExcludedDropped() {
         // The second sequence contains a bare <Excluded> </Excluded> in the tags (default) namespace,
         // which is not crf-namespaced and is therefore treated as a trimmed, dropped-if-empty tag element.
         try (var sequences = DATA.readSequences(
@@ -572,7 +572,7 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void readSequences__capturesSegments(ReadSegmentsParameters parameters) throws IOException {
+    void readSequences__capturesSegments(ReadSegmentsParameters parameters) {
         try (var sequences = DATA
                 .readSequences(new ByteArrayInputStream(parameters.xml().getBytes(StandardCharsets.UTF_8)))) {
             TrainingSequence<String> sequence = sequences.toList().getFirst();
@@ -630,7 +630,7 @@ class XmlTrainingDataTest {
     }
 
     @Test
-    void readSequences__leavesOutSkippedSequences() throws IOException {
+    void readSequences__leavesOutSkippedSequences() {
         // ACT //
         List<TrainingSequence<String>> actual = readAll(DATA, READ__MIXED_ENTRIES_XML);
 
@@ -688,7 +688,7 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void readSequences__loadsAllowedTags(ReadLoadsAllowedTagsParameters parameters) throws IOException {
+    void readSequences__loadsAllowedTags(ReadLoadsAllowedTagsParameters parameters) {
         // ARRANGE //
         String xml = "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">"
                 + "<crf:Sequence>" + parameters.tokenElements() + "</crf:Sequence></crf:Collection>";
@@ -836,7 +836,7 @@ class XmlTrainingDataTest {
     }
 
     @Test
-    void readSequences_iteratorExhausted() throws IOException {
+    void readSequences_iteratorExhausted() {
         try (var sequences = DATA
                 .readSequences(new ByteArrayInputStream(READ__SINGLE_RECORD_XML.getBytes(StandardCharsets.UTF_8)))) {
             Iterator<TrainingSequence<String>> actual = sequences.iterator();
@@ -849,7 +849,7 @@ class XmlTrainingDataTest {
 
     @ParameterizedTest
     @ValueSource(strings = {READ__MULTIPLE_RECORDS_XML, READ__MULTIPLE_RECORDS_SCHEMA_XML})
-    void readSequences_multipleRecord(String xml) throws IOException {
+    void readSequences_multipleRecord(String xml) {
         try (var sequences = DATA.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             List<TrainingSequence<String>> actual = sequences.toList();
 
@@ -861,7 +861,7 @@ class XmlTrainingDataTest {
 
     @ParameterizedTest
     @ValueSource(strings = {READ__NO_RECORDS_XML, READ__NO_RECORDS_SCHEMA_XML})
-    void readSequences_noRecords(String xml) throws IOException {
+    void readSequences_noRecords(String xml) {
         try (var sequences = DATA.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             assertTrue(sequences.findAny().isEmpty());
         }
@@ -869,7 +869,7 @@ class XmlTrainingDataTest {
 
     @ParameterizedTest
     @ValueSource(strings = {READ__SINGLE_RECORD_XML, READ__SINGLE_RECORD_SCHEMA_XML})
-    void readSequences_singleRecord(String xml) throws IOException {
+    void readSequences_singleRecord(String xml) {
         try (var sequences = DATA.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             List<TrainingSequence<String>> actual = sequences.toList();
 

@@ -32,6 +32,12 @@ import java.io.IOException;
  * finalize the output.
  *
  * <p>
+ * A writer stores every entry it is given, tagged or untagged, and a {@link TrainingDataReader} of
+ * the same format returns each one in the position it was written. A tool that continues a file by
+ * position depends on this. If an untagged entry such as {@code 123 Main St N/A} were dropped,
+ * every later entry would move up by one.
+ *
+ * <p>
  * Every implementation's {@link #flush()} hands previously written entries to the destination.
  * Specific implementations document any durability guarantee beyond that.
  *

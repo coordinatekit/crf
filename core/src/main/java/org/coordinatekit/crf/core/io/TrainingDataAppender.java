@@ -31,6 +31,10 @@ import java.nio.file.Path;
  * returned writer is closed.
  *
  * <p>
+ * The writers it opens follow the {@link TrainingEntryWriter} contract, so a format that cannot
+ * store untagged text does not implement this interface.
+ *
+ * <p>
  * An implementation reports a file it cannot use with an unchecked exception that implements
  * {@link CrfInputException}, such as {@link InvalidTrainingDataException}. Callers may rely on
  * {@link TrainingEntryWriter#flush()} to keep appended entries in the file if the process dies

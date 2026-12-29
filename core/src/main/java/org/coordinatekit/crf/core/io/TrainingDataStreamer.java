@@ -31,6 +31,10 @@ import java.io.OutputStream;
  * support resuming a partially written document; each call produces a new document from the start.
  *
  * <p>
+ * The writers it opens follow the {@link TrainingEntryWriter} contract, so a format that cannot
+ * store untagged text does not implement this interface.
+ *
+ * <p>
  * Callers may rely on {@link TrainingEntryWriter#flush()} to push written entries to the output
  * stream, so that they are not lost in a buffer if the process dies before the writer is closed.
  *

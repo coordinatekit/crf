@@ -107,7 +107,7 @@ FeatureExtractor<String> featureExtractor = WindowFeatureExtractor
 
 ### Training data reader
 
-Training data is similar to input data except it also contains information on the tag associated with each token. To handle both token and tag data, the library uses a `TrainingDataReader` that converts an input stream (typically a file) into a stream of training entries. A `TrainingEntry` is either a tagged sequence or text with no tags, such as a line reading `123 Main St N/A` that was skipped during annotation. The `readSequences` method returns only the tagged sequences, which are what training uses.
+Training data is similar to input data except it also contains information on the tag associated with each token. To handle both token and tag data, the library uses a `TrainingDataReader` that converts an input stream (typically a file) into a stream of training entries. A `TrainingEntry` is either a tagged sequence or text with no tags, such as a line reading `123 Main St N/A` that was set aside. The `readSequences` method returns only the tagged sequences, which are what training uses.
 
 ```mermaid
 classDiagram

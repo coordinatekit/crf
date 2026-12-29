@@ -1325,6 +1325,24 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * A failed read surfaces as an {@link UncheckedIOException}, so this method declares no checked
+     * exception.
+     *
+     * @throws InvalidTrainingDataException if the document is not well-formed XML, carries a
+     *         {@code DOCTYPE} declaration, has a token under an unlisted tag, or has an element inside
+     *         a {@code <crf:SkippedSequence>}, from this call or from the returned stream
+     * @throws UncheckedIOException if the document cannot be read, from this call or from the returned
+     *         stream
+     */
+    @Override
+    public Stream<TrainingSequence<T>> readSequences(InputStream input) {
+        return readEntries(input).flatMap(entry -> entry.sequence().stream());
+    }
+
     private TrainingEntryWriter<T> startDocument(OutputStream output, byte[] prolog) throws IOException {
         output.write(prolog);
         return new StreamEntryWriter<>(tagProvider, output, closeTagBytes);

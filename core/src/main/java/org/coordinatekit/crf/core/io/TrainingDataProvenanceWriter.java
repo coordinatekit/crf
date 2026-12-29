@@ -29,6 +29,10 @@ import java.io.OutputStream;
  * {@link TrainingDataStreamer} alone. A format that also implements {@link TrainingDataStreamer}
  * writes the same format through both.
  *
+ * <p>
+ * The writers it opens follow the {@link TrainingEntryWriter} contract, so a format that cannot
+ * store untagged text does not implement this interface.
+ *
  * @param <T> the type of tag used in training sequences
  * @see Provenance
  * @see TrainingDataProvenanceReader

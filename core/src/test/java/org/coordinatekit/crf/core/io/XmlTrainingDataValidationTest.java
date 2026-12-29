@@ -157,7 +157,7 @@ class XmlTrainingDataValidationTest {
             </crf:Collection>
             """;
 
-    // A tag element directly under the root, where the structure permits only crf:Sequence.
+    // A skipped entry inside a sequence, where the structure permits only tags and crf:Excluded.
     // language=XML
     private static final String INVALID__SKIPPED_SEQUENCE_INSIDE_SEQUENCE = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -166,6 +166,7 @@ class XmlTrainingDataValidationTest {
             </crf:Collection>
             """;
 
+    // A tag element inside a skipped entry, which holds text alone.
     // language=XML
     private static final String INVALID__SKIPPED_SEQUENCE_WITH_CHILD = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -174,6 +175,8 @@ class XmlTrainingDataValidationTest {
             </crf:Collection>
             """;
 
+    // A tag element directly under the root, where the structure permits only crf:Sequence and
+    // crf:SkippedSequence after the optional crf:Provenance header.
     // language=XML
     private static final String INVALID__TAG_UNDER_ROOT = """
             <?xml version="1.0" encoding="UTF-8"?>
