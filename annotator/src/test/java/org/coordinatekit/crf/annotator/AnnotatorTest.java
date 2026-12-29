@@ -108,6 +108,11 @@ class AnnotatorTest {
             }
             return TaggedTokenizations.of(response, tokenizer.tokenize(input), tags -> 0.0);
         }
+
+        @Override
+        public Set<String> tagNames() {
+            return Set.of();
+        }
     }
 
     record SessionParameters(

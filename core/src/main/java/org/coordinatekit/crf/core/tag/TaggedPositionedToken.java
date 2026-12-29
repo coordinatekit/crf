@@ -50,9 +50,12 @@ public interface TaggedPositionedToken<T extends Comparable<T>> extends FeatureP
     List<T> tag(int numberOfTags);
 
     /**
-     * Returns an iterator over all tag scores for this token, ordered by score descending.
+     * Returns the scores of the tags the provider defines, ordered by score descending.
      *
-     * @return a set over tag scores
+     * <p>
+     * {@link CrfTagger#tag(String)} states which tags are defined.
+     *
+     * @return the tag scores for this token
      */
     SortedSet<TagScore<T>> tagScores();
 }

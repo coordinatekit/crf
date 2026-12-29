@@ -18,6 +18,8 @@ package org.coordinatekit.crf.core.tag;
 import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.jspecify.annotations.NullMarked;
 
+import java.util.Set;
+
 /**
  * A conditional random field (CRF) tagger that assigns tags to tokens in an input string.
  *
@@ -42,10 +44,29 @@ public interface CrfTagger<T extends Comparable<T>> {
      * decomposition of tokens and the excluded runs dropped around them — so callers can reconstruct
      * the original surface without re-tokenizing.
      *
+     * <p>
+     * A tag in the model is defined when its encoded name is that of a tag in
+     * {@link org.coordinatekit.crf.core.TagProvider#tags()}, and an empty set defines every tag. The
+     * provider's {@code decode} method is not consulted for any other name, so it cannot map a retired
+     * name to a current tag. An undefined tag has no score, and its score is not credited to another
+     * tag. The scores of a token can therefore add up to less than 1.
+     *
      * @param input the raw text to tag
      * @return the tagged tokens paired with the tokenization they came from
      * @throws InvalidInputException if the input string is empty or blank
      * @throws NullPointerException if the input string is null
      */
     TaggedTokenization<T> tag(String input);
+
+    /**
+     * Returns the names of all tags the model holds.
+     *
+     * <p>
+     * Each name is a tag in its encoded form, and the set includes any tag that the
+     * {@link org.coordinatekit.crf.core.TagProvider} does not define. The names are strings because an
+     * undefined tag cannot be decoded.
+     *
+     * @return the encoded tag names, as an unmodifiable set
+     */
+    Set<String> tagNames();
 }

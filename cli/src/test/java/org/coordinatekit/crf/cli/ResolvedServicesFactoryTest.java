@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.cli;
 
+import static org.coordinatekit.crf.cli.TestCrfTagger.taggerOf;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
@@ -126,9 +127,9 @@ class ResolvedServicesFactoryTest {
     private static final FeatureExtractor KEY_EXTRACTOR = (sequence, position) -> Set
             .of(createFeature("KEY_" + sequence.get(position).token()));
     private static final TagProvider<String> TAG_PROVIDER = new StringTagProvider(Set.of("NN"), "NN");
-    private static final CrfTagger<String> TAGGER = input -> {
+    private static final CrfTagger<String> TAGGER = taggerOf(input -> {
         throw new UnsupportedOperationException("not used");
-    };
+    });
     private static final CrfTaggerLoader TAGGER_LOADER = TestCrfTaggerLoader.returning(TAGGER);
 
     @Test
@@ -515,7 +516,7 @@ class ResolvedServicesFactoryTest {
      */
     private static CrfTagger<String> scoringTagger(double score) {
         WhitespaceTokenizer tokenizer = new WhitespaceTokenizer();
-        return input -> {
+        return taggerOf(input -> {
             Tokenization tokenization = tokenizer.tokenize(input);
             List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
             TaggedSequence<String> taggedSequence = new TaggedSequence<>(
@@ -524,7 +525,7 @@ class ResolvedServicesFactoryTest {
                     Collections.nCopies(tokens.size(), Map.of("NN", score))
             );
             return TaggedTokenizations.of(taggedSequence, tokenization, tags -> score);
-        };
+        });
     }
 
     @Test

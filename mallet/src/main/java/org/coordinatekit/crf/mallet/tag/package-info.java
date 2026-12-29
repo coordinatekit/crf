@@ -64,7 +64,7 @@
  * <li>{@code features()} - The features extracted for this token
  * <li>{@code tag()} - The most likely tag (highest score)
  * <li>{@code tag(n)} - The top N tags ranked by score
- * <li>{@code tagScores()} - All tags with their probability scores
+ * <li>{@code tagScores()}: the probability scores of the tags the provider defines
  * </ul>
  *
  * @see org.coordinatekit.crf.mallet.tag.MalletCrfTagger

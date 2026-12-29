@@ -21,6 +21,7 @@ import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
+import org.coordinatekit.crf.core.tag.NoDefinedTagsException;
 import org.coordinatekit.crf.core.util.DeserializationException;
 import org.jspecify.annotations.NullMarked;
 
@@ -51,6 +52,7 @@ public final class MalletCrfTaggerLoader implements CrfTaggerLoader {
      *
      * @throws DeserializationException if the file is not a serialized model, or it contains a class
      *         that is missing or not allowed in a model
+     * @throws NoDefinedTagsException if the model holds none of the tags the provider defines
      */
     @Override
     public <T extends Comparable<T>> CrfTagger<T> load(

@@ -433,11 +433,14 @@ Adding a model is where most problems start. Before that, the one thing to know 
 that the annotator needs an interactive terminal: launch it under CI, `nohup`, or
 with input piped in, and it stops before it starts rather than running blind.
 
-`--model` brings two requirements. Its model loader comes from the `mallet`
+`--model` brings three requirements. Its model loader comes from the `mallet`
 module, so passing `--model` without `mallet` on the classpath stops `crf` before
 the terminal opens, with a message to add it. A model also expects the feature
 extractor it was trained with: load it without one and `crf` still runs but prints
-a warning, and its suggestions are not trustworthy.
+a warning, and its suggestions are not trustworthy. Finally, the model has to hold
+at least one of the tag provider's tags. A model trained for another task, or
+before the tags were renamed, can hold none of them, and `crf` then stops before
+the terminal opens. Pass the right model, or retrain it with the current tags.
 
 For exit codes and the full flag reference, see the `cli` module's README.
 
