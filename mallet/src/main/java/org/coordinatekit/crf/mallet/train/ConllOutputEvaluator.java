@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.regex.Pattern;
 
 /**
  * An evaluator that outputs predicted and actual labels in CoNLL format.
@@ -45,6 +46,10 @@ import java.nio.file.Paths;
  * <li>predicted - the predicted label</li>
  * <li>confidence - the confidence score for the predicted label</li>
  * </ul>
+ *
+ * <p>
+ * Each whitespace character in a token, such as a space, a tab, or a line break, is written as an
+ * underscore. This keeps every token in one column of one line.
  *
  * <p>
  * Sequences are separated by blank lines. The file includes a header row followed by a blank line.
@@ -68,6 +73,7 @@ import java.nio.file.Paths;
 public class ConllOutputEvaluator extends TransducerEvaluator {
     private static final String HEADER = "token actual predicted confidence";
     private static final Logger LOG = LoggerFactory.getLogger(ConllOutputEvaluator.class);
+    private static final Pattern WHITESPACE = Pattern.compile("\\p{IsWhite_Space}");
 
     private Path basePath = Paths.get("").toAbsolutePath();
     private final ConllOutputConfiguration configuration;
@@ -85,8 +91,8 @@ public class ConllOutputEvaluator extends TransducerEvaluator {
     }
 
     private String escapeToken(String token) {
-        // Replace spaces with underscores to maintain column alignment
-        return token.replace(' ', '_');
+        // Replace whitespace with underscores to keep one token per line and column
+        return WHITESPACE.matcher(token).replaceAll("_");
     }
 
     @Override
