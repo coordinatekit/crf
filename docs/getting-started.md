@@ -161,6 +161,8 @@ Applying tags to inputs is handled by the concrete implementations of `CrfTagger
 
 The `MalletCrfTagger` will also require a serialized model to read which is the output of the `train` method in `MalletCrfTrainer`.
 
+A model can hold a tag that the `TagProvider` no longer defines, such as a `Floor` tag that was removed after training. The tagger ignores the scores of such tags, and it fails to load a model that holds none of the defined ones.
+
 A simple implementation of a tagger is shown below.
 
 ```java

@@ -66,6 +66,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.describe;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeEntries;
@@ -355,15 +356,15 @@ class TrainingDataReviewerTest {
                         InvalidTrainingDataException.class,
                         "the second sequence is malformed"
                 ),
-                new ReviewFailurePropagatesParameters("tagger_configuration_failure", input -> {
+                new ReviewFailurePropagatesParameters("tagger_configuration_failure", taggerOf(input -> {
                     throw new EmptyTagSetException("the model has no tags");
-                }, reader, EmptyTagSetException.class, "the model has no tags"),
-                new ReviewFailurePropagatesParameters("tagger_defect", input -> {
+                }), reader, EmptyTagSetException.class, "the model has no tags"),
+                new ReviewFailurePropagatesParameters("tagger_defect", taggerOf(input -> {
                     throw new IllegalStateException("broken tagger");
-                }, reader, IllegalStateException.class, "broken tagger"),
-                new ReviewFailurePropagatesParameters("tagger_io_failure", input -> {
+                }), reader, IllegalStateException.class, "broken tagger"),
+                new ReviewFailurePropagatesParameters("tagger_io_failure", taggerOf(input -> {
                     throw new UncheckedIOException("unreadable", new IOException());
-                }, reader, UncheckedIOException.class, "unreadable")
+                }), reader, UncheckedIOException.class, "unreadable")
         );
     }
 
@@ -514,9 +515,9 @@ class TrainingDataReviewerTest {
         // ARRANGE //
         Path input = writeSequences(tempDirectory.resolve("input.xml"), sequences(1));
         Path output = writeSequences(tempDirectory.resolve("output.xml"), sequences(1));
-        TrainingDataReviewer<String> reviewer = reviewerBuilder(surface -> {
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(taggerOf(surface -> {
             throw new AssertionError("tagger should not be invoked");
-        }, new ScriptedTaggingInterface<>(), quietTerminal()).build();
+        }), new ScriptedTaggingInterface<>(), quietTerminal()).build();
 
         // ACT //
         ReviewPreconditionException exception = assertThrows(
@@ -1208,7 +1209,7 @@ class TrainingDataReviewerTest {
                         List.of(doubtful, doubtful)
                 )
         );
-        return surface -> {
+        return taggerOf(surface -> {
             if (surface.startsWith("wh")) {
                 throw new InvalidTrainingDataException("cannot tag " + surface + "\nat all");
             }
@@ -1216,7 +1217,7 @@ class TrainingDataReviewerTest {
                 throw new SilentRejection();
             }
             return fixed.tag(surface);
-        };
+        });
     }
 
     private static String textOf(AnnotatorSequence<String> sequence) {

@@ -29,6 +29,7 @@ import org.coordinatekit.crf.core.feature.FeaturePositionedToken;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
+import org.coordinatekit.crf.core.tag.NoDefinedTagsException;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.tag.TaggedTokenizations;
@@ -41,11 +42,13 @@ import java.io.ObjectInputFilter;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.ToDoubleFunction;
+import java.util.stream.Collectors;
 
 /**
  * A MALLET-based implementation of {@link CrfTagger} that uses a pre-trained CRF model to tag input
@@ -63,9 +66,11 @@ public final class MalletCrfTagger<T extends Comparable<T>> implements CrfTagger
     static final ObjectInputFilter MODEL_DESERIALIZATION_FILTER = ObjectInputFilter.Config
             .createFilter("cc.mallet.**;gnu.trove.**;java.**;!*");
 
+    private final Map<Integer, T> definedTagsByState;
     private final FeatureExtractor featureExtractor;
     private final FeatureFormat featureFormat;
     private final CRF model;
+    private final Set<String> tagNames;
     private final TagProvider<T> tagProvider;
     private final Tokenizer tokenizer;
 
@@ -80,6 +85,7 @@ public final class MalletCrfTagger<T extends Comparable<T>> implements CrfTagger
      * @throws IOException if the model file cannot be read
      * @throws DeserializationException if the file is not a serialized model, or it contains a class
      *         that is missing or not allowed in a model
+     * @throws NoDefinedTagsException if the model holds none of the tags the provider defines
      */
     public MalletCrfTagger(
             FeatureExtractor featureExtractor,
@@ -93,6 +99,29 @@ public final class MalletCrfTagger<T extends Comparable<T>> implements CrfTagger
         this.model = Serializables.deserialize(CRF.class, modelPath, MODEL_DESERIALIZATION_FILTER);
         this.tagProvider = tagProvider;
         this.tokenizer = tokenizer;
+
+        // Definition is decided by encoded name, because decode can answer an unknown name with the
+        // starting tag. A provider with no tags takes them from the training data, so it defines all.
+        boolean definesEveryName = tagProvider.tags().isEmpty();
+        Set<String> definedNames = tagProvider.tags()
+                .stream()
+                .map(tagProvider::encode)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<String> names = new HashSet<>();
+        Map<Integer, T> tagsByState = new HashMap<>();
+        for (int i = 0; i < model.numStates(); i++) {
+            String name = model.getState(i).getName();
+            names.add(name);
+            if (definesEveryName || definedNames.contains(name)) {
+                tagsByState.put(i, tagProvider.decode(name));
+            }
+        }
+        if (tagsByState.isEmpty()) {
+            throw new NoDefinedTagsException(names, definedNames);
+        }
+        this.definedTagsByState = Map.copyOf(tagsByState);
+        this.tagNames = Set.copyOf(names);
     }
 
     /**
@@ -172,8 +201,8 @@ public final class MalletCrfTagger<T extends Comparable<T>> implements CrfTagger
             tokens.add(featureSequence.get(i).token());
             features.add(featureSequence.get(i).features());
             Map<T, Double> tagScores = new HashMap<>();
-            for (int j = 0; j < model.numStates(); j++) {
-                tagScores.put(tagProvider.decode(model.getState(j).getName()), Math.exp(lattice.getGammas()[i + 1][j]));
+            for (Map.Entry<Integer, T> state : definedTagsByState.entrySet()) {
+                tagScores.put(state.getValue(), Math.exp(lattice.getGammas()[i + 1][state.getKey()]));
             }
             tagScoresByToken.add(tagScores);
         }
@@ -183,5 +212,10 @@ public final class MalletCrfTagger<T extends Comparable<T>> implements CrfTagger
                 tokenization,
                 probabilityFunction(malletSequence, logPartition)
         );
+    }
+
+    @Override
+    public Set<String> tagNames() {
+        return tagNames;
     }
 }

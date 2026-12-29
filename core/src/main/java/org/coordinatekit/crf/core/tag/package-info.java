@@ -29,6 +29,8 @@
  * <li>{@link org.coordinatekit.crf.core.tag.TaggedPositionedToken} - A token with its predicted tag
  * and confidence scores
  * <li>{@link org.coordinatekit.crf.core.tag.TagScore} - Associates a tag with its confidence score
+ * <li>{@link org.coordinatekit.crf.core.tag.NoDefinedTagsException}: thrown when a model holds none
+ * of the defined tags
  * </ul>
  *
  * @see org.coordinatekit.crf.core.tag.CrfTagger

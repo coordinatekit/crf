@@ -16,6 +16,7 @@
 package org.coordinatekit.crf.cli;
 
 import static org.coordinatekit.crf.cli.CommandExecutionTestSupport.assertMessageContains;
+import static org.coordinatekit.crf.cli.TestCrfTagger.taggerOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -58,9 +59,9 @@ import java.util.stream.Stream;
  */
 class ResolvedServicesTest {
     private static final TagProvider<String> TAG_PROVIDER = new StringTagProvider(Set.of("NN"), "NN");
-    private static final CrfTagger<String> UNUSED_TAGGER = input -> {
+    private static final CrfTagger<String> UNUSED_TAGGER = taggerOf(input -> {
         throw new UnsupportedOperationException("not used");
-    };
+    });
 
     @Test
     void loadTagger__bundledLoaderReportsInvalidModel(@TempDir Path tempDirectory) throws IOException {

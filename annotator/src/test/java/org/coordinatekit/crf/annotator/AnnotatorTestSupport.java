@@ -61,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
@@ -111,6 +112,11 @@ public final class AnnotatorTestSupport {
             List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
             List<Set<Feature>> features = tokens.stream().map(unused -> Set.<Feature>of()).toList();
             return TaggedTokenizations.of(new TaggedSequence<>(tokens, features, tagScores), tokenization, tags -> 0.0);
+        }
+
+        @Override
+        public Set<String> tagNames() {
+            return Set.of();
         }
     }
 
@@ -395,6 +401,21 @@ public final class AnnotatorTestSupport {
                 .features(availability.keyAvailable() ? key : null)
                 .verboseFeatures(availability.verboseAvailable() ? verbose : null)
                 .build();
+    }
+
+    /** Returns a tagger that tags with {@code tag} and reports no tag names. */
+    public static CrfTagger<String> taggerOf(Function<String, TaggedTokenization<String>> tag) {
+        return new CrfTagger<>() {
+            @Override
+            public TaggedTokenization<String> tag(String input) {
+                return tag.apply(input);
+            }
+
+            @Override
+            public Set<String> tagNames() {
+                return Set.of();
+            }
+        };
     }
 
     public static List<String> tagsOf(TrainingSequence<String> sequence) {

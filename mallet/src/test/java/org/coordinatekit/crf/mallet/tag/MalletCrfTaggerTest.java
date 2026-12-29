@@ -16,18 +16,24 @@
 package org.coordinatekit.crf.mallet.tag;
 
 import org.coordinatekit.crf.core.Sequence;
+import org.coordinatekit.crf.core.StringTagProvider;
+import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
+import org.coordinatekit.crf.core.tag.NoDefinedTagsException;
 import org.coordinatekit.crf.core.tag.TagScore;
 import org.coordinatekit.crf.core.tag.TaggedPositionedToken;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.util.DeserializationException;
 import org.coordinatekit.crf.core.util.Serializables;
 import org.coordinatekit.crf.mallet.model.PartsOfSpeechModel;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.InvalidClassException;
@@ -37,10 +43,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
@@ -49,6 +61,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MalletCrfTaggerTest {
     static class DisallowedPayload implements Serializable {}
+
+    private static final SortedSet<String> MODEL_TAG_NAMES = PartsOfSpeechModel.INSTANCE.validTags();
 
     private MalletCrfTagger<String> tagger;
 
@@ -67,6 +81,36 @@ class MalletCrfTaggerTest {
         );
         assertTrue(token.tagScores().stream().mapToDouble(TagScore::score).allMatch(s -> s >= 0 && s <= 1));
         assertEquals(1.0, token.tagScores().stream().mapToDouble(TagScore::score).sum(), 0.001);
+    }
+
+    @Test
+    void constructor__skipsTagThatEncodesToNull() {
+        // ARRANGE //
+        TagProvider<String> tagProvider = new StringTagProvider(Set.of("DET", "UNENCODED"), "DET") {
+            @Override
+            public @Nullable String encode(String rawTag) {
+                return rawTag.equals("UNENCODED") ? null : rawTag;
+            }
+        };
+
+        // ACT & ASSERT //
+        assertDoesNotThrow(() -> taggerWith(tagProvider));
+    }
+
+    @Test
+    void constructor__throwsWhenNoTagIsDefined() {
+        // ARRANGE //
+        TagProvider<String> tagProvider = new StringTagProvider(Set.of("VB", "NN"), "NN");
+
+        // ACT //
+        NoDefinedTagsException exception = assertThrows(NoDefinedTagsException.class, () -> taggerWith(tagProvider));
+
+        // ASSERT //
+        assertEquals(
+                "The model holds none of the defined tags. "
+                        + "(model: 0, ADJ, ADV, DET, NOUN, PREP, PRON, VERB; defined: NN, VB)",
+                exception.getMessage()
+        );
     }
 
     @Test
@@ -164,6 +208,19 @@ class MalletCrfTaggerTest {
         assertEquals(0.0, actual);
     }
 
+    private static List<Map<String, Double>> scoresByToken(MalletCrfTagger<String> tagger, Predicate<String> included) {
+        return tagger.tag("They quickly opened the door")
+                .taggedSequence()
+                .stream()
+                .map(
+                        token -> token.tagScores()
+                                .stream()
+                                .filter(score -> included.test(score.tag()))
+                                .collect(Collectors.toMap(TagScore::tag, TagScore::score))
+                )
+                .toList();
+    }
+
     @BeforeEach
     void setup() throws IOException {
         tagger = new MalletCrfTagger<>(
@@ -230,6 +287,22 @@ class MalletCrfTaggerTest {
     }
 
     @Test
+    void tag__undefinedTagsHaveNoScore() throws IOException {
+        // ARRANGE //
+        Set<String> definedTags = Set.of("0", "DET", "NOUN", "PREP", "PRON", "VERB");
+        // DET is the model's first state, so a score wrongly credited to it would survive. State 0 is
+        // the last, so with 0 as the starting tag its own score would overwrite any such credit.
+        MalletCrfTagger<String> reducedTagger = taggerWith(new StringTagProvider(definedTags, "DET"));
+        List<Map<String, Double>> expected = scoresByToken(tagger, definedTags::contains);
+
+        // ACT //
+        List<Map<String, Double>> actual = scoresByToken(reducedTagger, tag -> true);
+
+        // ASSERT //
+        assertEquals(expected, actual, "an undefined tag must not be credited to the starting tag");
+    }
+
+    @Test
     void tag_emptyInput() {
         assertThrows(RuntimeException.class, () -> tagger.tag(""));
     }
@@ -245,5 +318,41 @@ class MalletCrfTaggerTest {
                 PartsOfSpeechModel.INSTANCE.validTags(),
                 actual.get(0).tagScores().stream().map(TagScore::tag).collect(Collectors.toCollection(TreeSet::new))
         );
+    }
+
+    private static MalletCrfTagger<String> taggerWith(TagProvider<String> tagProvider) throws IOException {
+        return new MalletCrfTagger<>(
+                PartsOfSpeechModel.INSTANCE.featureExtractor(),
+                PartsOfSpeechModel.INSTANCE.featureFormat(),
+                PartsOfSpeechModel.INSTANCE.modelPath(),
+                tagProvider,
+                new WhitespaceTokenizer()
+        );
+    }
+
+    record TagNamesParameters(String name, TagProvider<String> tagProvider) {}
+
+    static Stream<TagNamesParameters> tagNames() {
+        return Stream.of(
+                new TagNamesParameters("provider_without_tags", PartsOfSpeechModel.INSTANCE.tagProvider()),
+                new TagNamesParameters("provider_with_every_tag", new StringTagProvider(MODEL_TAG_NAMES, "0")),
+                new TagNamesParameters(
+                        "provider_with_some_tags",
+                        new StringTagProvider(Set.of("0", "DET", "NOUN"), "0")
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void tagNames(TagNamesParameters parameters) throws IOException {
+        // ARRANGE //
+        MalletCrfTagger<String> namedTagger = taggerWith(parameters.tagProvider());
+
+        // ACT //
+        Set<String> actual = namedTagger.tagNames();
+
+        // ASSERT //
+        assertEquals(MODEL_TAG_NAMES, actual);
     }
 }
