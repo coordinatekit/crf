@@ -80,7 +80,7 @@ final class ReviewCommand implements Callable<Integer> {
     Path output;
 
     @Option(names = "--start-at", defaultValue = ReviewConfiguration.DEFAULT_START_AT_TEXT, description = "Position "
-            + "of the first sequence to present, counting from 1. Earlier "
+            + "of the first sequence to present, counting from 1 and including skipped sequences. Earlier "
             + "sequences are written as stored (default ${DEFAULT-VALUE}).")
     int startAt;
 

@@ -53,11 +53,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.requireTags;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 
 /**
  * Orchestrates an interactive annotation session over an input file of one-sequence-per-line text.

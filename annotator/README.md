@@ -98,8 +98,9 @@ flags its sequence and one scoring `0.80` does not. Set another value with
 `threshold`.
 
 The last argument of `review` is the 1-based number of the first sequence to
-review. Earlier sequences are written as stored. After an exit, the closing
-message gives the number to start at when reviewing the output file.
+review. Skipped sequences count toward that number. Earlier sequences are written
+as stored. After an exit, the closing message gives the number to start at when
+reviewing the output file.
 
 The tagger must accept the text of every stored sequence and split it into the
 stored tokens. Every sequence is checked, including those before the start, and

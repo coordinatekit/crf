@@ -118,7 +118,8 @@ public final class ReviewConfiguration {
         }
 
         /**
-         * Sets the 1-based number of the first sequence to review. Earlier sequences are written as stored.
+         * Sets the 1-based number of the first sequence to review. Untagged entries count toward the
+         * number. Earlier entries are written as stored.
          *
          * @param startAt the sequence number
          * @return this builder
@@ -218,7 +219,8 @@ public final class ReviewConfiguration {
     }
 
     /**
-     * Returns the 1-based number of the first sequence to review.
+     * Returns the 1-based number of the first sequence to review. Untagged entries count toward the
+     * number.
      *
      * @return the sequence number, at least {@code 1}
      */

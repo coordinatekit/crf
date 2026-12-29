@@ -108,7 +108,7 @@ public final class TokenMismatchException extends RuntimeException implements Cr
                 );
         return String.format(
                 Locale.getDefault(),
-                "%,d of %,d sequences in %s do not match the model's tokenizer (first: sequence %,d). %s",
+                "%,d of %,d entries in %s do not match the model's tokenizer (first: sequence %,d). %s",
                 mismatchedCount,
                 totalCount,
                 inputFile,

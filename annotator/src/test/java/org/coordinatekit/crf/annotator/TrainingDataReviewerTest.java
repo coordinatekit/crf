@@ -260,21 +260,28 @@ class TrainingDataReviewerTest {
 
     record ReviewExceptionParameters(
             String name,
-            List<TrainingSequence<String>> sequences,
+            List<TrainingEntry<String>> entries,
             int startAt,
             Class<? extends Exception> expectedClass,
             Function<Path, String> expectedMessage
     ) {}
 
     static Stream<ReviewExceptionParameters> review__exception() {
-        List<TrainingSequence<String>> three = sequences(3);
+        List<TrainingEntry<String>> three = sequences(3).stream().map(TrainingEntry::tagged).toList();
         return Stream.of(
                 new ReviewExceptionParameters(
                         "start_at_beyond_last",
                         three,
                         4,
                         ReviewPreconditionException.class,
-                        input -> "cannot start at sequence 4; " + input + " has 3 sequence(s)"
+                        input -> "cannot start at sequence 4; " + input + " has 3 entry(ies)"
+                ),
+                new ReviewExceptionParameters(
+                        "start_at_beyond_last_with_untagged_entries",
+                        List.of(untagged("N/A"), tagged(words(List.of("the"), List.of("DT"))), untagged("hush")),
+                        4,
+                        ReviewPreconditionException.class,
+                        input -> "cannot start at sequence 4; " + input + " has 3 entry(ies)"
                 ),
                 new ReviewExceptionParameters(
                         "start_at_negative",
@@ -288,7 +295,7 @@ class TrainingDataReviewerTest {
                         List.of(),
                         2,
                         ReviewPreconditionException.class,
-                        input -> "cannot start at sequence 2; " + input + " has 0 sequence(s)"
+                        input -> "cannot start at sequence 2; " + input + " has 0 entry(ies)"
                 ),
                 new ReviewExceptionParameters(
                         "start_at_zero",
@@ -304,10 +311,10 @@ class TrainingDataReviewerTest {
     @ParameterizedTest
     void review__exception(ReviewExceptionParameters parameters, @TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
-        Path input = writeSequences(tempDirectory.resolve("input.xml"), parameters.sequences());
+        Path input = writeEntries(tempDirectory.resolve("input.xml"), parameters.entries());
         Path output = tempDirectory.resolve("output.xml");
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
-                taggerFlagging(Set.of(), parameters.sequences()),
+                taggerFlagging(Set.of(), parameters.entries().stream().flatMap(e -> e.sequence().stream()).toList()),
                 new ScriptedTaggingInterface<>(),
                 quietTerminal()
         ).build();
@@ -570,7 +577,7 @@ class TrainingDataReviewerTest {
                         "rejected_and_mismatched",
                         List.of(split, rejected),
                         1,
-                        input -> "1 of 2 sequences in " + input
+                        input -> "1 of 2 entries in " + input
                                 + " were rejected by the tagger (first: sequence 2): cannot tag why? at all",
                         1,
                         2,
@@ -581,7 +588,7 @@ class TrainingDataReviewerTest {
                         "rejected_before_the_start",
                         List.of(rejected, aligned),
                         2,
-                        input -> "1 of 2 sequences in " + input
+                        input -> "1 of 2 entries in " + input
                                 + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
                         1,
                         1,
@@ -592,7 +599,7 @@ class TrainingDataReviewerTest {
                         "rejected_surface",
                         List.of(rejected),
                         1,
-                        input -> "1 of 1 sequences in " + input
+                        input -> "1 of 1 entries in " + input
                                 + " were rejected by the tagger (first: sequence 1): cannot tag why? at all",
                         1,
                         1,
@@ -603,7 +610,7 @@ class TrainingDataReviewerTest {
                         "rejected_without_a_reason",
                         List.of(silent),
                         1,
-                        input -> "1 of 1 sequences in " + input + " were rejected by the tagger (first: sequence 1)",
+                        input -> "1 of 1 entries in " + input + " were rejected by the tagger (first: sequence 1)",
                         1,
                         1,
                         SilentRejection.class,
@@ -613,7 +620,7 @@ class TrainingDataReviewerTest {
                         "two_rejected_names_the_first",
                         List.of(aligned, rejected, rejectedAgain),
                         1,
-                        input -> "2 of 3 sequences in " + input
+                        input -> "2 of 3 entries in " + input
                                 + " were rejected by the tagger (first: sequence 2): cannot tag why? at all",
                         2,
                         2,
@@ -808,7 +815,7 @@ class TrainingDataReviewerTest {
                         "before_the_start",
                         List.of(split, aligned),
                         2,
-                        input -> "1 of 2 sequences in " + input
+                        input -> "1 of 2 entries in " + input
                                 + " do not match the model's tokenizer (first: sequence 1)."
                                 + " Retokenize the file first.",
                         1,
@@ -819,7 +826,7 @@ class TrainingDataReviewerTest {
                         "different_tokens",
                         List.of(aligned, split),
                         1,
-                        input -> "1 of 2 sequences in " + input
+                        input -> "1 of 2 entries in " + input
                                 + " do not match the model's tokenizer (first: sequence 2)."
                                 + " Retokenize the file first.",
                         1,
@@ -830,7 +837,7 @@ class TrainingDataReviewerTest {
                         "no_excluded_text",
                         List.of(unspaced),
                         1,
-                        input -> "1 of 1 sequences in " + input
+                        input -> "1 of 1 entries in " + input
                                 + " do not match the model's tokenizer (first: sequence 1)." + " Sequence 1" + spacing,
                         1,
                         1,
@@ -840,7 +847,7 @@ class TrainingDataReviewerTest {
                         "no_excluded_text_after_the_first_mismatch",
                         List.of(split, aligned, unspaced),
                         1,
-                        input -> "2 of 3 sequences in " + input
+                        input -> "2 of 3 entries in " + input
                                 + " do not match the model's tokenizer (first: sequence 1)." + " Sequence 3" + spacing,
                         2,
                         1,
@@ -942,8 +949,57 @@ class TrainingDataReviewerTest {
         );
     }
 
-    @Test
-    void review__untaggedEntriesCountInFailurePositions(@TempDir Path tempDirectory) throws IOException {
+    record ReviewUntaggedEntriesCountInFailurePositionsParameters(
+            String name,
+            TrainingSequence<String> failing,
+            Class<? extends RuntimeException> expectedClass,
+            Function<Path, String> expectedMessage,
+            Function<RuntimeException, List<Object>> positions,
+            List<Object> expectedPositions
+    ) {}
+
+    static Stream<ReviewUntaggedEntriesCountInFailurePositionsParameters> review__untaggedEntriesCountInFailurePositions() {
+        return Stream.of(
+                new ReviewUntaggedEntriesCountInFailurePositionsParameters(
+                        "mismatched",
+                        TrainingSequence.ofTokens(List.of("the", "dog"), List.of("DT", "NN")),
+                        TokenMismatchException.class,
+                        input -> "1 of 4 entries in " + input
+                                + " do not match the model's tokenizer (first: sequence 4). Sequence 4 has no text"
+                                + " between its tokens. Check that the file kept its spacing, then retokenize it.",
+                        exception -> {
+                            TokenMismatchException mismatch = (TokenMismatchException) exception;
+                            return List.of(
+                                    mismatch.totalCount(),
+                                    mismatch.mismatchedCount(),
+                                    mismatch.firstMismatched(),
+                                    mismatch.firstUnspaced()
+                            );
+                        },
+                        List.of(4, 1, 4, OptionalInt.of(4))
+                ),
+                new ReviewUntaggedEntriesCountInFailurePositionsParameters(
+                        "rejected",
+                        words(List.of("why?"), List.of("NN")),
+                        RejectedSequenceException.class,
+                        input -> "1 of 4 entries in " + input
+                                + " were rejected by the tagger (first: sequence 4): cannot tag why? at all",
+                        exception -> {
+                            RejectedSequenceException rejection = (RejectedSequenceException) exception;
+                            return List
+                                    .of(rejection.totalCount(), rejection.rejectedCount(), rejection.firstRejected());
+                        },
+                        List.of(4, 1, 4)
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void review__untaggedEntriesCountInFailurePositions(
+            ReviewUntaggedEntriesCountInFailurePositionsParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws IOException {
         // ARRANGE //
         Path input = writeEntries(
                 tempDirectory.resolve("input.xml"),
@@ -951,7 +1007,7 @@ class TrainingDataReviewerTest {
                         untagged("N/A"),
                         tagged(words(List.of("thedog"), List.of("NN"))),
                         untagged("hush"),
-                        tagged(words(List.of("Smith,"), List.of("NN")))
+                        tagged(parameters.failing())
                 )
         );
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
@@ -961,15 +1017,14 @@ class TrainingDataReviewerTest {
         ).build();
 
         // ACT //
-        TokenMismatchException exception = assertThrows(
-                TokenMismatchException.class,
+        RuntimeException exception = assertThrows(
+                parameters.expectedClass(),
                 () -> reviewer.review(input, tempDirectory.resolve("output.xml"), 1)
         );
 
         // ASSERT //
-        assertEquals(4, exception.totalCount());
-        assertEquals(1, exception.mismatchedCount());
-        assertEquals(4, exception.firstMismatched());
+        assertEquals(parameters.expectedMessage().apply(input), exception.getMessage());
+        assertEquals(parameters.expectedPositions(), parameters.positions().apply(exception));
     }
 
     record ReviewWiresFeatureExtractorsParameters(

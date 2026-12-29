@@ -498,13 +498,12 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * @param inputFile the training data file to review
      * @param outputFile the training data file to write; must be absent or empty and must differ from
      *        {@code inputFile}
-     * @param startAt the 1-based number of the first sequence to review; earlier sequences are written
-     *        as stored
+     * @param startAt the 1-based number of the first sequence to review, counting untagged entries;
+     *        earlier entries are written as stored
      * @throws IllegalArgumentException if {@code startAt} is less than {@code 1}
      * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
      *         path, {@code outputFile} already exists and is non-empty, or {@code startAt} is beyond
-     *         the last sequence; a {@code startAt} of {@code 1} is accepted for a file with no
-     *         sequences
+     *         the last entry; a {@code startAt} of {@code 1} is accepted for a file with no entries
      * @throws RejectedSequenceException if the tagger rejects the surface of any stored sequence
      * @throws TokenMismatchException if the tagger rejects no sequence but splits any into other tokens
      *         than the stored ones
@@ -530,7 +529,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
             throw new ReviewPreconditionException(
                     String.format(
                             Locale.getDefault(),
-                            "cannot start at sequence %,d; %s has %,d sequence(s)",
+                            "cannot start at sequence %,d; %s has %,d entry(ies)",
                             startAt,
                             inputFile,
                             scan.total()

@@ -85,7 +85,7 @@ public final class RejectedSequenceException extends RuntimeException implements
         String reason = cause.getMessage();
         return String.format(
                 Locale.getDefault(),
-                "%,d of %,d sequences in %s were rejected by the tagger (first: sequence %,d)%s",
+                "%,d of %,d entries in %s were rejected by the tagger (first: sequence %,d)%s",
                 rejectedCount,
                 totalCount,
                 inputFile,

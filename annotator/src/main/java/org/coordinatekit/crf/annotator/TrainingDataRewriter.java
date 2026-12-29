@@ -26,8 +26,6 @@ import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -36,6 +34,8 @@ import java.util.Iterator;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 
 /**
  * Rewrites a training data file into a new one, asking a {@link SequenceStep} what to write for
