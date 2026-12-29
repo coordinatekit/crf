@@ -113,9 +113,11 @@ import java.util.stream.StreamSupport;
  * tags are inferred from the data, and every name is accepted.
  *
  * <p>
- * Token and excluded text is read and written exactly, including its whitespace and carriage
- * returns. A sequence with a character that XML 1.0 does not allow, such as a form feed, is refused
- * with {@link InvalidTrainingDataException} before any of it is written.
+ * Whitespace in token, excluded, and untagged text is part of the text. A carriage return is
+ * written as {@code &#xD;} so that it reads back as written. A raw one in a file, as in a document
+ * saved with Windows line endings, is read as a line feed, as XML requires. An entry with a
+ * character that XML 1.0 does not allow, such as a form feed, is refused with
+ * {@link InvalidTrainingDataException} before any of it is written.
  *
  * <p>
  * A {@code <Sequence>} that yields no token, such as an empty element or one that holds only
@@ -124,9 +126,10 @@ import java.util.stream.StreamSupport;
  * <p>
  * When writing XML, the root element is configured by
  * {@link XmlTrainingDataConfiguration#rootElementName()} in the CRF schema namespace (defaulting to
- * {@code <crf:Collection>}). Each tagged entry is serialized as a single-line
- * {@code <crf:Sequence>} element with its tag elements inline, and each untagged entry as a
- * {@code <crf:SkippedSequence>} element around its text.
+ * {@code <crf:Collection>}). Each tagged entry is serialized as a {@code <crf:Sequence>} element
+ * with its tag elements inline, and each untagged entry as a {@code <crf:SkippedSequence>} element
+ * around its text. The writer adds no line breaks inside either element, so an entry spans several
+ * lines only when its text holds a line feed.
  *
  * <p>
  * A file may carry one {@code <crf:Provenance>} header, the first child of the root, recording

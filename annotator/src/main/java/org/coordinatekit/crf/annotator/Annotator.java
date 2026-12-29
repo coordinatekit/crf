@@ -369,7 +369,8 @@ public final class Annotator<T extends Comparable<T>> {
      *         fails
      * @throws InvalidInputFileException if the input is not valid UTF-8
      * @throws InvalidTrainingDataException if the existing output is not a training-data document that
-     *         can be appended to
+     *         can be appended to, or an accepted sequence holds text that the output format cannot
+     *         store
      * @throws java.io.UncheckedIOException if reading the existing output fails after it is opened
      */
     public void annotate(Path inputFile, Path outputFile) throws IOException {

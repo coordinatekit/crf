@@ -41,6 +41,11 @@ import java.io.IOException;
  * Every implementation's {@link #flush()} hands previously written entries to the destination.
  * Specific implementations document any durability guarantee beyond that.
  *
+ * <p>
+ * An implementation refuses an entry that its format cannot hold with an unchecked exception that
+ * implements {@link org.coordinatekit.crf.core.CrfInputException}, before it writes any of that
+ * entry. The writer stays usable afterward.
+ *
  * @param <T> the type of tag used in training sequences
  * @see XmlTrainingData
  * @see TrainingDataReader
