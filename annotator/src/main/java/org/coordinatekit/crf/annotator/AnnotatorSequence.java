@@ -15,11 +15,13 @@
  */
 package org.coordinatekit.crf.annotator;
 
-import org.coordinatekit.crf.core.Sequence;
+import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.tag.TagScore;
 import org.coordinatekit.crf.core.tag.TaggedPositionedToken;
+import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -30,23 +32,25 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.SortedSet;
-import java.util.function.ToDoubleFunction;
 
 /**
  * A single sequence to present to a user for tagging.
  *
  * <p>
  * The sequence carries a non-empty, immutable list of {@link AnnotatorToken} entries, one per
- * token, each bundling the data the user-interface needs to render and edit that token.
+ * token, each bundling the data the user-interface needs to render and edit that token. It also
+ * carries the {@link #surface() surface} the tokens were split from and the tag each token
+ * currently has.
  *
  * <p>
- * {@link #builder(Sequence)} starts from a tagger's output and {@link #builder(List, TagProvider)}
- * starts from untagged tokens. Either can begin from tags chosen earlier through
- * {@link Builder#initialTags(List) initialTags}, for example to review stored training data.
+ * {@link #builder(TaggedTokenization)} starts from a tagger's output and
+ * {@link #builder(Tokenization, TagProvider)} starts from untagged tokens. Either can begin from
+ * tags chosen earlier through {@link Builder#initialTags(List) initialTags}, for example to review
+ * stored training data.
  *
  * <pre>
  * <code>
- * AnnotatorSequence&lt;String&gt; sequence = AnnotatorSequence.builder(tokens, tagProvider)
+ * AnnotatorSequence&lt;String&gt; sequence = AnnotatorSequence.builder(tokenization, tagProvider)
  *         .position(1, 10)
  *         .initialTags(storedTags)
  *         .build();
@@ -67,25 +71,26 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         private final List<T> defaultInitialTags;
         private @Nullable List<Set<Feature>> features;
         private @Nullable List<T> initialTags;
-        private @Nullable ToDoubleFunction<List<T>> probabilityFunction;
         private final List<Map<T, @Nullable Double>> scoreMaps;
         private int sequenceNumber;
-        private final boolean tagged;
+        private final @Nullable TaggedTokenization<T> taggedTokenization;
+        private final Tokenization tokenization;
         private final List<String> tokens;
         private int totalSequences;
         private @Nullable List<Set<Feature>> verboseFeatures;
 
         private Builder(
-                List<String> tokens,
+                Tokenization tokenization,
+                @Nullable TaggedTokenization<T> taggedTokenization,
                 List<Map<T, @Nullable Double>> scoreMaps,
-                List<T> defaultInitialTags,
-                boolean tagged
+                List<T> defaultInitialTags
         ) {
-            this.addedTagScore = tagged ? 0.0 : null;
+            this.addedTagScore = taggedTokenization != null ? 0.0 : null;
             this.defaultInitialTags = defaultInitialTags;
             this.scoreMaps = scoreMaps;
-            this.tagged = tagged;
-            this.tokens = tokens;
+            this.taggedTokenization = taggedTokenization;
+            this.tokenization = tokenization;
+            this.tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
         }
 
         /**
@@ -94,15 +99,11 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
          * @return a new annotator sequence
          * @throws IllegalArgumentException if the size of the initial tags or of either feature list
          *         differs from the token count
-         * @throws IllegalStateException if the position was never set, or a probability function was
-         *         supplied for a sequence that no tagger produced
+         * @throws IllegalStateException if the position was never set
          */
         public AnnotatorSequence<T> build() {
             if (sequenceNumber == 0) {
                 throw new IllegalStateException("position must be set");
-            }
-            if (probabilityFunction != null && !tagged) {
-                throw new IllegalStateException("probabilityFunction must not be set without a tagged sequence");
             }
             validateSize("initialTags", initialTags);
             validateSize("features", features);
@@ -132,7 +133,9 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                     totalSequences,
                     annotatorTokens,
                     FeatureAvailability.of(features != null, verboseFeatures != null),
-                    probabilityFunction
+                    tokenization,
+                    taggedTokenization,
+                    annotatorTokens.stream().map(AnnotatorToken::initialTag).toList()
             );
         }
 
@@ -193,18 +196,6 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             return this;
         }
 
-        /**
-         * Sets the function that scores candidate taggings of this sequence. Only a sequence built from a
-         * tagger's output accepts one.
-         *
-         * @param probabilityFunction the scoring function, or {@code null} for none
-         * @return this builder
-         */
-        public Builder<T> probabilityFunction(@Nullable ToDoubleFunction<List<T>> probabilityFunction) {
-            this.probabilityFunction = probabilityFunction;
-            return this;
-        }
-
         private void validateSize(String name, @Nullable List<?> values) {
             if (values != null && values.size() != tokens.size()) {
                 throw new IllegalArgumentException(
@@ -228,9 +219,11 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         }
     }
 
+    private final List<T> currentTags;
     private final FeatureAvailability featureAvailability;
-    private final @Nullable ToDoubleFunction<List<T>> probabilityFunction;
     private final int sequenceNumber;
+    private final @Nullable TaggedTokenization<T> taggedTokenization;
+    private final Tokenization tokenization;
     private final List<AnnotatorToken<T>> tokens;
     private final int totalSequences;
 
@@ -239,11 +232,15 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             int totalSequences,
             List<AnnotatorToken<T>> tokens,
             FeatureAvailability featureAvailability,
-            @Nullable ToDoubleFunction<List<T>> probabilityFunction
+            Tokenization tokenization,
+            @Nullable TaggedTokenization<T> taggedTokenization,
+            List<T> currentTags
     ) {
+        this.currentTags = List.copyOf(currentTags);
         this.featureAvailability = featureAvailability;
-        this.probabilityFunction = probabilityFunction;
         this.sequenceNumber = sequenceNumber;
+        this.taggedTokenization = taggedTokenization;
+        this.tokenization = tokenization;
         this.tokens = List.copyOf(tokens);
         this.totalSequences = totalSequences;
     }
@@ -253,32 +250,27 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
      *
      * <p>
      * Each token starts from its {@link TaggedPositionedToken#tag() top tag}, and its
-     * {@link TaggedPositionedToken#tagScores() tag scores} become its choices.
+     * {@link TaggedPositionedToken#tagScores() tag scores} become its choices. The tagging also
+     * supplies the {@link #surface() surface} and backs {@link #probabilityOf(List)}.
      *
-     * @param taggedSequence the tagger's output for the sequence
+     * @param taggedTokenization the tagger's output for the sequence
      * @param <T> the tag type
      * @return a new builder
-     * @throws IllegalArgumentException if {@code taggedSequence} is empty
-     * @throws NullPointerException if {@code taggedSequence} is {@code null}
+     * @throws NullPointerException if {@code taggedTokenization} is {@code null}
      */
-    public static <T extends Comparable<T>> Builder<T> builder(Sequence<TaggedPositionedToken<T>> taggedSequence) {
-        Objects.requireNonNull(taggedSequence, "taggedSequence must not be null");
-        if (taggedSequence.size() == 0) {
-            throw new IllegalArgumentException("taggedSequence must not be empty");
-        }
-        List<String> tokens = new ArrayList<>(taggedSequence.size());
-        List<Map<T, @Nullable Double>> scoreMaps = new ArrayList<>(taggedSequence.size());
-        List<T> topTags = new ArrayList<>(taggedSequence.size());
-        for (TaggedPositionedToken<T> token : taggedSequence) {
+    public static <T extends Comparable<T>> Builder<T> builder(TaggedTokenization<T> taggedTokenization) {
+        Objects.requireNonNull(taggedTokenization, "taggedTokenization must not be null");
+        List<Map<T, @Nullable Double>> scoreMaps = new ArrayList<>();
+        List<T> topTags = new ArrayList<>();
+        for (TaggedPositionedToken<T> token : taggedTokenization.taggedSequence()) {
             Map<T, @Nullable Double> scoreMap = new LinkedHashMap<>();
             for (TagScore<T> tagScore : token.tagScores()) {
                 scoreMap.put(tagScore.tag(), tagScore.score());
             }
-            tokens.add(token.token());
             scoreMaps.add(scoreMap);
             topTags.add(token.tag());
         }
-        return new Builder<>(tokens, scoreMaps, topTags, true);
+        return new Builder<>(taggedTokenization.tokenization(), taggedTokenization, scoreMaps, topTags);
     }
 
     /**
@@ -288,19 +280,16 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
      * Each token starts from {@link TagProvider#startingTag()} with no confidence, and its choices are
      * {@link TagProvider#tags()} with no scores.
      *
-     * @param tokens the tokens of the sequence
+     * @param tokenization the tokenization of the sequence
      * @param tagProvider the tag provider that defines the tag space
      * @param <T> the tag type
      * @return a new builder
-     * @throws IllegalArgumentException if {@code tokens} or {@code tagProvider.tags()} is empty
-     * @throws NullPointerException if {@code tokens} or {@code tagProvider} is {@code null}
+     * @throws IllegalArgumentException if {@code tagProvider.tags()} is empty
+     * @throws NullPointerException if {@code tokenization} or {@code tagProvider} is {@code null}
      */
-    public static <T extends Comparable<T>> Builder<T> builder(List<String> tokens, TagProvider<T> tagProvider) {
-        Objects.requireNonNull(tokens, "tokens must not be null");
+    public static <T extends Comparable<T>> Builder<T> builder(Tokenization tokenization, TagProvider<T> tagProvider) {
+        Objects.requireNonNull(tokenization, "tokenization must not be null");
         Objects.requireNonNull(tagProvider, "tagProvider must not be null");
-        if (tokens.isEmpty()) {
-            throw new IllegalArgumentException("tokens must not be empty");
-        }
         SortedSet<T> availableTags = tagProvider.tags();
         if (availableTags.isEmpty()) {
             throw new IllegalArgumentException("tagProvider.tags() must not be empty");
@@ -309,12 +298,23 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         for (T tag : availableTags) {
             unscored.put(tag, null);
         }
+        int tokenCount = tokenization.sequence().size();
         return new Builder<>(
-                List.copyOf(tokens),
-                Collections.nCopies(tokens.size(), unscored),
-                Collections.nCopies(tokens.size(), tagProvider.startingTag()),
-                false
+                tokenization,
+                null,
+                Collections.nCopies(tokenCount, unscored),
+                Collections.nCopies(tokenCount, tagProvider.startingTag())
         );
+    }
+
+    /**
+     * Returns the tag each token currently has, in token order. A sequence that was just built has its
+     * {@link AnnotatorToken#initialTag() initial tags}.
+     *
+     * @return the current tags, unmodifiable
+     */
+    public List<T> currentTags() {
+        return currentTags;
     }
 
     @Override
@@ -322,9 +322,10 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         if (this == other) {
             return true;
         }
-        return other instanceof AnnotatorSequence<?> sequence && featureAvailability == sequence.featureAvailability
-                && Objects.equals(probabilityFunction, sequence.probabilityFunction)
-                && sequenceNumber == sequence.sequenceNumber && tokens.equals(sequence.tokens)
+        return other instanceof AnnotatorSequence<?> sequence && currentTags.equals(sequence.currentTags)
+                && featureAvailability == sequence.featureAvailability && sequenceNumber == sequence.sequenceNumber
+                && surface().equals(sequence.surface())
+                && Objects.equals(taggedTokenization, sequence.taggedTokenization) && tokens.equals(sequence.tokens)
                 && totalSequences == sequence.totalSequences;
     }
 
@@ -343,29 +344,34 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(featureAvailability, probabilityFunction, sequenceNumber, tokens, totalSequences);
+        return Objects.hash(
+                currentTags,
+                featureAvailability,
+                sequenceNumber,
+                surface(),
+                taggedTokenization,
+                tokens,
+                totalSequences
+        );
     }
 
     /**
      * Returns the conditional probability the model assigns to the given tagging of this sequence, or
-     * {@code null} when no probability function was supplied.
+     * {@code null} when no tagger produced the sequence.
      *
      * <p>
-     * When non-null, it is bound to this sequence's input and expects one tag per {@link #tokens()
-     * token}; the terminal interface uses it to show a total likelihood that updates as the user
-     * revises tags.
-     *
-     * <p>
-     * This method does not guarantee that a wrong-sized {@code tags} list is rejected; how such a
-     * mismatch is handled is left to the backing scorer.
+     * The terminal interface uses it to show a total likelihood that updates as the user revises tags.
      *
      * @param tags the candidate tag for each token, in token order; must have one entry per
      *        {@link #tokens() token}
      * @return the conditional probability of {@code tags} given the input in {@code [0, 1]}, or
-     *         {@code null} when no probability function was supplied
+     *         {@code null} when no tagger produced the sequence
+     * @throws IllegalArgumentException if a tagger produced the sequence and rejects a {@code tags}
+     *         list without one entry per token
+     * @see TaggedTokenization#probabilityOf(List)
      */
     public @Nullable Double probabilityOf(List<T> tags) {
-        return probabilityFunction == null ? null : probabilityFunction.applyAsDouble(tags);
+        return taggedTokenization == null ? null : taggedTokenization.probabilityOf(tags);
     }
 
     /**
@@ -375,6 +381,16 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
      */
     public int sequenceNumber() {
         return sequenceNumber;
+    }
+
+    /**
+     * Returns the text the tokens were split from, including the characters the tokenizer excluded.
+     *
+     * @return the surface
+     * @see Tokenization#surface()
+     */
+    public String surface() {
+        return tokenization.surface();
     }
 
     /**
@@ -388,9 +404,9 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
 
     @Override
     public String toString() {
-        return "AnnotatorSequence[featureAvailability=" + featureAvailability + ", probabilityFunction="
-                + probabilityFunction + ", sequenceNumber=" + sequenceNumber + ", tokens=" + tokens
-                + ", totalSequences=" + totalSequences + "]";
+        return "AnnotatorSequence[currentTags=" + currentTags + ", featureAvailability=" + featureAvailability
+                + ", sequenceNumber=" + sequenceNumber + ", surface=" + surface() + ", taggedTokenization="
+                + taggedTokenization + ", tokens=" + tokens + ", totalSequences=" + totalSequences + "]";
     }
 
     /**
@@ -400,5 +416,31 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
      */
     public int totalSequences() {
         return totalSequences;
+    }
+
+    /**
+     * Returns a sequence with other current tags that shares everything else with this one.
+     *
+     * @param currentTags the tag for each token, in token order
+     * @return the new sequence
+     * @throws IllegalArgumentException if the number of tags differs from the token count
+     * @throws NullPointerException if {@code currentTags} or any tag is {@code null}
+     */
+    AnnotatorSequence<T> withCurrentTags(List<T> currentTags) {
+        if (currentTags.size() != tokens.size()) {
+            throw new IllegalArgumentException(
+                    "currentTags must have one entry per token, got: currentTags=" + currentTags.size() + ", tokens="
+                            + tokens.size()
+            );
+        }
+        return new AnnotatorSequence<>(
+                sequenceNumber,
+                totalSequences,
+                tokens,
+                featureAvailability,
+                tokenization,
+                taggedTokenization,
+                currentTags
+        );
     }
 }

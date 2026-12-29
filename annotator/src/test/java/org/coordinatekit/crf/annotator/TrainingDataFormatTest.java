@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.exit;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Answer;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
@@ -41,7 +43,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertMessageContains;
@@ -53,7 +54,6 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokensOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeLines;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProvenance;
-import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -113,7 +113,7 @@ class TrainingDataFormatTest {
         Path inputFile = tempDirectory.resolve("input.txt");
         Files.write(inputFile, List.of("the quick brown", "Smith,  Jones", "a lazy dog"));
         Path outputFile = tempDirectory.resolve("output.lines");
-        ScriptedTaggingInterface<String> first = scripted(accept("DT", "NN", "NN"), taggingResult(EXIT, List.of()));
+        ScriptedTaggingInterface<String> first = scripted(accept("DT", "NN", "NN"), exit());
         ScriptedTaggingInterface<String> second = scripted(accept("NN", "VB", "NN"), accept("DT", "NN", "VB"));
 
         // ACT //
@@ -462,7 +462,7 @@ class TrainingDataFormatTest {
     }
 
     @SafeVarargs
-    private static ScriptedTaggingInterface<String> scripted(TaggingResult<String>... script) {
+    private static ScriptedTaggingInterface<String> scripted(Answer<String>... script) {
         ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
         tagging.results.addAll(List.of(script));
         return tagging;

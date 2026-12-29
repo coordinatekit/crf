@@ -37,9 +37,9 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.NULL_VALU
 
 /**
  * Builds the terminal-free {@link TaggingViewModel} and {@link EditViewModel} screen descriptions
- * from a sequence and the current session state. Every method here is pure: the derivations that
- * turn tags, confidences, and features into displayed text live here, away from the terminal, so
- * they can be asserted on directly.
+ * from a sequence and the display settings. Every method here is pure: the derivations that turn
+ * tags, confidences, and features into displayed text live here, away from the terminal, so they
+ * can be asserted on directly.
  */
 final class TaggingViewModels {
     private static final String EDIT_PROMPT = "Enter the number to select the correct tag or C to cancel.";
@@ -226,25 +226,24 @@ final class TaggingViewModels {
      * line, and the footer prompt.
      *
      * <p>
-     * Each token's confidence reflects its <em>currently selected</em> tag, looked up from the token's
-     * {@link AnnotatorToken#alternativeTagScores() alternative-tag scores} rather than its initial tag.
-     * Once a token's current tag diverges from its {@link AnnotatorToken#initialTag() initial tag}, the
-     * cell also shows the original value as {@code current (was original)}, and the low-confidence
-     * highlight follows the current value.
+     * Each token's confidence reflects its {@link AnnotatorSequence#currentTags() current tag}, looked
+     * up from the token's {@link AnnotatorToken#alternativeTagScores() alternative-tag scores} rather
+     * than its initial tag. Once a token's current tag diverges from its
+     * {@link AnnotatorToken#initialTag() initial tag}, the cell also shows the original value as
+     * {@code current (was original)}, and the low-confidence highlight follows the current value.
      *
      * <p>
      * The total-likelihood line is {@code null} (omitted) when {@code currentTotal} is {@code null},
      * the no-model case. Otherwise it shows the current total, appending {@code (was originalTotal)}
-     * when {@code currentTags} differs from the sequence's initial tags.
+     * when the current tags differ from the initial tags.
      *
      * @param sequence the sequence to present
-     * @param currentTags the tag currently assigned to each token, in token order
      * @param effectiveView the feature view in effect for the sequence
      * @param tagProvider the tag provider used to render tags
      * @param featureFormat the format rendering each feature to its displayed string
      * @param threshold the confidence threshold below which a row is flagged low-confidence
-     * @param currentTotal the total likelihood of {@code currentTags}, or {@code null} when no scorer
-     *        is available (no model)
+     * @param currentTotal the total likelihood of the current tags, or {@code null} when no scorer is
+     *        available (no model)
      * @param originalTotal the total likelihood of the sequence's initial tags, or {@code null} when no
      *        scorer is available (no model)
      * @param <T> the tag type
@@ -252,7 +251,6 @@ final class TaggingViewModels {
      */
     static <T extends Comparable<T>> TaggingViewModel sequenceViewModel(
             AnnotatorSequence<T> sequence,
-            List<T> currentTags,
             FeatureView effectiveView,
             TagProvider<T> tagProvider,
             FeatureFormat featureFormat,
@@ -265,7 +263,7 @@ final class TaggingViewModels {
         boolean tagsChanged = false;
         for (int index = 0; index < tokens.size(); index++) {
             AnnotatorToken<T> token = tokens.get(index);
-            T currentTag = currentTags.get(index);
+            T currentTag = sequence.currentTags().get(index);
             boolean changed = !currentTag.equals(token.initialTag());
             tagsChanged |= changed;
             Double current = token.alternativeTagScores().get(currentTag);

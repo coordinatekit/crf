@@ -17,8 +17,13 @@ package org.coordinatekit.crf.annotator.terminal;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.presentToDecision;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
+import static org.coordinatekit.crf.annotator.TaggingAction.accept;
+import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
+import static org.coordinatekit.crf.annotator.TaggingAction.undo;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.ALL_VIEW_PROMPT;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_FEATURES_PROMPT;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_ONLY_VIEW_PROMPT;
@@ -34,12 +39,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Answer;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Choice;
 import org.coordinatekit.crf.annotator.TaggingAction;
-import org.coordinatekit.crf.annotator.TaggingResult;
+import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
+import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.utils.AttributedString;
@@ -72,8 +81,8 @@ class TerminalTaggingInterfaceTest {
             String name,
             Supplier<AnnotatorSequence<PartOfSpeech>> sequenceSupplier,
             String input,
-            TaggingAction expectedAction,
-            Function<AnnotatorSequence<PartOfSpeech>, List<PartOfSpeech>> expectedFinalTags
+            Choice expectedChoice,
+            Function<AnnotatorSequence<PartOfSpeech>, List<PartOfSpeech>> expectedTags
     ) {}
 
     record BuilderExceptionParameters(
@@ -105,7 +114,7 @@ class TerminalTaggingInterfaceTest {
             String expectedPrompt
     ) {}
 
-    record InteractionResult(TaggingResult<PartOfSpeech> result, String output) {}
+    record InteractionResult(Answer<PartOfSpeech> result, String output) {}
 
     enum PartOfSpeech {
         Adjective, Adverb, Determiner, Noun, Preposition, Verb
@@ -151,49 +160,49 @@ class TerminalTaggingInterfaceTest {
                         "accept",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "A\n",
-                        TaggingAction.ACCEPT,
+                        Choice.ACCEPT,
                         AnnotatorTestSupport::initialTagsOf
                 ),
                 new ActionParameters(
                         "skip",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "S\n",
-                        TaggingAction.SKIP,
+                        Choice.SKIP,
                         sequence -> List.of()
                 ),
                 new ActionParameters(
                         "exit",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "X\n",
-                        TaggingAction.EXIT,
+                        Choice.EXIT,
                         sequence -> List.of()
                 ),
                 new ActionParameters(
                         "eof",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "",
-                        TaggingAction.EXIT,
+                        Choice.EXIT,
                         sequence -> List.of()
                 ),
                 new ActionParameters(
                         "edit_cancel_then_accept",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "2\nC\nA\n",
-                        TaggingAction.ACCEPT,
+                        Choice.ACCEPT,
                         AnnotatorTestSupport::initialTagsOf
                 ),
                 new ActionParameters(
                         "edit_then_accept",
                         TerminalTaggingInterfaceTest::withModelAnnotatorSequence,
                         "2\n2\nA\n",
-                        TaggingAction.ACCEPT,
+                        Choice.ACCEPT,
                         TerminalTaggingInterfaceTest::initialTagsWithSecondTokenSwapped
                 ),
                 new ActionParameters(
                         "undo_reverts_last_edit",
                         TerminalTaggingInterfaceTest::withModelAnnotatorSequence,
                         "2\n2\nU\nA\n",
-                        TaggingAction.ACCEPT,
+                        Choice.ACCEPT,
                         AnnotatorTestSupport::initialTagsOf
                 )
         );
@@ -209,8 +218,8 @@ class TerminalTaggingInterfaceTest {
         var interaction = run(parameters.input(), sequence);
 
         // ASSERT //
-        assertEquals(parameters.expectedAction(), interaction.result().action());
-        assertEquals(parameters.expectedFinalTags().apply(sequence), interaction.result().finalTags());
+        assertEquals(parameters.expectedChoice(), interaction.result().choice());
+        assertEquals(parameters.expectedTags().apply(sequence), interaction.result().tags());
     }
 
     private static void assertRowsInOrder(List<String> lines, List<String> patterns) {
@@ -367,7 +376,7 @@ class TerminalTaggingInterfaceTest {
                 Set.of(createFeature("ANIMAL")),
                 Set.of(createFeature("PUNCT"))
         ) : null;
-        return AnnotatorSequence.builder(tagged)
+        return AnnotatorSequence.builder(tagging(tagged))
                 .position(1, 1)
                 .features(features)
                 .verboseFeatures(verboseFeatures)
@@ -441,7 +450,7 @@ class TerminalTaggingInterfaceTest {
         var interaction = run(parameters.input(), sequence);
 
         // ASSERT //
-        assertEquals(TaggingAction.ACCEPT, interaction.result().action());
+        assertEquals(Choice.ACCEPT, interaction.result().choice());
         String region = featuresRegion(interaction.output());
         assertRowsInOrder(region.lines().map(String::trim).toList(), parameters.expectedRowPatterns());
         for (String forbidden : parameters.forbiddenSubstrings()) {
@@ -512,7 +521,7 @@ class TerminalTaggingInterfaceTest {
         var interaction = run(parameters.input(), sequence);
 
         // ASSERT //
-        assertEquals(TaggingAction.ACCEPT, interaction.result().action());
+        assertEquals(Choice.ACCEPT, interaction.result().choice());
         assertEquals(parameters.expectedHeadingCount(), featuresHeadingCount(interaction.output()));
     }
 
@@ -527,7 +536,7 @@ class TerminalTaggingInterfaceTest {
         var interaction = runSequences("F\nA\nA\n", sequences);
 
         // ASSERT //
-        assertEquals(TaggingAction.ACCEPT, interaction.result().action());
+        assertEquals(Choice.ACCEPT, interaction.result().choice());
         assertEquals(2, featuresHeadingCount(interaction.output()));
     }
 
@@ -543,7 +552,7 @@ class TerminalTaggingInterfaceTest {
         var interaction = runSequences("FA\nA\nF\nA\n", sequences);
 
         // ASSERT //
-        assertEquals(TaggingAction.ACCEPT, interaction.result().action());
+        assertEquals(Choice.ACCEPT, interaction.result().choice());
         assertEquals(2, featuresHeadingCount(interaction.output()));
     }
 
@@ -610,7 +619,7 @@ class TerminalTaggingInterfaceTest {
         var interaction = run(parameters.input(), sequence);
 
         // ASSERT //
-        assertEquals(TaggingAction.ACCEPT, interaction.result().action());
+        assertEquals(Choice.ACCEPT, interaction.result().choice());
         boolean promptLineFound = interaction.output()
                 .lines()
                 .anyMatch(line -> line.trim().equals(parameters.expectedPrompt()));
@@ -626,7 +635,7 @@ class TerminalTaggingInterfaceTest {
 
     private static AnnotatorSequence<PartOfSpeech> noModelAnnotatorSequence() {
         List<String> tokens = List.of("The", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog", ".");
-        return AnnotatorSequence.builder(tokens, new PartOfSpeechTagProvider()).position(1, 1).build();
+        return AnnotatorSequence.builder(tokenization(tokens), new PartOfSpeechTagProvider()).position(1, 1).build();
     }
 
     @Test
@@ -649,6 +658,84 @@ class TerminalTaggingInterfaceTest {
         }
     }
 
+    record PresentReturnsParameters(
+            String name,
+            Supplier<AnnotatorSequence<PartOfSpeech>> sequenceSupplier,
+            String input,
+            TaggingAction<PartOfSpeech> expectedAction,
+            long expectedHeadingCount
+    ) {}
+
+    static Stream<PresentReturnsParameters> present__returnsOneAction() {
+        return Stream.of(
+                new PresentReturnsParameters(
+                        "tag_choice_returns_change",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\n2\n",
+                        changeTag(1, PartOfSpeech.Verb),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "current_tag_choice_returns_change",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\n1\n",
+                        changeTag(1, PartOfSpeech.Noun),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "undo_returns_with_nothing_to_undo",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "U\n",
+                        undo(),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "feature_toggle_does_not_return",
+                        () -> featureAnnotatorSequence(true, true),
+                        "F\nFA\nA\n",
+                        accept(),
+                        2
+                ),
+                new PresentReturnsParameters(
+                        "cancelled_edit_does_not_return",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\nC\nU\n",
+                        undo(),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "unrecognized_input_does_not_return",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "?\nA\n",
+                        accept(),
+                        0
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void present__returnsOneAction(PresentReturnsParameters parameters) throws Exception {
+        // ARRANGE //
+        var sequence = parameters.sequenceSupplier().get();
+        ByteArrayInputStream in = new ByteArrayInputStream(parameters.input().getBytes(StandardCharsets.UTF_8));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
+            TerminalTaggingInterface<PartOfSpeech> ui = TerminalTaggingInterface.<PartOfSpeech>builder()
+                    .tagProvider(new PartOfSpeechTagProvider())
+                    .terminal(terminal)
+                    .build();
+
+            // ACT //
+            TaggingAction<PartOfSpeech> action = ui.present(sequence);
+            terminal.flush();
+
+            // ASSERT //
+            assertEquals(parameters.expectedAction(), action);
+            assertEquals(parameters.expectedHeadingCount(), featuresHeadingCount(out.toString(StandardCharsets.UTF_8)));
+        }
+    }
+
     @Test
     void present__showsModelSuggestionBesideStoredTag() throws Exception {
         // ARRANGE //
@@ -661,7 +748,7 @@ class TerminalTaggingInterfaceTest {
                         scoreMap(PartOfSpeech.Verb, 0.97, PartOfSpeech.Noun, 0.02)
                 )
         );
-        var sequence = AnnotatorSequence.builder(tagged)
+        var sequence = AnnotatorSequence.builder(tagging(tagged))
                 .position(1, 1)
                 .initialTags(List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Noun))
                 .build();
@@ -699,10 +786,10 @@ class TerminalTaggingInterfaceTest {
                 "expected the suggestion to remain"
         );
 
-        assertEquals(TaggingAction.ACCEPT, interaction.result().action());
+        assertEquals(Choice.ACCEPT, interaction.result().choice());
         assertEquals(
                 List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Verb),
-                interaction.result().finalTags()
+                interaction.result().tags()
         );
     }
 
@@ -747,7 +834,7 @@ class TerminalTaggingInterfaceTest {
                     .terminal(terminal);
             customize.accept(builder);
             TerminalTaggingInterface<PartOfSpeech> ui = builder.build();
-            TaggingResult<PartOfSpeech> result = ui.present(sequence);
+            Answer<PartOfSpeech> result = presentToDecision(ui, sequence);
             terminal.flush();
             return new InteractionResult(result, out.toString(StandardCharsets.UTF_8));
         }
@@ -767,9 +854,9 @@ class TerminalTaggingInterfaceTest {
                     .terminal(terminal)
                     .maxTokenDisplayWidth(30)
                     .build();
-            TaggingResult<PartOfSpeech> result = null;
+            Answer<PartOfSpeech> result = null;
             for (AnnotatorSequence<PartOfSpeech> sequence : sequences) {
-                result = ui.present(sequence);
+                result = presentToDecision(ui, sequence);
             }
             terminal.flush();
             assertNotNull(result, "runSequences requires at least one sequence");
@@ -791,7 +878,19 @@ class TerminalTaggingInterfaceTest {
         Map<PartOfSpeech, Double> firstScores = scoreMap(PartOfSpeech.Determiner, 0.9, PartOfSpeech.Adjective, 0.1);
         Map<PartOfSpeech, Double> secondScores = scoreMap(PartOfSpeech.Noun, 0.95, PartOfSpeech.Verb, 0.05);
         var tagged = new TaggedSequence<>(tokens, features, List.of(firstScores, secondScores));
-        return AnnotatorSequence.builder(tagged).position(1, 1).build();
+        return AnnotatorSequence.builder(tagging(tagged)).position(1, 1).build();
+    }
+
+    private static TaggedTokenization<PartOfSpeech> tagging(TaggedSequence<PartOfSpeech> tagged) {
+        return tagging(tagged, tags -> 0.0);
+    }
+
+    private static TaggedTokenization<PartOfSpeech> tagging(
+            TaggedSequence<PartOfSpeech> tagged,
+            ToDoubleFunction<List<PartOfSpeech>> probabilityFunction
+    ) {
+        List<String> tokens = tagged.stream().map(PositionedToken::token).toList();
+        return TaggedTokenizations.of(tagged, tokenization(tokens), probabilityFunction);
     }
 
     /** Returns the first rendered token row numbered 3, with its styling intact. */
@@ -845,7 +944,7 @@ class TerminalTaggingInterfaceTest {
         scores.put(PartOfSpeech.Adverb, 0.003);
         scores.put(PartOfSpeech.Preposition, 0.002);
         var tagged = new TaggedSequence<>(tokens, features, List.of(scores, scores));
-        var sequence = AnnotatorSequence.builder(tagged).position(1, 1).build();
+        var sequence = AnnotatorSequence.builder(tagging(tagged)).position(1, 1).build();
 
         // ACT //
         var interaction = run("1\nC\nA\n", sequence, builder -> builder.maxTokenDisplayWidth(maxWidth));
@@ -864,7 +963,7 @@ class TerminalTaggingInterfaceTest {
     }
 
     private static AnnotatorSequence<PartOfSpeech> withModelAnnotatorSequence() {
-        return AnnotatorSequence.builder(withModelTaggedSequence()).position(1, 1).build();
+        return AnnotatorSequence.builder(tagging(withModelTaggedSequence())).position(1, 1).build();
     }
 
     /**
@@ -875,9 +974,8 @@ class TerminalTaggingInterfaceTest {
     private static AnnotatorSequence<PartOfSpeech> withModelScorerSequence(
             ToDoubleFunction<List<PartOfSpeech>> probabilityFunction
     ) {
-        return AnnotatorSequence.builder(withModelTaggedSequence())
+        return AnnotatorSequence.builder(tagging(withModelTaggedSequence(), probabilityFunction))
                 .position(1, 1)
-                .probabilityFunction(probabilityFunction)
                 .build();
     }
 

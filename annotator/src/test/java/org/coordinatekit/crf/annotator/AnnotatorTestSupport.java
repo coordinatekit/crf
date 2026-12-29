@@ -64,8 +64,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
-import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
@@ -75,6 +73,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Shared fixtures and helpers for the annotator unit and integration tests. */
 public final class AnnotatorTestSupport {
+    /**
+     * How the user finishes with a sequence: the answer a {@link ScriptedTaggingInterface} is scripted
+     * with, and the result of {@link #presentToDecision}.
+     *
+     * @param choice whether the sequence was accepted, skipped, or ended the session
+     * @param tags the accepted tags, empty unless the choice is {@link Choice#ACCEPT}
+     */
+    public record Answer<T> (Choice choice, List<T> tags) {}
+
+    /** The three ways to finish with a sequence. */
+    public enum Choice {
+        ACCEPT, EXIT, SKIP
+    }
+
     /** An input failure that a component declares itself, rather than one of the library's. */
     public static final class ComponentInputException extends RuntimeException implements CrfInputException {
         @Serial
@@ -171,20 +183,26 @@ public final class AnnotatorTestSupport {
     }
 
     /**
-     * A tagging interface that answers each presentation with the next of its {@link #results}, and
+     * A tagging interface that finishes each sequence with the next of its {@link #results}, and
      * records what it was asked to present.
+     *
+     * <p>
+     * An {@link Choice#ACCEPT accept} answer takes several presentations: one change for each token
+     * whose current tag differs from the answer, then the accept.
      */
     public static final class ScriptedTaggingInterface<T extends Comparable<T>> implements TaggingInterface<T> {
+        /** The answer to the sequence being presented, or {@code null} between sequences. */
+        private @Nullable Answer<T> pending;
+
+        /** The first presentation of each sequence, in order. */
         final List<AnnotatorSequence<T>> presented = new ArrayList<>();
-        final Deque<TaggingResult<T>> results = new ArrayDeque<>();
+        final Deque<Answer<T>> results = new ArrayDeque<>();
 
         /** Thrown once, by the first presentation after the scripted results run out. */
         @Nullable
         RuntimeException throwAfterScriptedResults;
 
-        @Override
-        public TaggingResult<T> present(AnnotatorSequence<T> sequence) {
-            presented.add(sequence);
+        private Answer<T> nextAnswer() {
             if (!results.isEmpty()) {
                 return results.removeFirst();
             }
@@ -196,6 +214,37 @@ public final class AnnotatorTestSupport {
             throw new AssertionError(
                     "ScriptedTaggingInterface exhausted: no scripted result for presentation " + presented.size()
             );
+        }
+
+        @Override
+        public TaggingAction<T> present(AnnotatorSequence<T> sequence) {
+            Answer<T> answer = pending;
+            if (answer == null) {
+                presented.add(sequence);
+                answer = nextAnswer();
+                pending = answer;
+            }
+            if (answer.choice() == Choice.ACCEPT) {
+                List<T> currentTags = sequence.currentTags();
+                if (answer.tags().size() != currentTags.size()) {
+                    throw new AssertionError(
+                            "ScriptedTaggingInterface has " + answer.tags().size() + " tags for " + currentTags.size()
+                                    + " tokens"
+                    );
+                }
+                for (int position = 0; position < currentTags.size(); position++) {
+                    T tag = answer.tags().get(position);
+                    if (!tag.equals(currentTags.get(position))) {
+                        return TaggingAction.changeTag(position, tag);
+                    }
+                }
+            }
+            pending = null;
+            return switch (answer.choice()) {
+                case ACCEPT -> TaggingAction.accept();
+                case EXIT -> TaggingAction.exit();
+                case SKIP -> TaggingAction.skip();
+            };
         }
     }
 
@@ -210,9 +259,9 @@ public final class AnnotatorTestSupport {
 
     private AnnotatorTestSupport() {}
 
-    /** Returns a result that accepts the presented sequence with {@code tags}. */
-    public static TaggingResult<String> accept(String... tags) {
-        return taggingResult(ACCEPT, List.of(tags));
+    /** Returns an answer that accepts the presented sequence with {@code tags}. */
+    public static Answer<String> accept(String... tags) {
+        return new Answer<>(Choice.ACCEPT, List.of(tags));
     }
 
     /** Builds the annotate flow's typed beans (string tags, whitespace tokenizer) onto a terminal. */
@@ -288,6 +337,11 @@ public final class AnnotatorTestSupport {
         }
     }
 
+    /** Returns an answer that ends the session. */
+    public static Answer<String> exit() {
+        return new Answer<>(Choice.EXIT, List.of());
+    }
+
     /** Returns each token's initial tag, in token order. */
     public static <T extends Comparable<T>> List<T> initialTagsOf(AnnotatorSequence<T> sequence) {
         return sequence.tokens().stream().map(AnnotatorToken::initialTag).toList();
@@ -322,6 +376,23 @@ public final class AnnotatorTestSupport {
                 new ByteArrayOutputStream(),
                 StandardCharsets.UTF_8
         );
+    }
+
+    /**
+     * Presents {@code sequence} through {@code taggingInterface} as the orchestrators do, applying each
+     * action until the sequence is finished.
+     */
+    public static <T extends Comparable<T>> Answer<T> presentToDecision(
+            TaggingInterface<T> taggingInterface,
+            AnnotatorSequence<T> sequence
+    ) {
+        SequencePresenter.Decision<T> decision = new SequencePresenter<>(taggingInterface, sequence).present();
+        Choice choice = switch (decision.outcome()) {
+            case ACCEPT -> Choice.ACCEPT;
+            case EXIT -> Choice.EXIT;
+            case SKIP -> Choice.SKIP;
+        };
+        return new Answer<>(choice, decision.tags());
     }
 
     /**
@@ -396,11 +467,16 @@ public final class AnnotatorTestSupport {
         List<String> tokens = List.of("the", "fox");
         List<Set<Feature>> key = List.of(Set.of(createFeature("k0")), Set.of(createFeature("k1")));
         List<Set<Feature>> verbose = List.of(Set.of(createFeature("v0")), Set.of(createFeature("v1")));
-        return AnnotatorSequence.builder(tokens, TAG_PROVIDER)
+        return AnnotatorSequence.builder(tokenization(tokens), TAG_PROVIDER)
                 .position(1, 1)
                 .features(availability.keyAvailable() ? key : null)
                 .verboseFeatures(availability.verboseAvailable() ? verbose : null)
                 .build();
+    }
+
+    /** Returns an answer that skips the presented sequence. */
+    public static Answer<String> skip() {
+        return new Answer<>(Choice.SKIP, List.of());
     }
 
     /** Returns a tagger that tags with {@code tag} and reports no tag names. */
@@ -422,8 +498,28 @@ public final class AnnotatorTestSupport {
         return sequence.stream().map(TrainingPositionedToken::tag).toList();
     }
 
+    /** Returns a tokenization of {@code tokens} joined by single spaces. */
+    public static Tokenization tokenization(List<String> tokens) {
+        List<Segment> segments = new ArrayList<>();
+        for (String text : tokens) {
+            if (!segments.isEmpty()) {
+                segments.add(Segments.excluded(" "));
+            }
+            segments.add(Segments.token(text));
+        }
+        return new Tokenization(segments);
+    }
+
     public static List<String> tokensOf(TrainingSequence<String> sequence) {
         return sequence.stream().map(TrainingPositionedToken::token).toList();
+    }
+
+    /** Returns {@code sequence} with {@code currentTags} in place of its current tags. */
+    public static <T extends Comparable<T>> AnnotatorSequence<T> withCurrentTags(
+            AnnotatorSequence<T> sequence,
+            List<T> currentTags
+    ) {
+        return sequence.withCurrentTags(currentTags);
     }
 
     /**

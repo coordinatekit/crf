@@ -17,9 +17,8 @@ package org.coordinatekit.crf.cli;
 
 import static org.coordinatekit.crf.cli.TestCrfTagger.taggerOf;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
-import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,7 +40,7 @@ import org.coordinatekit.crf.annotator.ReviewConfiguration;
 import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.annotator.ReviewRunner;
 import org.coordinatekit.crf.annotator.TaggingInterface;
-import org.coordinatekit.crf.annotator.TaggingResult;
+import org.coordinatekit.crf.annotator.TaggingAction;
 import org.coordinatekit.crf.annotator.TrainingDataReviewer;
 import org.coordinatekit.crf.core.InputSequence;
 import org.coordinatekit.crf.core.PositionedToken;
@@ -113,9 +112,9 @@ class ResolvedServicesFactoryTest {
         private final List<AnnotatorSequence<String>> presented = new ArrayList<>();
 
         @Override
-        public TaggingResult<String> present(AnnotatorSequence<String> sequence) {
+        public TaggingAction<String> present(AnnotatorSequence<String> sequence) {
             presented.add(sequence);
-            return taggingResult(EXIT, List.of());
+            return exit();
         }
     }
 

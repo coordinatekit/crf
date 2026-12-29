@@ -15,35 +15,78 @@
  */
 package org.coordinatekit.crf.annotator.terminal;
 
+import org.coordinatekit.crf.annotator.FeatureAvailability;
+
 import java.util.Objects;
 
 /**
  * The sticky {@link FeatureView} carried across the sequences a single tagging interface presents.
  *
  * <p>
- * Feature availability is fixed per batch, but the chosen view persists from one sequence to the
- * next, so this state outlives any single {@code present} call. It is deliberately mutable and not
- * thread-safe: a tagging interface presents sequences one at a time on a single thread, and one
- * instance must not be shared across concurrent sessions while a view is live.
+ * The chosen view persists from one sequence to the next, so this state outlives any single
+ * {@code present} call. What a sequence can show depends on its {@link FeatureAvailability}, so
+ * reads and toggles take one and clamp the stored view to it. A stored {@link FeatureView#ALL} view
+ * shows as {@link FeatureView#KEY} on a sequence with only key features, and stays stored for the
+ * next sequence.
+ *
+ * <p>
+ * This class is deliberately mutable and not thread-safe: a tagging interface presents sequences
+ * one at a time on a single thread, and one instance must not be shared across concurrent sessions
+ * while a view is live.
  */
 final class FeatureViewState {
     private FeatureView featureView = FeatureView.NONE;
 
     /**
-     * Returns the currently selected view.
+     * Returns the view a sequence can actually show, clamping the stored view down toward
+     * {@link FeatureView#NONE} when the sequence lacks the features it would require.
      *
-     * @return the current view
+     * @param availability which feature sources the sequence carries
+     * @return the effective view
      */
-    FeatureView featureView() {
-        return featureView;
+    FeatureView effectiveFeatureView(FeatureAvailability availability) {
+        return switch (featureView) {
+            case KEY -> availability.keyAvailable() ? FeatureView.KEY : FeatureView.NONE;
+            case ALL -> {
+                if (availability.verboseAvailable()) {
+                    yield FeatureView.ALL;
+                }
+                yield availability.keyAvailable() ? FeatureView.KEY : FeatureView.NONE;
+            }
+            case NONE -> FeatureView.NONE;
+        };
     }
 
     /**
-     * Selects {@code featureView} as the current view.
+     * Selects {@code featureView} as the stored view.
      *
      * @param featureView the view to select, must not be null
      */
     void featureView(FeatureView featureView) {
         this.featureView = Objects.requireNonNull(featureView, "featureView must not be null");
+    }
+
+    /**
+     * Shows all features, or hides them when they are already all shown. Does nothing when the sequence
+     * has no verbose features.
+     *
+     * @param availability which feature sources the sequence carries
+     */
+    void toggleAllFeatures(FeatureAvailability availability) {
+        if (availability.verboseAvailable()) {
+            featureView(effectiveFeatureView(availability) == FeatureView.ALL ? FeatureView.NONE : FeatureView.ALL);
+        }
+    }
+
+    /**
+     * Shows the key features, or hides the features when only the key features are shown. Does nothing
+     * when the sequence has no key features.
+     *
+     * @param availability which feature sources the sequence carries
+     */
+    void toggleKeyFeatures(FeatureAvailability availability) {
+        if (availability.keyAvailable()) {
+            featureView(effectiveFeatureView(availability) == FeatureView.KEY ? FeatureView.NONE : FeatureView.KEY);
+        }
     }
 }

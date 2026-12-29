@@ -72,10 +72,10 @@ import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrateg
  * sequence is copied through verbatim, preserving its tags and excluded runs.</li>
  * <li>{@link AlignmentStatus#MISALIGNED MISALIGNED} — the sequence is freshly re-tokenized and
  * presented through the configured {@link TaggingInterface} for a human to re-tag. On
- * {@link TaggingAction#ACCEPT ACCEPT} the re-tokenized tokens, the chosen tags, and the new
- * excluded runs are written; on {@link TaggingAction#SKIP SKIP} the original (still-misaligned)
- * sequence is kept; on {@link TaggingAction#EXIT EXIT} this and every remaining sequence are copied
- * through unchanged and review stops.</li>
+ * {@link TaggingAction#accept() accept} the re-tokenized tokens, the chosen tags, and the new
+ * excluded runs are written; on {@link TaggingAction#skip() skip} the original (still-misaligned)
+ * sequence is kept; on {@link TaggingAction#exit() exit} this and every remaining sequence are
+ * copied through unchanged and review stops.</li>
  * <li>{@link AlignmentStatus#UNTOKENIZABLE UNTOKENIZABLE} — the new tokenizer rejected the surface;
  * the original sequence is copied through unchanged and a warning is emitted to the terminal.</li>
  * </ul>
@@ -342,14 +342,19 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     }
 
     /**
-     * The configured {@link Tokenizer}'s tokenization for a misaligned sequence — the alignment
-     * authority, independent of any tagger — paired with the user's tagging result. Keeping the
-     * tokenization lets an accepted sequence be written with that tokenizer's token boundaries and
-     * excluded runs without re-tokenizing.
+     * The configured {@link Tokenizer}'s tokenization of a misaligned sequence, paired with the user's
+     * decision.
+     *
+     * <p>
+     * That tokenization is the alignment authority, independent of any tagger. Keeping it lets an
+     * accepted sequence be written with its token boundaries and excluded runs without re-tokenizing.
      *
      * @param <T> the tag type
      */
-    private record Presentation<T extends Comparable<T>> (Tokenization tokenization, TaggingResult<T> result) {}
+    private record Presentation<T extends Comparable<T>> (
+            Tokenization tokenization,
+            SequencePresenter.Decision<T> decision
+    ) {}
 
     /**
      * Mutable per-status tally of a review pass. Every tagged input sequence increments exactly one of
@@ -413,13 +418,13 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * the configured tokenizer's tokenization and the user-chosen tags.
      *
      * @param <T> the tag type
-     * @param presentation the configured tokenizer's tokenization paired with the user's tagging result
+     * @param presentation the configured tokenizer's tokenization paired with the user's decision
      * @return the re-tagged sequence
-     * @throws IllegalArgumentException if the tagging result's tag count does not match the
-     *         tokenization's token count
+     * @throws IllegalArgumentException if the decision's tag count does not match the tokenization's
+     *         token count
      */
     private static <T extends Comparable<T>> TrainingSequence<T> acceptedSequence(Presentation<T> presentation) {
-        return TrainingSequence.ofSegments(toSegments(presentation.tokenization(), presentation.result().finalTags()));
+        return TrainingSequence.ofSegments(toSegments(presentation.tokenization(), presentation.decision().tags()));
     }
 
     /**
@@ -495,7 +500,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * @param sequence the misaligned stored sequence
      * @param sequenceNumber the 1-based position of this sequence among all entries of the input
      * @param totalSequences the total number of entries in the input
-     * @return the configured tokenizer's tokenization paired with the user's tagging result
+     * @return the configured tokenizer's tokenization paired with the user's decision
      */
     private Presentation<T> present(TrainingSequence<T> sequence, int sequenceNumber, int totalSequences) {
         String surface = sequence.surface();
@@ -507,16 +512,14 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         List<Set<Feature>> features = extractDisplayFeatures(featureExtractor, presentedTokens);
         List<Set<Feature>> verboseFeatures = resolveVerboseFeatures(verboseFeatureExtractor, tagged, presentedTokens);
 
-        AnnotatorSequence.Builder<T> sequenceBuilder = tagged != null
-                ? AnnotatorSequence.builder(tagged.taggedSequence()).probabilityFunction(tagged::probabilityOf)
-                : AnnotatorSequence
-                        .builder(tokenization.sequence().stream().map(PositionedToken::token).toList(), tagProvider);
+        AnnotatorSequence.Builder<T> sequenceBuilder = tagged != null ? AnnotatorSequence.builder(tagged)
+                : AnnotatorSequence.builder(tokenization, tagProvider);
         AnnotatorSequence<T> displaySequence = sequenceBuilder.position(sequenceNumber, totalSequences)
                 .features(features)
                 .verboseFeatures(verboseFeatures)
                 .build();
 
-        return new Presentation<>(tokenization, taggingInterface.present(displaySequence));
+        return new Presentation<>(tokenization, new SequencePresenter<>(taggingInterface, displaySequence).present());
     }
 
     /**
@@ -526,8 +529,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * <p>
      * Each input sequence is routed by its {@link AlignmentStatus}: aligned and untokenizable sequences
      * are copied through (the latter with a terminal warning), and misaligned sequences are presented
-     * through the {@link TaggingInterface} and rewritten on {@link TaggingAction#ACCEPT ACCEPT}, kept
-     * as stored on {@link TaggingAction#SKIP SKIP}, or — on {@link TaggingAction#EXIT EXIT} — copied
+     * through the {@link TaggingInterface} and rewritten on {@link TaggingAction#accept() accept}, kept
+     * as stored on {@link TaggingAction#skip() skip}, or on {@link TaggingAction#exit() exit} copied
      * through along with every remaining entry before review stops. Every written entry is flushed
      * immediately. A one-line summary is written to the configured {@link Terminal} when the pass
      * completes.
@@ -623,7 +626,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                     summary.untokenizable++;
                     yield Outcome.proceed(sequence);
                 }
-                yield switch (presentation.result().action()) {
+                yield switch (presentation.decision().outcome()) {
                     case ACCEPT -> {
                         summary.retagged++;
                         yield Outcome.proceed(acceptedSequence(presentation));

@@ -19,11 +19,20 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
 
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.accept;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editToken;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.exit;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.noop;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.skip;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.toggleAllFeatures;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.toggleKeyFeatures;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.undo;
+
 /**
  * Maps a line of sequence-screen input to a {@link TaggingCommand}. The mapping is total and pure:
  * it has no terminal, performs no I/O, and never throws. Letter commands are case-insensitive; any
  * input that is neither a recognized command nor a valid token index becomes
- * {@link TaggingCommand.Noop}.
+ * {@link TaggingCommand#noop() noop}.
  */
 final class InputParser {
     /**
@@ -36,18 +45,18 @@ final class InputParser {
     TaggingCommand parse(String input, int tokenCount) {
         String trimmed = input.trim();
         if (trimmed.isEmpty()) {
-            return new TaggingCommand.Noop();
+            return noop();
         }
         return switch (trimmed.toUpperCase(Locale.ROOT)) {
-            case "A" -> new TaggingCommand.Accept();
-            case "S" -> new TaggingCommand.Skip();
-            case "X" -> new TaggingCommand.Exit();
-            case "U" -> new TaggingCommand.Undo();
-            case "F" -> new TaggingCommand.ToggleKeyFeatures();
-            case "FA" -> new TaggingCommand.ToggleAllFeatures();
+            case "A" -> accept();
+            case "S" -> skip();
+            case "X" -> exit();
+            case "U" -> undo();
+            case "F" -> toggleKeyFeatures();
+            case "FA" -> toggleAllFeatures();
             default -> {
                 Integer index = parseTokenIndex(trimmed, tokenCount);
-                yield index == null ? new TaggingCommand.Noop() : new TaggingCommand.EditToken(index - 1);
+                yield index == null ? noop() : editToken(index - 1);
             }
         };
     }

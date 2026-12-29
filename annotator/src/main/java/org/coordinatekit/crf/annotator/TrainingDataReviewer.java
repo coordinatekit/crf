@@ -455,7 +455,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                 && sequence.segments().stream().noneMatch(segment -> segment.kind() == SegmentKind.EXCLUDED);
     }
 
-    private TaggingResult<T> present(
+    private SequencePresenter.Decision<T> present(
             TrainingSequence<T> sequence,
             List<T> storedTags,
             int sequenceNumber,
@@ -463,15 +463,13 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
     ) {
         TaggedTokenization<T> tagged = tagger.tag(sequence.surface());
         Sequence<TaggedPositionedToken<T>> taggedSequence = tagged.taggedSequence();
-        return taggingInterface.present(
-                AnnotatorSequence.builder(taggedSequence)
-                        .initialTags(storedTags)
-                        .probabilityFunction(tagged::probabilityOf)
-                        .position(sequenceNumber, totalSequences)
-                        .features(extractDisplayFeatures(featureExtractor, taggedSequence))
-                        .verboseFeatures(resolveVerboseFeatures(verboseFeatureExtractor, tagged, taggedSequence))
-                        .build()
-        );
+        AnnotatorSequence<T> displaySequence = AnnotatorSequence.builder(tagged)
+                .initialTags(storedTags)
+                .position(sequenceNumber, totalSequences)
+                .features(extractDisplayFeatures(featureExtractor, taggedSequence))
+                .verboseFeatures(resolveVerboseFeatures(verboseFeatureExtractor, tagged, taggedSequence))
+                .build();
+        return new SequencePresenter<>(taggingInterface, displaySequence).present();
     }
 
     /**
@@ -480,11 +478,11 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * <p>
      * The input is read in full before anything is written, to check that every sequence can be scored
      * and to find the flagged ones. It is then rewritten. Each flagged sequence at or after
-     * {@code startAt} is presented through the {@link TaggingInterface}. On {@link TaggingAction#ACCEPT
-     * ACCEPT} with different tags it is written with the new tags and its stored excluded text. On
-     * {@code ACCEPT} with the stored tags, or on {@link TaggingAction#SKIP SKIP}, it is written as
-     * stored. On {@link TaggingAction#EXIT EXIT} it and every later entry are written as stored. Every
-     * written entry is flushed immediately.
+     * {@code startAt} is presented through the {@link TaggingInterface}. On
+     * {@link TaggingAction#accept() accept} with different tags it is written with the new tags and its
+     * stored excluded text. On accept with the stored tags, or on {@link TaggingAction#skip() skip}, it
+     * is written as stored. On {@link TaggingAction#exit() exit} it and every later entry are written
+     * as stored. Every written entry is flushed immediately.
      *
      * <p>
      * A one-line summary is written to the configured {@link Terminal} when the pass completes. After
@@ -587,14 +585,14 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         }
 
         List<T> storedTags = sequence.stream().map(TrainingPositionedToken::tag).toList();
-        TaggingResult<T> result = present(sequence, storedTags, ++summary.presented, summary.toPresent);
-        return switch (result.action()) {
+        SequencePresenter.Decision<T> decision = present(sequence, storedTags, ++summary.presented, summary.toPresent);
+        return switch (decision.outcome()) {
             case ACCEPT -> {
-                if (result.finalTags().equals(storedTags)) {
+                if (decision.tags().equals(storedTags)) {
                     summary.confirmed++;
                     yield Outcome.proceed(sequence);
                 }
-                TrainingSequence<T> retagged = replaceTags(sequence, result.finalTags());
+                TrainingSequence<T> retagged = replaceTags(sequence, decision.tags());
                 summary.changed++;
                 yield Outcome.proceed(retagged);
             }

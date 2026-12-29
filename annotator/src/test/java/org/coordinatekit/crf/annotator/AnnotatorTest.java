@@ -17,6 +17,9 @@ package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.describe;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeEntries;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.exit;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.skip;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Answer;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
@@ -62,12 +65,9 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertUntokenizableWarning;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
-import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
-import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -117,7 +117,7 @@ class AnnotatorTest {
 
     record SessionParameters(
             String name,
-            List<TaggingResult<String>> script,
+            List<Answer<String>> script,
             int expectedPresented,
             List<List<String>> expectedWrittenTokens,
             List<List<String>> expectedWrittenTags
@@ -155,30 +155,6 @@ class AnnotatorTest {
                 written.getFirst().surface(),
                 "the original surface, including awkward spacing, must round-trip exactly"
         );
-    }
-
-    @Test
-    void accept__wrongTagCountRejected(@TempDir Path tempDirectory) throws Exception {
-        // ARRANGE //
-        Path inputFile = writeInput(tempDirectory, List.of("the quick brown"));
-        Path outputFile = tempDirectory.resolve("output.xml");
-        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
-        tagging.results.add(accept("DT", "NN")); // two tags for a three-token line
-
-        // ACT //
-        try (Terminal terminal = quietTerminal()) {
-            Annotator<String> annotator = annotatorWith(tagging, terminal);
-            IllegalArgumentException exception = assertThrows(
-                    IllegalArgumentException.class,
-                    () -> annotator.annotate(inputFile, outputFile)
-            );
-
-            // ASSERT //
-            assertEquals(
-                    "Expected one tag per token segment: got 2 tags for 3 token segments.",
-                    exception.getMessage()
-            );
-        }
     }
 
     @Test
@@ -347,10 +323,6 @@ class AnnotatorTest {
         assertEquals(1, written.size());
         assertEquals(List.of("the", "quick", "brown"), tokensOf(written.getFirst()));
         assertEquals(List.of("DT", "NN", "NN"), tagsOf(written.getFirst()));
-    }
-
-    private static TaggingResult<String> exit() {
-        return taggingResult(EXIT, List.of());
     }
 
     static Stream<FeatureWiringParameters> featureWiring() {
@@ -901,10 +873,6 @@ class AnnotatorTest {
         List<TrainingSequence<String>> written = readOutput(outputFile);
         assertEquals(parameters.expectedWrittenTokens(), written.stream().map(AnnotatorTest::tokensOf).toList());
         assertEquals(parameters.expectedWrittenTags(), written.stream().map(AnnotatorTest::tagsOf).toList());
-    }
-
-    private static TaggingResult<String> skip() {
-        return taggingResult(SKIP, List.of());
     }
 
     @Test

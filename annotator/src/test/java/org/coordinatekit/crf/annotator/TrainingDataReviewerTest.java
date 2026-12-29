@@ -15,6 +15,9 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.exit;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.skip;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Answer;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.FixedTagger;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
 import org.coordinatekit.crf.core.CrfInputException;
@@ -58,7 +61,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.capturingTerminal;
@@ -72,8 +74,6 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeEntries;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeSequences;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProvenance;
-import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
-import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
@@ -453,7 +453,7 @@ class TrainingDataReviewerTest {
         TrainingSequence<String> sequence = words(tokens, parameters.tags());
         Path input = writeSequences(tempDirectory.resolve("input.xml"), sequence);
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        ui.results.add(taggingResult(SKIP, List.of()));
+        ui.results.add(skip());
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
                 new FixedTagger(Map.of(sequence.surface(), parameters.tagScores()), new WhitespaceTokenizer()),
                 ui,
@@ -477,8 +477,8 @@ class TrainingDataReviewerTest {
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
         ui.results.add(accept("DT", "NN"));
         ui.results.add(accept("DT", "VB"));
-        ui.results.add(taggingResult(SKIP, List.of()));
-        ui.results.add(taggingResult(EXIT, List.of()));
+        ui.results.add(skip());
+        ui.results.add(exit());
         Set<String> flagged = Set.of("the w0", "the w2", "the w3", "the w4", "the w5");
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
                 taggerFlagging(flagged, sequences),
@@ -535,8 +535,8 @@ class TrainingDataReviewerTest {
         List<TrainingSequence<String>> sequences = sequences(5);
         Path input = writeSequences(tempDirectory.resolve("input.xml"), sequences);
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        ui.results.add(taggingResult(SKIP, List.of()));
-        ui.results.add(taggingResult(SKIP, List.of()));
+        ui.results.add(skip());
+        ui.results.add(skip());
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
                 taggerFlagging(Set.of("the w0", "the w2", "the w3"), sequences),
                 ui,
@@ -670,7 +670,7 @@ class TrainingDataReviewerTest {
         Path output = tempDirectory.resolve("output.xml");
         List<TrainingSequence<String>> readableSequences = List.of(words(List.of("the", "red"), List.of("DT", "NN")));
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        ui.results.add(taggingResult(SKIP, List.of()));
+        ui.results.add(skip());
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
                 taggerFlagging(Set.of("the red"), readableSequences),
                 ui,
@@ -702,14 +702,14 @@ class TrainingDataReviewerTest {
         ByteArrayOutputStream terminalOutput = new ByteArrayOutputStream();
         ScriptedTaggingInterface<String> stopped = new ScriptedTaggingInterface<>();
         stopped.results.add(accept("DT", "NN"));
-        stopped.results.add(taggingResult(EXIT, List.of()));
+        stopped.results.add(exit());
         reviewerBuilder(tagger, stopped, capturingTerminal(terminalOutput)).build().review(input, first, 1);
         Matcher matcher = Pattern.compile("start at sequence (\\d+)")
                 .matcher(terminalOutput.toString(StandardCharsets.UTF_8));
         assertTrue(matcher.find(), "expected a stop line");
         ScriptedTaggingInterface<String> resumed = new ScriptedTaggingInterface<>();
-        resumed.results.add(taggingResult(SKIP, List.of()));
-        resumed.results.add(taggingResult(SKIP, List.of()));
+        resumed.results.add(skip());
+        resumed.results.add(skip());
 
         // ACT //
         reviewerBuilder(tagger, resumed, quietTerminal()).build()
@@ -747,7 +747,7 @@ class TrainingDataReviewerTest {
         Path input = writeSequences(tempDirectory.resolve("input.xml"), sequences);
         ByteArrayOutputStream terminalOutput = new ByteArrayOutputStream();
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        ui.results.addAll(Collections.nCopies(parameters.expectedPresented().size(), taggingResult(SKIP, List.of())));
+        ui.results.addAll(Collections.nCopies(parameters.expectedPresented().size(), skip()));
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
                 taggerFlagging(Set.of("the w0", "the w1", "the w2"), sequences),
                 ui,
@@ -773,7 +773,7 @@ class TrainingDataReviewerTest {
         Path output = tempDirectory.resolve("output.xml");
         ByteArrayOutputStream terminalOutput = new ByteArrayOutputStream();
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        ui.results.add(taggingResult(EXIT, List.of()));
+        ui.results.add(exit());
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
                 taggerFlagging(Set.of("the w1000"), sequences),
                 ui,
@@ -888,7 +888,7 @@ class TrainingDataReviewerTest {
     record ReviewUntaggedEntriesParameters(
             String name,
             int startAt,
-            List<TaggingResult<String>> results,
+            List<Answer<String>> results,
             List<String> expectedPresented,
             Function<Path, String[]> expectedSummary
     ) {}
@@ -898,7 +898,7 @@ class TrainingDataReviewerTest {
                 new ReviewUntaggedEntriesParameters(
                         "reviewed_to_the_end",
                         1,
-                        List.of(taggingResult(SKIP, List.of()), taggingResult(SKIP, List.of())),
+                        List.of(skip(), skip()),
                         List.of("the w1", "the w2"),
                         output -> new String[] {
                                         "Reviewed 3 sequence(s): 1 not flagged, 0 confirmed, 0 changed, 2 skipped."}
@@ -907,7 +907,7 @@ class TrainingDataReviewerTest {
                 new ReviewUntaggedEntriesParameters(
                         "started_and_stopped_by_entry_position",
                         3,
-                        List.of(taggingResult(EXIT, List.of())),
+                        List.of(exit()),
                         List.of("the w1"),
                         output -> new String[] {
                                         "Reviewed 3 sequence(s): 1 before the start, 0 not flagged, 0 confirmed,"
@@ -1051,7 +1051,7 @@ class TrainingDataReviewerTest {
         List<TrainingSequence<String>> sequences = sequences(1);
         Path input = writeSequences(tempDirectory.resolve("input.xml"), sequences);
         ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
-        ui.results.add(taggingResult(SKIP, List.of()));
+        ui.results.add(skip());
         TrainingDataReviewer<String> reviewer = reviewerBuilder(
                 taggerFlagging(Set.of("the w0"), sequences),
                 ui,
@@ -1078,7 +1078,7 @@ class TrainingDataReviewerTest {
 
     record ReviewWritesByActionParameters(
             String name,
-            TaggingResult<String> result,
+            Answer<String> result,
             List<String> expectedTags,
             String expectedCounts
     ) {}
@@ -1100,16 +1100,11 @@ class TrainingDataReviewerTest {
                 ),
                 new ReviewWritesByActionParameters(
                         "exit",
-                        taggingResult(EXIT, List.of()),
+                        exit(),
                         stored,
                         "0 confirmed, 0 changed, 0 skipped, 1 copied after exit."
                 ),
-                new ReviewWritesByActionParameters(
-                        "skip",
-                        taggingResult(SKIP, List.of()),
-                        stored,
-                        "0 confirmed, 0 changed, 1 skipped."
-                )
+                new ReviewWritesByActionParameters("skip", skip(), stored, "0 confirmed, 0 changed, 1 skipped.")
         );
     }
 
