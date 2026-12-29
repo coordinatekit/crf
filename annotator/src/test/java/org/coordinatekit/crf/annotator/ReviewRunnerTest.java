@@ -221,7 +221,7 @@ class ReviewRunnerTest {
         // ASSERT //
         assertEquals(1, exitCode);
         String stderr = errorOutput();
-        assertTrue(stderr.startsWith("Review failed: 1 of 1 sequences in "), "was: " + stderr);
+        assertTrue(stderr.startsWith("Review failed: 1 of 1 entries in "), "was: " + stderr);
         assertEquals(1, stderr.lines().count(), "expected a one-line error; was: " + stderr);
         assertFalse(Files.exists(outputFile), "no output file after a mismatch");
     }

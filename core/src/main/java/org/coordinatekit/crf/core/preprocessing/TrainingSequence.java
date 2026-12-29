@@ -18,7 +18,7 @@ package org.coordinatekit.crf.core.preprocessing;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 
 import org.coordinatekit.crf.core.Sequence;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.jspecify.annotations.NullMarked;
 
 import java.util.ArrayList;
@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * also preserves the excluded characters dropped around the tokens.
  *
  * <p>
- * Instances are typically created by {@link TrainingDataSequencer} implementations when reading
+ * Instances are typically created by {@link TrainingDataReader} implementations when reading
  * annotated training data. The segment model records the full surface of an example: each segment
  * is either a {@link SegmentKind#TOKEN token} or an {@link SegmentKind#EXCLUDED excluded} run, and
  * {@link #surface()} reconstructs the original text by concatenating them in order.

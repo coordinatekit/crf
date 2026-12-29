@@ -40,6 +40,11 @@ import java.util.stream.Stream;
  * </ul>
  *
  * <p>
+ * A report covers the tagged sequences of the file, so its counts leave untagged entries out. Each
+ * {@link SequenceAlignment#sequenceIndex()} is nonetheless the position among all entries, which
+ * means the indices can skip.
+ *
+ * <p>
  * The accessors are declared to throw {@link IOException} for the streaming case; a materialized
  * report does its reading up front and never throws from them.
  *
@@ -58,9 +63,9 @@ public interface AlignmentReport<T extends Comparable<T>> {
      *
      * @return the non-aligned sequences in document order
      * @throws IOException if the source file cannot be opened
-     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
-     *         CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
+     * @throws InvalidTrainingDataException if the XML reader reads a file that is not well-formed CRF
+     *         training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read the file after opening it
      */
     default Stream<SequenceAlignment<T>> misaligned() throws IOException {
         return sequences().filter(alignment -> !alignment.isAligned());
@@ -71,9 +76,9 @@ public interface AlignmentReport<T extends Comparable<T>> {
      *
      * @return a lazy, ordered stream of every sequence's alignment result
      * @throws IOException if the source file cannot be opened
-     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
-     *         CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
+     * @throws InvalidTrainingDataException if the XML reader reads a file that is not well-formed CRF
+     *         training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read the file after opening it
      */
     Stream<SequenceAlignment<T>> sequences() throws IOException;
 
@@ -89,9 +94,9 @@ public interface AlignmentReport<T extends Comparable<T>> {
      *
      * @return the per-status summary
      * @throws IOException if the source file cannot be opened
-     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
-     *         CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
+     * @throws InvalidTrainingDataException if the XML reader reads a file that is not well-formed CRF
+     *         training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read the file after opening it
      */
     AlignmentSummary summary() throws IOException;
 }

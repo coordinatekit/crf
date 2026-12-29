@@ -40,6 +40,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.DOCTYPE_DOCUMENT;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertBrownFox;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertContainsBrownFoxThenLazyDog;
@@ -72,12 +73,12 @@ class XmlTrainingDataProvenanceTest {
         XmlTrainingData<String> data = data();
         Path file = temporaryDirectory.resolve("training.xml");
         try (var writer = data.writer(Files.newOutputStream(file), fullProvenance())) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ACT //
         try (var writer = data.appendingWriter(file)) {
-            writer.write(lazySleepingDog());
+            writer.write(tagged(lazySleepingDog()));
         }
 
         // ASSERT //
@@ -124,29 +125,6 @@ class XmlTrainingDataProvenanceTest {
                 document("\n<crf:Provenance>\n" + headerContent + "\n</crf:Provenance>"),
                 "Invalid provenance header at line " + line + ", column " + column + ": " + problem + "."
         );
-    }
-
-    @Test
-    void read__sameSequencesWithAndWithoutHeader() {
-        // ARRANGE //
-        XmlTrainingData<String> data = data();
-        String header = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source>"
-                + "<crf:Notes>n</crf:Notes></crf:Provenance>";
-
-        // ACT //
-        List<TrainingSequence<String>> withHeader;
-        List<TrainingSequence<String>> withoutHeader;
-        try (var sequences = data.read(inputStream(document(header + SEQUENCE)))) {
-            withHeader = sequences.toList();
-        }
-        try (var sequences = data.read(inputStream(document(SEQUENCE)))) {
-            withoutHeader = sequences.toList();
-        }
-
-        // ASSERT //
-        assertEquals(1, withHeader.size());
-        assertBrownFox(withHeader.getFirst());
-        assertEquals(withoutHeader.getFirst().segments(), withHeader.getFirst().segments());
     }
 
     record ReadProvenanceEncodingExceptionParameters(String name, InputStream input) {}
@@ -556,6 +534,29 @@ class XmlTrainingDataProvenanceTest {
         parameters.assertion().accept(exception);
     }
 
+    @Test
+    void readSequences__sameSequencesWithAndWithoutHeader() {
+        // ARRANGE //
+        XmlTrainingData<String> data = data();
+        String header = "<crf:Provenance><crf:Source><crf:Name>Portal</crf:Name></crf:Source>"
+                + "<crf:Notes>n</crf:Notes></crf:Provenance>";
+
+        // ACT //
+        List<TrainingSequence<String>> withHeader;
+        List<TrainingSequence<String>> withoutHeader;
+        try (var sequences = data.readSequences(inputStream(document(header + SEQUENCE)))) {
+            withHeader = sequences.toList();
+        }
+        try (var sequences = data.readSequences(inputStream(document(SEQUENCE)))) {
+            withoutHeader = sequences.toList();
+        }
+
+        // ASSERT //
+        assertEquals(1, withHeader.size());
+        assertBrownFox(withHeader.getFirst());
+        assertEquals(withoutHeader.getFirst().segments(), withHeader.getFirst().segments());
+    }
+
     private static Provenance specialCharacterProvenance() {
         return Provenance.builder()
                 .addSource(
@@ -594,7 +595,7 @@ class XmlTrainingDataProvenanceTest {
 
         // ACT //
         try (var writer = data().writer(output, provenance)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ASSERT //
@@ -635,7 +636,7 @@ class XmlTrainingDataProvenanceTest {
 
         // ACT //
         try (var writer = data.writer(output, specialCharacterProvenance())) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ASSERT //
@@ -655,7 +656,7 @@ class XmlTrainingDataProvenanceTest {
 
         // ACT //
         try (var writer = data.writer(output, fullProvenance())) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ASSERT //

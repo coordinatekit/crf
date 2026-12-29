@@ -20,11 +20,12 @@
  * This package provides utilities for working with training data in various formats:
  *
  * <ul>
- * <li>{@link org.coordinatekit.crf.core.io.TrainingDataSequencer} - Reads training data from files
- * into streams of training sequences
+ * <li>{@link org.coordinatekit.crf.core.io.TrainingDataReader} reads training data as a stream of
+ * {@link org.coordinatekit.crf.core.io.TrainingEntry entries}, or of the tagged sequences among
+ * them.
  * <li>{@link org.coordinatekit.crf.core.io.TrainingDataStreamer} writes a fresh document to a
- * stream, and {@link org.coordinatekit.crf.core.io.TrainingDataAppender} appends sequences to a
- * file.
+ * stream, and {@link org.coordinatekit.crf.core.io.TrainingDataAppender} appends entries to a file.
+ * Both hand out a {@link org.coordinatekit.crf.core.io.TrainingEntryWriter}.
  * <li>{@link org.coordinatekit.crf.core.io.TrainingDataProvenanceReader} and
  * {@link org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter} read and record where a
  * document's data came from. Support is optional per format, and a format that cannot record
@@ -48,6 +49,8 @@
  * sources and notes. Training ignores it.
  * <li>{@code <crf:Sequence>} elements wrap training examples
  * <li>Child elements represent tagged tokens (element name = tag, text content = token)
+ * <li>{@code <crf:SkippedSequence>} elements hold text with no tags, among the sequences. Training
+ * ignores them.
  * </ul>
  *
  * <h2>Schemas and Namespaces</h2>
@@ -59,7 +62,7 @@
  * <ul>
  * <li><b>Structural grammar</b> is fixed, library-owned, and identical for every tag provider. It
  * defines the {@code <crf:Collection>} / {@code <crf:Provenance>} / {@code <crf:Sequence>} /
- * {@code <crf:Excluded>} shape in the CRF schema namespace
+ * {@code <crf:SkippedSequence>} / {@code <crf:Excluded>} shape in the CRF schema namespace
  * ({@code https://coordinatekit.org/schema/crf/training-data}) and lives in the static
  * {@code training-data.xsd} resource. Tags are referenced through two disjoint wildcards.
  * Namespaced tags (any namespace other than crf) use a strict wildcard, so each needs a matching
@@ -81,7 +84,7 @@
  * the structural and tag schemas together and checks a document against both.
  *
  * @see org.coordinatekit.crf.core.io.XmlTrainingData
- * @see org.coordinatekit.crf.core.io.TrainingDataSequencer
+ * @see org.coordinatekit.crf.core.io.TrainingDataReader
  */
 @NullMarked
 package org.coordinatekit.crf.core.io;

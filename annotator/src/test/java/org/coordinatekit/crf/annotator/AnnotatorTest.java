@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.describe;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeEntries;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
@@ -66,6 +68,8 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertUntoken
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -261,15 +265,15 @@ class AnnotatorTest {
                         "at least one of tokenizer or tagger must be set"
                 ),
                 new BuilderExceptionParameters(
-                        "no_trainingDataSequencer",
+                        "no_trainingDataReader",
                         () -> builderWithoutTrainingData().trainingDataAppender(new XmlTrainingData<>(TAG_PROVIDER))
                                 .build(),
                         IllegalStateException.class,
-                        "trainingDataSequencer must be set"
+                        "trainingDataReader must be set"
                 ),
                 new BuilderExceptionParameters(
                         "no_trainingDataAppender",
-                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                        () -> builderWithoutTrainingData().trainingDataReader(new XmlTrainingData<>(TAG_PROVIDER))
                                 .build(),
                         IllegalStateException.class,
                         "trainingDataAppender must be set"
@@ -287,10 +291,10 @@ class AnnotatorTest {
                         "trainingDataAppender must not be null"
                 ),
                 new BuilderExceptionParameters(
-                        "null_trainingDataSequencer",
-                        () -> Annotator.<String>builder().trainingDataSequencer(null),
+                        "null_trainingDataReader",
+                        () -> Annotator.<String>builder().trainingDataReader(null),
                         NullPointerException.class,
-                        "trainingDataSequencer must not be null"
+                        "trainingDataReader must not be null"
                 )
         );
     }
@@ -542,7 +546,7 @@ class AnnotatorTest {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         try (var writer = xml.appendingWriter(outputFile)) {
             for (TrainingSequence<String> sequence : sequences) {
-                writer.write(sequence);
+                writer.write(tagged(sequence));
             }
         }
     }
@@ -670,7 +674,7 @@ class AnnotatorTest {
 
     private static List<TrainingSequence<String>> readOutput(Path outputFile) throws IOException {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
-        try (Stream<TrainingSequence<String>> stream = xml.read(outputFile)) {
+        try (Stream<TrainingSequence<String>> stream = xml.readSequences(outputFile)) {
             return stream.toList();
         }
     }
@@ -701,6 +705,36 @@ class AnnotatorTest {
         assertEquals(3, tagging.presented.size());
         assertEquals(List.of("the", "lazy", "dog"), tokensOf(tagging.presented.getFirst()));
         assertEquals(INPUT_TOKENS, readOutput(outputFile).stream().map(AnnotatorTest::tokensOf).toList());
+    }
+
+    @Test
+    void resume__presentsLineOfUntaggedEntryAgain(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, List.of("the quick brown", "fox jumps over"));
+        Path outputFile = writeEntries(
+                tempDirectory.resolve("output.xml"),
+                List.of(
+                        untagged("the quick brown"),
+                        tagged(TrainingSequence.ofTokens(List.of("fox", "jumps", "over"), List.of("NN", "VB", "DT")))
+                )
+        );
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.add(accept("DT", "NN", "NN"));
+
+        // ACT //
+        try (Terminal terminal = quietTerminal()) {
+            annotatorWith(tagging, terminal).annotate(inputFile, outputFile);
+        }
+
+        // ASSERT //
+        assertEquals(
+                List.of(List.of("the", "quick", "brown")),
+                tagging.presented.stream().map(AnnotatorTest::tokensOf).toList()
+        );
+        assertEquals(
+                List.of("untagged:the quick brown", "tagged:foxjumpsover", "tagged:the quick brown"),
+                describe(outputFile)
+        );
     }
 
     @Test

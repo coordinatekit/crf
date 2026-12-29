@@ -154,6 +154,16 @@ class XmlTrainingDataTest {
             </crf:Collection>
             """;
     // language=XML
+    private static final String READ__MIXED_ENTRIES_XML = """
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                <crf:SkippedSequence>123 Main St N/A</crf:SkippedSequence>
+                <crf:Sequence><Noun>Fox</Noun></crf:Sequence>
+                <crf:SkippedSequence/>
+                <crf:Sequence><Noun>Dog</Noun></crf:Sequence>
+                <crf:SkippedSequence>unknown</crf:SkippedSequence>
+            </crf:Collection>
+            """;
+    // language=XML
     private static final String READ__MULTIPLE_RECORDS_SCHEMA_XML = """
             <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
                 <crf:Sequence>
@@ -389,12 +399,120 @@ class XmlTrainingDataTest {
         assertSame(failure, exception.getCause());
     }
 
+    private static InputStream inputStream(String xml) {
+        return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static List<TrainingSequence<String>> readAll(InputStream input) {
+        try (var sequences = DATA.readSequences(input)) {
+            return sequences.toList();
+        }
+    }
+
+    private static List<TrainingSequence<String>> readAll(XmlTrainingData<String> data, String xml) {
+        try (var sequences = data.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
+            return sequences.toList();
+        }
+    }
+
+    record ReadEntriesKeepsSkippedTextParameters(String name, String element, String expectedText) {}
+
+    static Stream<ReadEntriesKeepsSkippedTextParameters> readEntries__keepsSkippedTextVerbatim() {
+        return Stream.of(
+                new ReadEntriesKeepsSkippedTextParameters(
+                        "surrounding_whitespace",
+                        "<crf:SkippedSequence>  123  Main\tSt </crf:SkippedSequence>",
+                        "  123  Main\tSt "
+                ),
+                new ReadEntriesKeepsSkippedTextParameters(
+                        "whitespace_only",
+                        "<crf:SkippedSequence>   </crf:SkippedSequence>",
+                        "   "
+                ),
+                new ReadEntriesKeepsSkippedTextParameters(
+                        "entities",
+                        "<crf:SkippedSequence>a &lt; b &amp; c &gt; d</crf:SkippedSequence>",
+                        "a < b & c > d"
+                ),
+                new ReadEntriesKeepsSkippedTextParameters(
+                        "character_data_section",
+                        "<crf:SkippedSequence><![CDATA[<N/A>]]></crf:SkippedSequence>",
+                        "<N/A>"
+                ),
+                new ReadEntriesKeepsSkippedTextParameters(
+                        "empty_element",
+                        "<crf:SkippedSequence></crf:SkippedSequence>",
+                        ""
+                ),
+                new ReadEntriesKeepsSkippedTextParameters("self_closing_element", "<crf:SkippedSequence/>", "")
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readEntries__keepsSkippedTextVerbatim(ReadEntriesKeepsSkippedTextParameters parameters) {
+        // ARRANGE //
+        String xml = "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">"
+                + parameters.element() + "</crf:Collection>";
+
+        // ACT //
+        List<TrainingEntry<String>> actual;
+        try (var entries = DATA.readEntries(inputStream(xml))) {
+            actual = entries.toList();
+        }
+
+        // ASSERT //
+        assertEquals(1, actual.size());
+        assertTrue(actual.getFirst().sequence().isEmpty());
+        assertEquals(parameters.expectedText(), actual.getFirst().surface());
+    }
+
     @Test
-    void read__bareTagsNamespaceExcludedDropped() {
+    void readEntries__mixedEntriesInDocumentOrder() {
+        // ACT //
+        List<String> actual;
+        try (var entries = DATA.readEntries(inputStream(READ__MIXED_ENTRIES_XML))) {
+            actual = TrainingSequenceFixtures.describe(entries);
+        }
+
+        // ASSERT //
+        assertEquals(
+                List.of("untagged:123 Main St N/A", "tagged:Fox", "untagged:", "tagged:Dog", "untagged:unknown"),
+                actual
+        );
+    }
+
+    @Test
+    void readEntries__rejectsChildInSkippedSequence() {
+        // ARRANGE //
+        String xml = """
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                    <crf:SkippedSequence>N/A</crf:SkippedSequence>
+                    <crf:SkippedSequence>123 <Noun>Main</Noun> St</crf:SkippedSequence>
+                </crf:Collection>
+                """;
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(InvalidTrainingDataException.class, () -> {
+            try (var entries = DATA.readEntries(inputStream(xml))) {
+                entries.toList();
+            }
+        });
+
+        // ASSERT //
+        assertEquals(
+                "The training data has a child element inside SkippedSequence on line 3; it may hold only text.",
+                exception.getMessage()
+        );
+    }
+
+    @Test
+    void readSequences__bareTagsNamespaceExcludedDropped() {
         // The second sequence contains a bare <Excluded> </Excluded> in the tags (default) namespace,
         // which is not crf-namespaced and is therefore treated as a trimmed, dropped-if-empty tag element.
-        try (var sequences = DATA
-                .read(new ByteArrayInputStream(READ__MULTIPLE_RECORDS_SCHEMA_XML.getBytes(StandardCharsets.UTF_8)))) {
+        try (var sequences = DATA.readSequences(
+                new ByteArrayInputStream(READ__MULTIPLE_RECORDS_SCHEMA_XML.getBytes(StandardCharsets.UTF_8))
+        )) {
             TrainingSequence<String> second = sequences.toList().get(1);
 
             assertLazySleepingDog(second);
@@ -410,7 +528,7 @@ class XmlTrainingDataTest {
             String expectedSurface
     ) {}
 
-    static Stream<ReadSegmentsParameters> read__capturesSegments() {
+    static Stream<ReadSegmentsParameters> readSequences__capturesSegments() {
         List<SegmentKind> brownFoxKinds = List
                 .of(SegmentKind.TOKEN, SegmentKind.EXCLUDED, SegmentKind.TOKEN, SegmentKind.EXCLUDED);
         List<String> brownFoxTexts = List.of("Brown", " ", "Fox", "!");
@@ -454,8 +572,9 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void read__capturesSegments(ReadSegmentsParameters parameters) {
-        try (var sequences = DATA.read(new ByteArrayInputStream(parameters.xml().getBytes(StandardCharsets.UTF_8)))) {
+    void readSequences__capturesSegments(ReadSegmentsParameters parameters) {
+        try (var sequences = DATA
+                .readSequences(new ByteArrayInputStream(parameters.xml().getBytes(StandardCharsets.UTF_8)))) {
             TrainingSequence<String> sequence = sequences.toList().getFirst();
 
             assertBrownFox(sequence);
@@ -467,7 +586,7 @@ class XmlTrainingDataTest {
 
     record ReadEncodingExceptionParameters(String name, Executable action) {}
 
-    static Stream<ReadEncodingExceptionParameters> read__encodingException() {
+    static Stream<ReadEncodingExceptionParameters> readSequences__encodingException() {
         return Stream.of(
                 new ReadEncodingExceptionParameters("invalid_utf_8", () -> readAll(invalidUtf8Document())),
                 new ReadEncodingExceptionParameters(
@@ -479,7 +598,7 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void read__encodingException(ReadEncodingExceptionParameters parameters) {
+    void readSequences__encodingException(ReadEncodingExceptionParameters parameters) {
         // ACT //
         InvalidTrainingDataException exception = assertThrows(InvalidTrainingDataException.class, parameters.action());
 
@@ -489,7 +608,7 @@ class XmlTrainingDataTest {
 
     record ReadInputFailureParameters(String name, String prefix) {}
 
-    static Stream<ReadInputFailureParameters> read__inputFailure() {
+    static Stream<ReadInputFailureParameters> readSequences__inputFailure() {
         return Stream.of(
                 new ReadInputFailureParameters("at_start", ""),
                 new ReadInputFailureParameters("partway_through", TRUNCATED_DOCUMENT)
@@ -498,7 +617,7 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void read__inputFailure(ReadInputFailureParameters parameters) {
+    void readSequences__inputFailure(ReadInputFailureParameters parameters) {
         // ARRANGE //
         IOException failure = new IOException("disk error");
         InputStream input = failingInputStream(parameters.prefix(), failure);
@@ -510,6 +629,15 @@ class XmlTrainingDataTest {
         assertSame(failure, exception.getCause());
     }
 
+    @Test
+    void readSequences__leavesOutSkippedSequences() {
+        // ACT //
+        List<TrainingSequence<String>> actual = readAll(DATA, READ__MIXED_ENTRIES_XML);
+
+        // ASSERT //
+        assertEquals(List.of("Fox", "Dog"), actual.stream().map(TrainingSequence::surface).toList());
+    }
+
     record ReadLoadsAllowedTagsParameters(
             String name,
             XmlTrainingData<String> data,
@@ -518,7 +646,7 @@ class XmlTrainingDataTest {
             List<String> expectedTexts
     ) {}
 
-    static Stream<ReadLoadsAllowedTagsParameters> read__loadsAllowedTags() {
+    static Stream<ReadLoadsAllowedTagsParameters> readSequences__loadsAllowedTags() {
         return Stream.of(
                 new ReadLoadsAllowedTagsParameters(
                         "listed_tags",
@@ -560,7 +688,7 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void read__loadsAllowedTags(ReadLoadsAllowedTagsParameters parameters) {
+    void readSequences__loadsAllowedTags(ReadLoadsAllowedTagsParameters parameters) {
         // ARRANGE //
         String xml = "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">"
                 + "<crf:Sequence>" + parameters.tokenElements() + "</crf:Sequence></crf:Collection>";
@@ -575,7 +703,7 @@ class XmlTrainingDataTest {
     }
 
     @Test
-    void read__malformedMessageIsOneLine() {
+    void readSequences__malformedMessageIsOneLine() {
         // ARRANGE //
         InputStream input = new ByteArrayInputStream(TRUNCATED_DOCUMENT.getBytes(StandardCharsets.UTF_8));
 
@@ -590,7 +718,7 @@ class XmlTrainingDataTest {
 
     record ReadRejectsParameters(String name, String xml, String expectedMessageSubstring) {}
 
-    static Stream<ReadRejectsParameters> read__rejects() {
+    static Stream<ReadRejectsParameters> readSequences__rejects() {
         return Stream.of(
                 new ReadRejectsParameters("doctype", DOCTYPE_DOCUMENT, "DOCTYPE"),
                 new ReadRejectsParameters("billionLaughs", READ__BILLION_LAUGHS, "DOCTYPE"),
@@ -605,7 +733,7 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void read__rejects(ReadRejectsParameters parameters) {
+    void readSequences__rejects(ReadRejectsParameters parameters) {
         // ACT //
         InvalidTrainingDataException exception = assertThrows(
                 InvalidTrainingDataException.class,
@@ -621,9 +749,49 @@ class XmlTrainingDataTest {
         );
     }
 
+    record ReadRejectsSequenceWithoutTokensParameters(String name, String element) {}
+
+    static Stream<ReadRejectsSequenceWithoutTokensParameters> readSequences__rejectsSequenceWithoutTokens() {
+        return Stream.of(
+                new ReadRejectsSequenceWithoutTokensParameters("self_closing_element", "<crf:Sequence/>"),
+                new ReadRejectsSequenceWithoutTokensParameters(
+                        "only_excluded_text",
+                        "<crf:Sequence><crf:Excluded>x</crf:Excluded></crf:Sequence>"
+                ),
+                new ReadRejectsSequenceWithoutTokensParameters(
+                        "only_whitespace_token",
+                        "<crf:Sequence><NN>  </NN></crf:Sequence>"
+                ),
+                new ReadRejectsSequenceWithoutTokensParameters(
+                        "closing_tag_on_later_line",
+                        "<crf:Sequence>\n\n</crf:Sequence>"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readSequences__rejectsSequenceWithoutTokens(ReadRejectsSequenceWithoutTokensParameters parameters) {
+        // ARRANGE //
+        String xml = "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">\n"
+                + "<crf:Sequence><NN>dog</NN></crf:Sequence>\n" + parameters.element() + "</crf:Collection>";
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> readAll(DATA, xml)
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The training data has a Sequence with no tokens on line 3; it needs at least one.",
+                exception.getMessage()
+        );
+    }
+
     record ReadRejectsUnlistedTagParameters(String name, String xml, String expectedMessage) {}
 
-    static Stream<ReadRejectsUnlistedTagParameters> read__rejectsUnlistedTag() {
+    static Stream<ReadRejectsUnlistedTagParameters> readSequences__rejectsUnlistedTag() {
         return Stream.of(
                 new ReadRejectsUnlistedTagParameters("no_namespace", """
                         <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
@@ -653,7 +821,7 @@ class XmlTrainingDataTest {
 
     @MethodSource
     @ParameterizedTest
-    void read__rejectsUnlistedTag(ReadRejectsUnlistedTagParameters parameters) {
+    void readSequences__rejectsUnlistedTag(ReadRejectsUnlistedTagParameters parameters) {
         // ACT //
         InvalidTrainingDataException exception = assertThrows(
                 InvalidTrainingDataException.class,
@@ -665,7 +833,7 @@ class XmlTrainingDataTest {
     }
 
     @Test
-    void read__rejectsUnlistedTagBeforeDecoding() {
+    void readSequences__rejectsUnlistedTagBeforeDecoding() {
         // ARRANGE //
         StringTagProvider strictProvider = new StringTagProvider(Set.of("NN"), "NN") {
             @Override
@@ -694,11 +862,11 @@ class XmlTrainingDataTest {
 
     @ParameterizedTest
     @ValueSource(strings = {READ__MULTIPLE_RECORDS_XML, READ__MULTIPLE_RECORDS_SCHEMA_XML})
-    void read_fromPath(String xml) throws IOException {
+    void readSequences_fromPath(String xml) throws IOException {
         Path xmlFile = temporaryDirectory.resolve("training.xml");
         Files.writeString(xmlFile, xml);
 
-        try (var sequences = DATA.read(xmlFile)) {
+        try (var sequences = DATA.readSequences(xmlFile)) {
             List<TrainingSequence<String>> actual = sequences.toList();
 
             assertEquals(2, actual.size());
@@ -708,9 +876,9 @@ class XmlTrainingDataTest {
     }
 
     @Test
-    void read_iteratorExhausted() {
+    void readSequences_iteratorExhausted() {
         try (var sequences = DATA
-                .read(new ByteArrayInputStream(READ__SINGLE_RECORD_XML.getBytes(StandardCharsets.UTF_8)))) {
+                .readSequences(new ByteArrayInputStream(READ__SINGLE_RECORD_XML.getBytes(StandardCharsets.UTF_8)))) {
             Iterator<TrainingSequence<String>> actual = sequences.iterator();
 
             assertBrownFox(actual.next());
@@ -721,8 +889,8 @@ class XmlTrainingDataTest {
 
     @ParameterizedTest
     @ValueSource(strings = {READ__MULTIPLE_RECORDS_XML, READ__MULTIPLE_RECORDS_SCHEMA_XML})
-    void read_multipleRecord(String xml) {
-        try (var sequences = DATA.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
+    void readSequences_multipleRecord(String xml) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             List<TrainingSequence<String>> actual = sequences.toList();
 
             assertEquals(2, actual.size());
@@ -733,32 +901,20 @@ class XmlTrainingDataTest {
 
     @ParameterizedTest
     @ValueSource(strings = {READ__NO_RECORDS_XML, READ__NO_RECORDS_SCHEMA_XML})
-    void read_noRecords(String xml) {
-        try (var sequences = DATA.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
+    void readSequences_noRecords(String xml) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             assertTrue(sequences.findAny().isEmpty());
         }
     }
 
     @ParameterizedTest
     @ValueSource(strings = {READ__SINGLE_RECORD_XML, READ__SINGLE_RECORD_SCHEMA_XML})
-    void read_singleRecord(String xml) {
-        try (var sequences = DATA.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
+    void readSequences_singleRecord(String xml) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
             List<TrainingSequence<String>> actual = sequences.toList();
 
             assertEquals(1, actual.size());
             assertBrownFox(actual.getFirst());
-        }
-    }
-
-    private static List<TrainingSequence<String>> readAll(InputStream input) {
-        try (var sequences = DATA.read(input)) {
-            return sequences.toList();
-        }
-    }
-
-    private static List<TrainingSequence<String>> readAll(XmlTrainingData<String> data, String xml) {
-        try (var sequences = data.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))) {
-            return sequences.toList();
         }
     }
 }

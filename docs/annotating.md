@@ -377,7 +377,8 @@ crf review --input reviewed.xml --output reviewed-2.xml --model pos-model.crf --
 ```
 
 Sequences before the start are written as stored, which keeps the corrections
-from the first run. A number beyond the last sequence is an error.
+from the first run. The number counts skipped sequences too, and a number beyond
+the last sequence is an error.
 
 The model's tokenizer must split each sequence into its stored tokens, or the
 stored tags cannot be scored. When any sequence splits differently, `crf review`

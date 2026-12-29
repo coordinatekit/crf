@@ -21,9 +21,10 @@ import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
-import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
+import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jline.terminal.Terminal;
@@ -53,6 +54,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeLines;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProvenance;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -62,12 +64,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TrainingDataFormatTest {
     /** A line format that can also read provenance, but cannot write it. */
     private static final class ProvenanceReadingLineFormat
-            implements TrainingDataProvenanceReader, TrainingDataSequencer<String>, TrainingDataStreamer<String> {
+            implements TrainingDataProvenanceReader, TrainingDataReader<String>, TrainingDataStreamer<String> {
         private final LineTrainingData lines = new LineTrainingData();
 
         @Override
-        public Stream<TrainingSequence<String>> read(InputStream input) throws IOException {
-            return lines.read(input);
+        public Stream<TrainingEntry<String>> readEntries(InputStream input) throws IOException {
+            return lines.readEntries(input);
         }
 
         @Override
@@ -76,28 +78,28 @@ class TrainingDataFormatTest {
         }
 
         @Override
-        public TrainingSequenceWriter<String> writer(OutputStream output) throws IOException {
+        public TrainingEntryWriter<String> writer(OutputStream output) throws IOException {
             return lines.writer(output);
         }
     }
 
     /** A line format that can also write provenance, but cannot read it. */
-    private static final class ProvenanceWritingLineFormat implements TrainingDataProvenanceWriter<String>,
-            TrainingDataSequencer<String>, TrainingDataStreamer<String> {
+    private static final class ProvenanceWritingLineFormat
+            implements TrainingDataProvenanceWriter<String>, TrainingDataReader<String>, TrainingDataStreamer<String> {
         private final LineTrainingData lines = new LineTrainingData();
 
         @Override
-        public Stream<TrainingSequence<String>> read(InputStream input) throws IOException {
-            return lines.read(input);
+        public Stream<TrainingEntry<String>> readEntries(InputStream input) throws IOException {
+            return lines.readEntries(input);
         }
 
         @Override
-        public TrainingSequenceWriter<String> writer(OutputStream output) throws IOException {
+        public TrainingEntryWriter<String> writer(OutputStream output) throws IOException {
             return lines.writer(output);
         }
 
         @Override
-        public TrainingSequenceWriter<String> writer(OutputStream output, Provenance provenance) {
+        public TrainingEntryWriter<String> writer(OutputStream output, Provenance provenance) {
             throw new AssertionError("no provenance is read, so none should be written");
         }
     }
@@ -160,7 +162,7 @@ class TrainingDataFormatTest {
             Annotator.<String>builder()
                     .tagProvider(TAG_PROVIDER)
                     .trainingDataAppender(lines)
-                    .trainingDataSequencer(lines)
+                    .trainingDataReader(lines)
                     .taggingInterface(tagging)
                     .terminal(terminal)
                     .tokenizer(new PunctuationTokenizer())
@@ -198,7 +200,7 @@ class TrainingDataFormatTest {
             IllegalStateException exception = assertThrows(IllegalStateException.class, builder::build);
 
             // ASSERT //
-            assertMessageContains(exception, "trainingDataSequencer can read provenance");
+            assertMessageContains(exception, "trainingDataReader can read provenance");
         }
     }
 
@@ -217,7 +219,7 @@ class TrainingDataFormatTest {
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
-            reviewerBuilder(tagging, terminal).trainingDataSequencer(xml)
+            reviewerBuilder(tagging, terminal).trainingDataReader(xml)
                     .trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
                     .build()
                     .review(inputFile, outputFile);
@@ -281,7 +283,7 @@ class TrainingDataFormatTest {
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
-            reviewerBuilder(tagging, terminal).trainingDataSequencer(new LineTrainingData())
+            reviewerBuilder(tagging, terminal).trainingDataReader(new LineTrainingData())
                     .trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
                     .build()
                     .review(inputFile, outputFile);
@@ -301,15 +303,15 @@ class TrainingDataFormatTest {
         Path inputFile = Files.createFile(tempDirectory.resolve("input.lines"));
         Path outputFile = tempDirectory.resolve("output.lines");
         // A list-backed stream knows its size, so Stream.count() would not parse any of it.
-        TrainingDataSequencer<String> sized = input -> Stream.of("the", "malformed").toList().stream().map(entry -> {
+        TrainingDataReader<String> sized = input -> Stream.of("the", "malformed").toList().stream().map(entry -> {
             if (entry.equals("malformed")) {
                 throw new InvalidTrainingDataException("The entry is malformed.");
             }
-            return words(List.of(entry), List.of("DT"));
+            return tagged(words(List.of(entry), List.of("DT")));
         });
 
         try (Terminal terminal = quietTerminal()) {
-            RetokenizeReviewer<String> reviewer = reviewerBuilder(scripted(), terminal).trainingDataSequencer(sized)
+            RetokenizeReviewer<String> reviewer = reviewerBuilder(scripted(), terminal).trainingDataReader(sized)
                     .trainingDataStreamer(new LineTrainingData())
                     .build();
 
@@ -334,7 +336,7 @@ class TrainingDataFormatTest {
         // ACT //
         try (Terminal terminal = quietTerminal()) {
             reviewerBuilder(tagging, terminal).trainingData(xml)
-                    .trainingDataSequencer(xml::read)
+                    .trainingDataReader(xml::readEntries)
                     .trainingDataStreamer(new LineTrainingData())
                     .build()
                     .review(inputFile, outputFile);
@@ -407,7 +409,7 @@ class TrainingDataFormatTest {
 
         // ACT //
         try (Terminal terminal = quietTerminal()) {
-            reviewerBuilder(tagging, terminal).trainingDataSequencer(xml::read)
+            reviewerBuilder(tagging, terminal).trainingDataReader(xml::readEntries)
                     .trainingDataStreamer(new LineTrainingData())
                     .build()
                     .review(inputFile, outputFile);

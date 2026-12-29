@@ -119,6 +119,21 @@ class AlignmentDetectorTest {
             </crf:Collection>
             """;
     // language=XML
+    private static final String SKIPPED_XML = """
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                <crf:SkippedSequence>123 Main St N/A</crf:SkippedSequence>
+                <crf:Sequence>
+                    <Adjective>Brown</Adjective>
+                    <crf:Excluded> </crf:Excluded>
+                    <Noun>Fox</Noun>
+                </crf:Sequence>
+                <crf:SkippedSequence/>
+                <crf:Sequence>
+                    <Noun>New York</Noun>
+                </crf:Sequence>
+            </crf:Collection>
+            """;
+    // language=XML
     private static final String SPLIT_XML = """
             <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
                 <crf:Sequence>
@@ -303,10 +318,10 @@ class AlignmentDetectorTest {
                         "tokenizer must not be null"
                 ),
                 new ExceptionCase(
-                        "nullSequencer",
+                        "nullReader",
                         () -> new AlignmentDetector<>(new WhitespaceTokenizer(), null),
                         NullPointerException.class,
-                        "sequencer must not be null"
+                        "reader must not be null"
                 ),
                 new ExceptionCase(
                         "nullStrategy",
@@ -413,6 +428,27 @@ class AlignmentDetectorTest {
         }
         assertEquals(List.of(0, 1), sequences.stream().map(SequenceAlignment::sequenceIndex).toList());
         assertEquals(AlignmentStatus.ALIGNED, sequences.getFirst().status());
+    }
+
+    @Test
+    void detectStreaming__untaggedEntry__advancesIndexWithoutCounting() throws IOException {
+        // ARRANGE //
+        Path file = write("skipped.xml", SKIPPED_XML);
+
+        // ACT //
+        AlignmentReport<String> report = detector.detectStreaming(file);
+
+        // ASSERT //
+        AlignmentSummary summary = report.summary();
+        assertEquals(2, summary.total());
+        assertEquals(1, summary.aligned());
+        assertEquals(1, summary.misaligned());
+        try (Stream<SequenceAlignment<String>> stream = report.sequences()) {
+            assertEquals(List.of(1, 3), stream.map(SequenceAlignment::sequenceIndex).toList());
+        }
+        try (Stream<SequenceAlignment<String>> stream = report.misaligned()) {
+            assertEquals(List.of(3), stream.map(SequenceAlignment::sequenceIndex).toList());
+        }
     }
 
     @Test

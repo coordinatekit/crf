@@ -53,7 +53,7 @@ Annotator<String> annotator = Annotator.<String>builder()
 ```
 
 A retokenize run can read one format and write another. Here `lineFormat` stands
-for an application's own `TrainingDataSequencer`, and the output is XML:
+for an application's own `TrainingDataReader`, and the output is XML:
 
 ```java
 RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
@@ -61,7 +61,7 @@ RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
         .taggingInterface(taggingInterface)
         .terminal(terminal)
         .tokenizer(tokenizer)
-        .trainingDataSequencer(lineFormat)
+        .trainingDataReader(lineFormat)
         .trainingDataStreamer(new XmlTrainingData<>(tagProvider))
         .build();
 ```
@@ -69,7 +69,7 @@ RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
 A retokenize run carries provenance over when the input format can read it, as
 `XmlTrainingData` can. The output format must then be able to write it, or
 `build()` fails. To drop provenance instead, pass a method reference such as
-`xml::read` as the sequencer.
+`xml::readEntries` as the reader.
 
 A format that uses a tag provider must be given the same one as the builder. To
 have a file it cannot use reported as one line, a format throws an exception that
@@ -98,8 +98,9 @@ flags its sequence and one scoring `0.80` does not. Set another value with
 `threshold`.
 
 The last argument of `review` is the 1-based number of the first sequence to
-review. Earlier sequences are written as stored. After an exit, the closing
-message gives the number to start at when reviewing the output file.
+review. Skipped sequences count toward that number. Earlier sequences are written
+as stored. After an exit, the closing message gives the number to start at when
+reviewing the output file.
 
 The tagger must accept the text of every stored sequence and split it into the
 stored tokens. Every sequence is checked, including those before the start, and

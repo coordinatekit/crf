@@ -24,6 +24,7 @@ import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
@@ -54,7 +55,7 @@ final class TrainingSequenceFixtures {
     }
 
     static void assertContainsBrownFoxThenLazyDog(Path file, XmlTrainingData<String> data) throws IOException {
-        try (var sequences = data.read(file)) {
+        try (var sequences = data.readSequences(file)) {
             List<TrainingSequence<String>> actual = sequences.toList();
             assertEquals(2, actual.size());
             assertBrownFox(actual.get(0));
@@ -87,6 +88,12 @@ final class TrainingSequenceFixtures {
     static TrainingSequence<String> brownFoxWithExcluded() {
         return TrainingSequence
                 .ofSegments(List.of(token("Adjective", "Brown"), excluded(" "), token("Noun", "Fox"), excluded("!")));
+    }
+
+    /** Renders each entry as its kind and surface, since entries have identity equality. */
+    static List<String> describe(Stream<TrainingEntry<String>> entries) {
+        return entries.map(entry -> (entry.sequence().isPresent() ? "tagged:" : "untagged:") + entry.surface())
+                .toList();
     }
 
     static String emptyTagProviderMessage(Class<?> providerType) {

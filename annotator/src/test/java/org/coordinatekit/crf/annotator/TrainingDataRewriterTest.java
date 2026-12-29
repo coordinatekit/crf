@@ -19,9 +19,10 @@ import org.coordinatekit.crf.annotator.TrainingDataRewriter.Outcome;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
-import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
+import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.Nullable;
@@ -45,6 +46,8 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeInput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeLines;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProvenance;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -55,11 +58,11 @@ class TrainingDataRewriterTest {
         // ARRANGE //
         Path inputFile = Files.createFile(tempDirectory.resolve("input.lines"));
         // A list-backed stream knows its size, so Stream.count() would not parse any of it.
-        TrainingDataSequencer<String> sized = input -> Stream.of("the", "malformed").toList().stream().map(entry -> {
+        TrainingDataReader<String> sized = input -> Stream.of("the", "malformed").toList().stream().map(entry -> {
             if (entry.equals("malformed")) {
                 throw new InvalidTrainingDataException("The entry is malformed.");
             }
-            return words(List.of(entry), List.of("DT"));
+            return tagged(words(List.of(entry), List.of("DT")));
         });
         TrainingDataRewriter<String> rewriter = new TrainingDataRewriter<>(sized, new LineTrainingData());
 
@@ -71,6 +74,18 @@ class TrainingDataRewriterTest {
 
         // ASSERT //
         assertEquals("The entry is malformed.", exception.getMessage());
+    }
+
+    @Test
+    void count__includesUntaggedEntries(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeMixedLines(tempDirectory);
+
+        // ACT //
+        int count = lineRewriter().count(inputFile);
+
+        // ASSERT //
+        assertEquals(6, count);
     }
 
     @Test
@@ -118,14 +133,14 @@ class TrainingDataRewriterTest {
     }
 
     @Test
-    void readProvenance__sequencerCannotReadIt(@TempDir Path tempDirectory) throws Exception {
+    void readProvenance__readerCannotReadIt(@TempDir Path tempDirectory) throws Exception {
         // ARRANGE //
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
         writeWithProvenance(xml, inputFile, words(List.of("first"), List.of("NN")));
 
         // A lambda exposes only the reading role, which hides the provenance support of xml itself.
-        TrainingDataRewriter<String> rewriter = new TrainingDataRewriter<>(input -> xml.read(input), xml);
+        TrainingDataRewriter<String> rewriter = new TrainingDataRewriter<>(input -> xml.readEntries(input), xml);
 
         // ACT //
         Provenance actual = rewriter.readProvenance(inputFile);
@@ -201,7 +216,7 @@ class TrainingDataRewriterTest {
         Path inputFile = writeThreeLines(tempDirectory);
         Path outputFile = tempDirectory.resolve("output.lines");
         List<String> calls = new ArrayList<>();
-        TrainingDataStreamer<String> recording = output -> new TrainingSequenceWriter<>() {
+        TrainingDataStreamer<String> recording = output -> new TrainingEntryWriter<>() {
             @Override
             public void close() {}
 
@@ -211,8 +226,8 @@ class TrainingDataRewriterTest {
             }
 
             @Override
-            public void write(TrainingSequence<String> sequence) {
-                calls.add("write " + sequence.surface());
+            public void write(TrainingEntry<String> entry) {
+                calls.add("write " + entry.surface());
             }
         };
 
@@ -347,6 +362,44 @@ class TrainingDataRewriterTest {
         assertEquals(List.of("first"), surfacesOf(readOutput(outputFile)));
     }
 
+    record RewriteUntaggedEntriesParameters(
+            String name,
+            int stopIndex,
+            List<Integer> expectedIndexes,
+            int expectedCopied
+    ) {}
+
+    static Stream<RewriteUntaggedEntriesParameters> rewrite__writesUntaggedEntriesThroughInPlace() {
+        return Stream.of(
+                new RewriteUntaggedEntriesParameters("never_stopped", -1, List.of(1, 3, 5), 0),
+                // Untagged entries sit both before and after the stop, and none of them counts as copied.
+                new RewriteUntaggedEntriesParameters("stopped_at_the_first_sequence", 1, List.of(1), 2)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void rewrite__writesUntaggedEntriesThroughInPlace(
+            RewriteUntaggedEntriesParameters parameters,
+            @TempDir Path tempDirectory
+    ) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeMixedLines(tempDirectory);
+        Path outputFile = tempDirectory.resolve("output.lines");
+        List<Integer> indexes = new ArrayList<>();
+
+        // ACT //
+        int copied = lineRewriter().rewrite(inputFile, outputFile, null, (index, sequence) -> {
+            indexes.add(index);
+            return index == parameters.stopIndex() ? Outcome.stop(sequence) : Outcome.proceed(sequence);
+        });
+
+        // ASSERT //
+        assertEquals(parameters.expectedIndexes(), indexes);
+        assertEquals(parameters.expectedCopied(), copied);
+        assertEquals(Files.readString(inputFile), Files.readString(outputFile));
+    }
+
     private static List<String> surfacesOf(List<TrainingSequence<String>> sequences) {
         return sequences.stream().map(TrainingSequence::surface).toList();
     }
@@ -392,6 +445,20 @@ class TrainingDataRewriterTest {
 
         // ASSERT //
         assertEquals(parameters.expectedMessagePrefix() + outputFile, exception.getMessage());
+    }
+
+    private static Path writeMixedLines(Path tempDirectory) throws IOException {
+        Path file = tempDirectory.resolve("input.lines");
+        LineTrainingData lines = new LineTrainingData();
+        try (var writer = lines.appendingWriter(file)) {
+            writer.write(untagged("123 Main St N/A"));
+            writer.write(tagged(words(List.of("first"), List.of("DT"))));
+            writer.write(untagged("  "));
+            writer.write(tagged(words(List.of("second"), List.of("DT"))));
+            writer.write(untagged(""));
+            writer.write(tagged(words(List.of("third"), List.of("DT"))));
+        }
+        return file;
     }
 
     private static Path writeThreeLines(Path directory) throws IOException {

@@ -42,6 +42,8 @@ import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertBrownFox;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertLazySleepingDog;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertMessageContains;
@@ -155,7 +157,26 @@ class XmlTrainingDataValidationTest {
             </crf:Collection>
             """;
 
-    // A tag element directly under the root, where the structure permits only crf:Sequence.
+    // A skipped entry inside a sequence, where the structure permits only tags and crf:Excluded.
+    // language=XML
+    private static final String INVALID__SKIPPED_SEQUENCE_INSIDE_SEQUENCE = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:Sequence><crf:SkippedSequence>Brown</crf:SkippedSequence></crf:Sequence>
+            </crf:Collection>
+            """;
+
+    // A tag element inside a skipped entry, which holds text alone.
+    // language=XML
+    private static final String INVALID__SKIPPED_SEQUENCE_WITH_CHILD = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data" xmlns="https://example.org/tags">
+                <crf:SkippedSequence><Adjective>Brown</Adjective></crf:SkippedSequence>
+            </crf:Collection>
+            """;
+
+    // A tag element directly under the root, where the structure permits only crf:Sequence and
+    // crf:SkippedSequence after the optional crf:Provenance header.
     // language=XML
     private static final String INVALID__TAG_UNDER_ROOT = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -298,10 +319,10 @@ class XmlTrainingDataValidationTest {
         XmlTrainingData<String> data = configuredData();
         Path file = temporaryDirectory.resolve("training.xml");
         try (var writer = data.appendingWriter(file)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
         try (var writer = data.appendingWriter(file)) {
-            writer.write(lazySleepingDog());
+            writer.write(tagged(lazySleepingDog()));
         }
 
         // ACT & ASSERT //
@@ -320,7 +341,7 @@ class XmlTrainingDataValidationTest {
         );
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (var writer = data.writer(output)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ACT //
@@ -343,7 +364,7 @@ class XmlTrainingDataValidationTest {
                 .build();
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (var writer = data.writer(output, provenance)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ACT & ASSERT //
@@ -429,6 +450,18 @@ class XmlTrainingDataValidationTest {
                         XmlTrainingDataValidationTest::configuredData,
                         INVALID__EXCLUDED_WITH_CHILD,
                         "Excluded"
+                ),
+                new InvalidDocumentParameters(
+                        "skipped_sequence_with_child",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__SKIPPED_SEQUENCE_WITH_CHILD,
+                        "SkippedSequence"
+                ),
+                new InvalidDocumentParameters(
+                        "skipped_sequence_inside_sequence",
+                        XmlTrainingDataValidationTest::configuredData,
+                        INVALID__SKIPPED_SEQUENCE_INSIDE_SEQUENCE,
+                        "SkippedSequence"
                 ),
                 new InvalidDocumentParameters(
                         "provenance_after_sequence",
@@ -689,9 +722,9 @@ class XmlTrainingDataValidationTest {
         XmlTrainingData<String> data = parameters.data().get();
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try (var writer = data.writer(output)) {
-            writer.write(brownFox());
-            writer.write(lazySleepingDog());
-            writer.write(brownFoxWithExcluded());
+            writer.write(tagged(brownFox()));
+            writer.write(tagged(lazySleepingDog()));
+            writer.write(tagged(brownFoxWithExcluded()));
         }
         String emitted = output.toString(StandardCharsets.UTF_8);
 
@@ -708,12 +741,50 @@ class XmlTrainingDataValidationTest {
             );
         }
         assertDoesNotThrow(() -> data.validate(inputStream(emitted)));
-        try (var sequences = data.read(inputStream(emitted))) {
+        try (var sequences = data.readSequences(inputStream(emitted))) {
             List<TrainingSequence<String>> actual = sequences.toList();
             assertEquals(3, actual.size());
             assertBrownFox(actual.get(0));
             assertLazySleepingDog(actual.get(1));
             assertBrownFox(actual.get(2));
         }
+    }
+
+    record WrittenMixedDocumentParameters(String name, XmlTrainingDataConfiguration configuration) {}
+
+    static Stream<WrittenMixedDocumentParameters> validate__writtenMixedDocumentValidates() {
+        return Stream.of(
+                new WrittenMixedDocumentParameters("defaults", XmlTrainingDataConfiguration.defaults()),
+                new WrittenMixedDocumentParameters(
+                        "target_namespace",
+                        XmlTrainingDataConfiguration.builder().targetNamespace(TAGS_NAMESPACE).build()
+                ),
+                new WrittenMixedDocumentParameters(
+                        "custom_root",
+                        XmlTrainingDataConfiguration.builder().rootElementName("AddressCollection").build()
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void validate__writtenMixedDocumentValidates(WrittenMixedDocumentParameters parameters) throws IOException {
+        // ARRANGE //
+        XmlTrainingData<String> data = new XmlTrainingData<>(
+                new StringTagProvider(Set.of("Adjective", "Noun"), "Noun"),
+                parameters.configuration()
+        );
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (var writer = data.writer(output)) {
+            writer.write(untagged("123 Main St N/A"));
+            writer.write(tagged(brownFox()));
+            writer.write(untagged(""));
+            writer.write(tagged(lazySleepingDog()));
+            writer.write(untagged("  "));
+        }
+        String emitted = output.toString(StandardCharsets.UTF_8);
+
+        // ACT & ASSERT //
+        assertDoesNotThrow(() -> data.validate(inputStream(emitted)));
     }
 }

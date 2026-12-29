@@ -71,6 +71,13 @@
         </xs:complexType>
     </xs:element>
 
+    <xs:element name="SkippedSequence" type="xs:string">
+        <xs:annotation>
+            <xs:documentation>Text with no tags, kept in its position among the sequences; whitespace is
+                preserved. Training ignores it.</xs:documentation>
+        </xs:annotation>
+    </xs:element>
+
     <!-- The header elements are declared locally, not globally, so none of them can serve as a
          document root or collide with a custom root element name. -->
     <xs:complexType name="ProvenanceType">
@@ -109,12 +116,15 @@
     <xs:element name="Collection">
         <xs:annotation>
             <xs:documentation>The document root: an optional provenance header followed by a collection
-                of sequences.</xs:documentation>
+                of sequences, tagged and skipped in any order.</xs:documentation>
         </xs:annotation>
         <xs:complexType>
             <xs:sequence>
                 <xs:element name="Provenance" type="crf:ProvenanceType" minOccurs="0"/>
-                <xs:element ref="crf:Sequence" minOccurs="0" maxOccurs="unbounded"/>
+                <xs:choice minOccurs="0" maxOccurs="unbounded">
+                    <xs:element ref="crf:Sequence"/>
+                    <xs:element ref="crf:SkippedSequence"/>
+                </xs:choice>
             </xs:sequence>
         </xs:complexType>
     </xs:element>

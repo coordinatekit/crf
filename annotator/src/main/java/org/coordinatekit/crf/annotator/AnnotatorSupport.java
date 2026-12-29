@@ -26,7 +26,7 @@ import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
 import org.coordinatekit.crf.core.preprocessing.Segment;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
@@ -98,19 +98,18 @@ final class AnnotatorSupport {
     }
 
     /**
-     * Checks that a sequencer which reads provenance is paired with a streamer which writes it.
+     * Checks that a reader which reads provenance is paired with a streamer which writes it.
      *
-     * @param sequencer the sequencer that reads the input file
+     * @param reader the reader that reads the input file
      * @param streamer the streamer that writes the output file
-     * @throws IllegalStateException if the sequencer is a {@link TrainingDataProvenanceReader} and the
+     * @throws IllegalStateException if the reader is a {@link TrainingDataProvenanceReader} and the
      *         streamer is not a {@link TrainingDataProvenanceWriter}
      */
-    static void requireProvenanceWriter(TrainingDataSequencer<?> sequencer, TrainingDataStreamer<?> streamer) {
-        if (sequencer instanceof TrainingDataProvenanceReader
-                && !(streamer instanceof TrainingDataProvenanceWriter<?>)) {
+    static void requireProvenanceWriter(TrainingDataReader<?> reader, TrainingDataStreamer<?> streamer) {
+        if (reader instanceof TrainingDataProvenanceReader && !(streamer instanceof TrainingDataProvenanceWriter<?>)) {
             throw new IllegalStateException(
-                    "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
-                            + " method reference such as `format::read` as the sequencer to drop provenance"
+                    "trainingDataReader can read provenance, but trainingDataStreamer cannot write it; pass a"
+                            + " method reference such as `format::readEntries` as the reader to drop provenance"
             );
         }
     }
