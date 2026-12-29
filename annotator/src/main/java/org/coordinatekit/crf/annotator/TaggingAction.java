@@ -72,6 +72,10 @@ public final class TaggingAction<T extends Comparable<T>> {
     /**
      * Returns the action that gives one token a different tag.
      *
+     * <p>
+     * Choosing the token's current tag changes nothing and adds nothing to undo. The sequence is
+     * presented again.
+     *
      * @param position the zero-based position of the token
      * @param tag the tag to give it
      * @param <T> the tag type
@@ -158,6 +162,9 @@ public final class TaggingAction<T extends Comparable<T>> {
 
     /**
      * Returns the action that reverts the most recent change to the sequence.
+     *
+     * <p>
+     * When there is no change to revert, the action does nothing and the sequence is presented again.
      *
      * @param <T> the tag type
      * @return the undo action

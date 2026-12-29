@@ -827,7 +827,11 @@ class TerminalTaggingInterfaceTest {
             AnnotatorSequence<PartOfSpeech> sequence,
             Consumer<TerminalTaggingInterface.Builder<PartOfSpeech>> customize
     ) throws Exception {
-        return runOnTerminal(input, customize, ui -> presentToDecision(ui, sequence));
+        return runOnTerminal(
+                input,
+                customize,
+                ui -> presentToDecision(ui, sequence, new PartOfSpeechTagProvider().tags())
+        );
     }
 
     /**
@@ -863,7 +867,7 @@ class TerminalTaggingInterfaceTest {
         return runOnTerminal(input, builder -> builder.maxTokenDisplayWidth(30), ui -> {
             Answer<PartOfSpeech> result = null;
             for (AnnotatorSequence<PartOfSpeech> sequence : sequences) {
-                result = presentToDecision(ui, sequence);
+                result = presentToDecision(ui, sequence, new PartOfSpeechTagProvider().tags());
             }
             assertNotNull(result, "runSequences requires at least one sequence");
             return result;

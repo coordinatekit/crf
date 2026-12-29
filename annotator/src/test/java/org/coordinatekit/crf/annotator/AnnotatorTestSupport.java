@@ -384,9 +384,11 @@ public final class AnnotatorTestSupport {
      */
     public static <T extends Comparable<T>> Answer<T> presentToDecision(
             TaggingInterface<T> taggingInterface,
-            AnnotatorSequence<T> sequence
+            AnnotatorSequence<T> sequence,
+            Set<T> definedTags
     ) {
-        SequencePresenter.Decision<T> decision = new SequencePresenter<>(taggingInterface, sequence).present();
+        SequencePresenter.Decision<T> decision = new SequencePresenter<>(taggingInterface, sequence, definedTags)
+                .present();
         Choice choice = switch (decision.outcome()) {
             case ACCEPT -> Choice.ACCEPT;
             case EXIT -> Choice.EXIT;

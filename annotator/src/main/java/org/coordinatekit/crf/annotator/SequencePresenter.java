@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Presents one sequence until the user accepts it, skips it, or exits, applying every other
@@ -57,11 +58,13 @@ final class SequencePresenter<T extends Comparable<T>> {
         ACCEPT, EXIT, SKIP
     }
 
+    private final Set<T> definedTags;
     private AnnotatorSequence<T> sequence;
     private final TaggingInterface<T> taggingInterface;
     private final Deque<AnnotatorSequence<T>> undoStack = new ArrayDeque<>();
 
-    SequencePresenter(TaggingInterface<T> taggingInterface, AnnotatorSequence<T> sequence) {
+    SequencePresenter(TaggingInterface<T> taggingInterface, AnnotatorSequence<T> sequence, Set<T> definedTags) {
+        this.definedTags = Objects.requireNonNull(definedTags, "definedTags must not be null");
         this.sequence = Objects.requireNonNull(sequence, "sequence must not be null");
         this.taggingInterface = Objects.requireNonNull(taggingInterface, "taggingInterface must not be null");
     }
@@ -88,6 +91,19 @@ final class SequencePresenter<T extends Comparable<T>> {
     }
 
     private void changeTag(int position, T tag) {
+        int tokenCount = sequence.tokens().size();
+        if (position >= tokenCount) {
+            throw new IllegalArgumentException(
+                    "the tagging interface returned a change tag action for a position past the last token, position: "
+                            + position + ", tag: " + tag + ", tokens: " + tokenCount
+            );
+        }
+        if (!definedTags.contains(tag)) {
+            throw new IllegalArgumentException(
+                    "the tagging interface returned a change tag action with a tag the tag provider does not define, "
+                            + "position: " + position + ", tag: " + tag
+            );
+        }
         List<T> tags = new ArrayList<>(sequence.currentTags());
         T previousTag = tags.set(position, tag);
         if (!tag.equals(previousTag)) {
@@ -101,8 +117,8 @@ final class SequencePresenter<T extends Comparable<T>> {
      * Exceptions from the tagging interface propagate unchanged.
      *
      * @return how the user finished
-     * @throws IndexOutOfBoundsException if the interface changes the tag of a position past the last
-     *         token
+     * @throws IllegalArgumentException if the interface changes the tag of a position past the last
+     *         token, or gives a token a tag that is not defined
      * @throws NullPointerException if the interface returns no action
      */
     Decision<T> present() {

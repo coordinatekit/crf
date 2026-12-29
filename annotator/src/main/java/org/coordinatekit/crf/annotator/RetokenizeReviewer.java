@@ -519,7 +519,12 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                 .verboseFeatures(verboseFeatures)
                 .build();
 
-        return new Presentation<>(tokenization, new SequencePresenter<>(taggingInterface, displaySequence).present());
+        SequencePresenter.Decision<T> decision = new SequencePresenter<>(
+                taggingInterface,
+                displaySequence,
+                tagProvider.tags()
+        ).present();
+        return new Presentation<>(tokenization, decision);
     }
 
     /**
@@ -544,6 +549,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * @param inputFile the training data file to review
      * @param outputFile the training data file to write the corrected dataset to; must be absent or
      *        empty and must differ from {@code inputFile}
+     * @throws IllegalArgumentException if the tagging interface changes the tag of a position past the
+     *         last token, or to a tag that the tag provider does not define
      * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
      *         path, or {@code outputFile} already exists and is non-empty
      * @throws IOException if the input cannot be opened or closed, or the output cannot be checked or

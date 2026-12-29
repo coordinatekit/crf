@@ -25,6 +25,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
@@ -126,7 +127,11 @@ class SequencePresenterTest {
     void present(PresentParameters parameters) {
         // ARRANGE //
         ActionsTaggingInterface taggingInterface = new ActionsTaggingInterface(parameters.actions());
-        SequencePresenter<String> presenter = new SequencePresenter<>(taggingInterface, sequence());
+        SequencePresenter<String> presenter = new SequencePresenter<>(
+                taggingInterface,
+                sequence(),
+                TAG_PROVIDER.tags()
+        );
 
         // ACT //
         SequencePresenter.Decision<String> decision = presenter.present();
@@ -149,14 +154,38 @@ class SequencePresenterTest {
                         "position_past_last_token",
                         () -> new SequencePresenter<>(
                                 new ActionsTaggingInterface(List.of(changeTag(2, "DT"))),
-                                sequence()
+                                sequence(),
+                                TAG_PROVIDER.tags()
                         ).present(),
-                        IndexOutOfBoundsException.class,
-                        "Index 2 out of bounds for length 2"
+                        IllegalArgumentException.class,
+                        "the tagging interface returned a change tag action for a position past the last token, "
+                                + "position: 2, tag: DT, tokens: 2"
+                ),
+                new PresentExceptionParameters(
+                        "tag_not_defined",
+                        () -> new SequencePresenter<>(
+                                new ActionsTaggingInterface(List.of(changeTag(0, "JJ"))),
+                                sequence(),
+                                TAG_PROVIDER.tags()
+                        ).present(),
+                        IllegalArgumentException.class,
+                        "the tagging interface returned a change tag action with a tag the tag provider does not "
+                                + "define, position: 0, tag: JJ"
+                ),
+                new PresentExceptionParameters(
+                        "tag_among_token_choices_but_not_defined",
+                        () -> new SequencePresenter<>(
+                                new ActionsTaggingInterface(List.of(changeTag(0, "DT"))),
+                                sequence(),
+                                Set.of("NN")
+                        ).present(),
+                        IllegalArgumentException.class,
+                        "the tagging interface returned a change tag action with a tag the tag provider does not "
+                                + "define, position: 0, tag: DT"
                 ),
                 new PresentExceptionParameters(
                         "null_action",
-                        () -> new SequencePresenter<>(returning(null), sequence()).present(),
+                        () -> new SequencePresenter<>(returning(null), sequence(), TAG_PROVIDER.tags()).present(),
                         NullPointerException.class,
                         "the tagging interface returned no action"
                 )
@@ -181,7 +210,7 @@ class SequencePresenterTest {
         );
         SequencePresenter<String> presenter = new SequencePresenter<>(sequence -> {
             throw failure;
-        }, sequence());
+        }, sequence(), TAG_PROVIDER.tags());
 
         // ACT //
         Exception exception = assertThrows(AnnotatorTestSupport.ComponentInputException.class, presenter::present);

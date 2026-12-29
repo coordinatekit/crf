@@ -36,7 +36,9 @@ public interface TaggingInterface<T extends Comparable<T>> {
      *
      * <p>
      * A {@link TaggingAction#changeTag(int, Comparable) change tag} action must name the position of
-     * one of the sequence's {@link AnnotatorSequence#tokens() tokens}.
+     * one of the sequence's {@link AnnotatorSequence#tokens() tokens}, and a tag that is in the tag
+     * provider's {@link org.coordinatekit.crf.core.TagProvider#tags() tags}. The annotator and
+     * reviewers reject any other with {@link IllegalArgumentException}.
      *
      * @param sequence the sequence to present, carrying its current tags
      * @return the action, never {@code null}

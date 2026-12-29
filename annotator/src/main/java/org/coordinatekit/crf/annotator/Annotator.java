@@ -365,6 +365,8 @@ public final class Annotator<T extends Comparable<T>> {
      *
      * @param inputFile the file to read input lines from, UTF-8 encoded, one sequence per line
      * @param outputFile the training data file to append accepted sequences to
+     * @throws IllegalArgumentException if the tagging interface changes the tag of a position past the
+     *         last token, or to a tag that the tag provider does not define
      * @throws IOException if reading the input, reading the existing output, or writing the output
      *         fails
      * @throws InvalidInputFileException if the input is not valid UTF-8
@@ -492,8 +494,8 @@ public final class Annotator<T extends Comparable<T>> {
 
     /**
      * Processes a single input line: tokenizes it, skips it if its fingerprint is already in the
-     * output, otherwise presents it through the {@link TaggingInterface} and applies the user's action.
-     * Emits the resume message on first presentation if not already emitted.
+     * output, otherwise presents it through the {@link TaggingInterface} and writes the sequence if the
+     * user accepts it. Emits the resume message on first presentation if not already emitted.
      *
      * @param state the mutable per-call state tracking counters, seen hashes, and the writer
      * @param line the raw input line (blank lines are ignored)
@@ -549,7 +551,11 @@ public final class Annotator<T extends Comparable<T>> {
                 .verboseFeatures(verboseFeatures)
                 .build();
 
-        SequencePresenter.Decision<T> decision = new SequencePresenter<>(taggingInterface, displaySequence).present();
+        SequencePresenter.Decision<T> decision = new SequencePresenter<>(
+                taggingInterface,
+                displaySequence,
+                tagProvider.tags()
+        ).present();
 
         return switch (decision.outcome()) {
             case ACCEPT -> {

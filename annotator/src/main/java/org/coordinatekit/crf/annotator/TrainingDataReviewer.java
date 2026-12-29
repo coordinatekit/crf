@@ -201,9 +201,10 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         }
 
         /**
-         * Sets the tag provider. The reviewer reads its {@link TagProvider#tags()} set only to reject an
-         * empty tag set in {@link #build()}. The tags offered to the user come from the tagging interface,
-         * and decoding is up to the training data format.
+         * Sets the tag provider. The reviewer reads its {@link TagProvider#tags()} set to reject an empty
+         * set in {@link #build()} and to reject a change to a tag that the set does not hold. The tags
+         * offered to the user come from the tagging interface, and decoding is up to the training data
+         * format.
          *
          * @param tagProvider the tag provider
          * @return this builder
@@ -365,6 +366,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
     private final @Nullable FeatureExtractor featureExtractor;
     private final CrfTagger<T> tagger;
     private final TaggingInterface<T> taggingInterface;
+    private final TagProvider<T> tagProvider;
     private final Terminal terminal;
     private final double threshold;
     private final TrainingDataReader<T> trainingDataReader;
@@ -375,6 +377,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         this.featureExtractor = builder.featureExtractor;
         this.tagger = Objects.requireNonNull(builder.tagger, "tagger must be set");
         this.taggingInterface = Objects.requireNonNull(builder.taggingInterface, "taggingInterface must be set");
+        this.tagProvider = Objects.requireNonNull(builder.tagProvider, "tagProvider must be set");
         this.terminal = Objects.requireNonNull(builder.terminal, "terminal must be set");
         this.threshold = builder.threshold;
         this.trainingDataReader = Objects.requireNonNull(builder.trainingDataReader, "trainingDataReader must be set");
@@ -469,7 +472,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                 .features(extractDisplayFeatures(featureExtractor, taggedSequence))
                 .verboseFeatures(resolveVerboseFeatures(verboseFeatureExtractor, tagged, taggedSequence))
                 .build();
-        return new SequencePresenter<>(taggingInterface, displaySequence).present();
+        return new SequencePresenter<>(taggingInterface, displaySequence, tagProvider.tags()).present();
     }
 
     /**
@@ -498,7 +501,9 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      *        {@code inputFile}
      * @param startAt the 1-based number of the first sequence to review, counting untagged entries;
      *        earlier entries are written as stored
-     * @throws IllegalArgumentException if {@code startAt} is less than {@code 1}
+     * @throws IllegalArgumentException if {@code startAt} is less than {@code 1}, or if the tagging
+     *         interface changes the tag of a position past the last token, or to a tag that the tag
+     *         provider does not define
      * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
      *         path, {@code outputFile} already exists and is non-empty, or {@code startAt} is beyond
      *         the last entry; a {@code startAt} of {@code 1} is accepted for a file with no entries
