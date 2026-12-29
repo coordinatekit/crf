@@ -749,6 +749,46 @@ class XmlTrainingDataTest {
         );
     }
 
+    record ReadRejectsSequenceWithoutTokensParameters(String name, String element) {}
+
+    static Stream<ReadRejectsSequenceWithoutTokensParameters> readSequences__rejectsSequenceWithoutTokens() {
+        return Stream.of(
+                new ReadRejectsSequenceWithoutTokensParameters("self_closing_element", "<crf:Sequence/>"),
+                new ReadRejectsSequenceWithoutTokensParameters(
+                        "only_excluded_text",
+                        "<crf:Sequence><crf:Excluded>x</crf:Excluded></crf:Sequence>"
+                ),
+                new ReadRejectsSequenceWithoutTokensParameters(
+                        "only_whitespace_token",
+                        "<crf:Sequence><NN>  </NN></crf:Sequence>"
+                ),
+                new ReadRejectsSequenceWithoutTokensParameters(
+                        "closing_tag_on_later_line",
+                        "<crf:Sequence>\n\n</crf:Sequence>"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void readSequences__rejectsSequenceWithoutTokens(ReadRejectsSequenceWithoutTokensParameters parameters) {
+        // ARRANGE //
+        String xml = "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">\n"
+                + "<crf:Sequence><NN>dog</NN></crf:Sequence>\n" + parameters.element() + "</crf:Collection>";
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> readAll(DATA, xml)
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The training data has a Sequence with no tokens on line 3; it needs at least one.",
+                exception.getMessage()
+        );
+    }
+
     record ReadRejectsUnlistedTagParameters(String name, String xml, String expectedMessage) {}
 
     static Stream<ReadRejectsUnlistedTagParameters> readSequences__rejectsUnlistedTag() {

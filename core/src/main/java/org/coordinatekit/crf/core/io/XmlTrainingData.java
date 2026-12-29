@@ -113,6 +113,10 @@ import java.util.stream.StreamSupport;
  * empty tag set means the tags are inferred from the data, and every name is accepted.
  *
  * <p>
+ * A {@code <Sequence>} that yields no token, such as an empty element or one that holds only
+ * excluded text, also fails the read with {@link InvalidTrainingDataException}.
+ *
+ * <p>
  * When writing XML, the root element is configured by
  * {@link XmlTrainingDataConfiguration#rootElementName()} in the CRF schema namespace (defaulting to
  * {@code <crf:Collection>}). Each tagged entry is serialized as a single-line
@@ -301,12 +305,15 @@ public class XmlTrainingData<T extends Comparable<T>>
          * token is rejected when the tag set is non-empty and does not list its element name.
          *
          * @return the parsed training sequence
-         * @throws InvalidTrainingDataException if a token's element name is not a listed tag
+         * @throws InvalidTrainingDataException if a token's element name is not a listed tag, or the
+         *         sequence holds no tokens
          * @throws XMLStreamException if an error occurs while reading
          */
         private TrainingSequence<T> parseSequence() throws XMLStreamException {
             List<TrainingSegment<T>> segments = new ArrayList<>();
             int depth = 1;
+            // Taken before the loop, which moves the reader past the element.
+            int sequenceLineNumber = reader.getLocation().getLineNumber();
 
             while (reader.hasNext() && depth > 0) {
                 int event = reader.next();
@@ -344,6 +351,12 @@ public class XmlTrainingData<T extends Comparable<T>>
                 }
             }
 
+            if (segments.stream().noneMatch(segment -> segment.kind() == SegmentKind.TOKEN)) {
+                throw new InvalidTrainingDataException(
+                        "The training data has a " + SEQUENCE_ELEMENT_NAME + " with no tokens on line "
+                                + sequenceLineNumber + "; it needs at least one."
+                );
+            }
             return TrainingSequence.ofSegments(segments);
         }
 
