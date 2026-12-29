@@ -44,12 +44,15 @@ import javax.xml.transform.stream.StreamSource;
 import javax.xml.validation.Schema;
 import javax.xml.validation.SchemaFactory;
 import javax.xml.validation.Validator;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.CharConversionException;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.io.UnsupportedEncodingException;
 import java.nio.ByteBuffer;
@@ -242,6 +245,14 @@ public class XmlTrainingData<T extends Comparable<T>>
             // Warnings do not render a document invalid and are intentionally ignored.
         }
     }
+
+    /**
+     * What reading a document from start to end found.
+     *
+     * @param wholeEntries the number of entries whose end tag was reached
+     * @param damage the failure that stopped the reading, or {@code null} if the document is complete
+     */
+    private record DocumentScan(int wholeEntries, @Nullable XMLStreamException damage) {}
 
     /**
      * An iterator that lazily parses training entries from an XML stream.
@@ -483,6 +494,47 @@ public class XmlTrainingData<T extends Comparable<T>>
                     depth--;
                 }
             }
+        }
+    }
+
+    /**
+     * The first bytes of a stream, up to a fixed length.
+     */
+    private static final class LengthLimitedInputStream extends FilterInputStream {
+        private long remaining;
+
+        LengthLimitedInputStream(InputStream input, long length) {
+            super(input);
+            this.remaining = length;
+        }
+
+        @Override
+        public int available() throws IOException {
+            return (int) Math.min(super.available(), remaining);
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int next = super.read();
+            if (next >= 0) {
+                remaining--;
+            }
+            return next;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int count = super.read(buffer, offset, (int) Math.min(length, remaining));
+            if (count > 0) {
+                remaining -= count;
+            }
+            return count;
         }
     }
 
@@ -787,25 +839,31 @@ public class XmlTrainingData<T extends Comparable<T>>
         if (inputFailure != null) {
             throw inputFailure;
         }
-        return new InvalidTrainingDataException("Cannot append to '" + path + "': malformed XML.", exception);
+        Location location = exception.getLocation();
+        String linePart = location == null || location.getLineNumber() <= 0 ? ""
+                : " on line " + location.getLineNumber();
+        return new InvalidTrainingDataException(
+                "Cannot append to '" + path + "': malformed XML" + linePart + ".",
+                exception
+        );
     }
 
     /**
      * Opens a training entry writer that appends to the given file.
      *
      * <p>
-     * If the file is missing or empty, a fresh document with the configured root element is written. If
-     * the file already exists, its first start element is validated against the configured
-     * {@link XmlTrainingDataConfiguration#rootElementName() root local name} in the CRF schema
-     * namespace; an {@link InvalidTrainingDataException} is thrown without modifying the file if
-     * validation fails. A matching root close tag, if present, is dropped so subsequent writes append
-     * in the right position. A file that lacks a close tag, for example because a previous session
-     * crashed before {@link TrainingEntryWriter#close()} ran, is appended to in place.
+     * If the file is missing or empty, a fresh document with the configured root element is written. An
+     * existing file is first {@link #recover(Path) recovered}, which checks that its root is the
+     * configured {@link XmlTrainingDataConfiguration#rootElementName() root local name} in the CRF
+     * schema namespace and drops a partly written last entry. The root close tag is then dropped so
+     * subsequent writes append in the right position. An {@link InvalidTrainingDataException} is thrown
+     * without modifying the file if it cannot be recovered, or if it does not end with that close tag,
+     * as when the root is written with a default namespace or closes itself.
      *
      * <p>
      * The file is a valid XML document only after {@link TrainingEntryWriter#close()} returns. If the
      * JVM dies before {@code close} runs, the file will be missing a root close tag; passing it back to
-     * this method on the next session resumes appending.
+     * this method, or to {@link #recover(Path)}, completes it.
      *
      * <p>
      * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
@@ -815,20 +873,24 @@ public class XmlTrainingData<T extends Comparable<T>>
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new entries
      * @throws IOException if the file cannot be opened, read, or prepared for append
-     * @throws InvalidTrainingDataException if the existing file fails validation
+     * @throws InvalidTrainingDataException if the existing file cannot be recovered or appended to
      */
     @Override
     public TrainingEntryWriter<T> appendingWriter(Path output) throws IOException {
+        recover(output);
         if (isAbsentOrEmpty(output)) {
             return openNewFile(output);
         }
 
-        validateAppendable(output, configuration.rootElementName());
         try (FileChannel channel = FileChannel.open(output, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            long closeTagOffset = findLastCloseTagOffset(channel, closeTagNeedle);
-            if (closeTagOffset >= 0) {
-                channel.truncate(closeTagOffset);
+            long closeTagOffset = findLastOffset(channel, closeTagNeedle, channel.size());
+            if (closeTagOffset < 0) {
+                throw new InvalidTrainingDataException(
+                        "Cannot append to '" + output + "': expected it to end with </crf:"
+                                + configuration.rootElementName() + ">."
+                );
             }
+            channel.truncate(closeTagOffset);
         }
         OutputStream stream = Files.newOutputStream(output, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
         return openWriterClosingOnFailure(stream, null);
@@ -850,27 +912,90 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
     }
 
+    private static byte[] crfCloseTag(String localName) {
+        return ("</crf:" + localName + ">").getBytes(StandardCharsets.UTF_8);
+    }
+
     /**
-     * Locates the byte offset of the last configured root close tag occurrence in the file.
+     * Locates where the last close tag of a CRF element ends.
+     *
+     * @param channel the readable file channel to scan
+     * @param localName the local name of the element
+     * @return the byte offset just past the close tag, or {@code -1} if no close tag is found
+     * @throws IOException if reading from the channel fails
+     */
+    private static long findEndOfLast(FileChannel channel, String localName) throws IOException {
+        byte[] closeTag = crfCloseTag(localName);
+        long offset = findLastOffset(channel, closeTag, channel.size());
+        return offset < 0 ? -1 : offset + closeTag.length;
+    }
+
+    /**
+     * Locates where the root's opening tag ends in a file that holds no whole entry or header.
      *
      * <p>
-     * Scans the file from the tail in fixed-size chunks so memory usage is bounded regardless of file
-     * size. Chunks overlap by {@code needle.length - 1} bytes so a close tag straddling a chunk
+     * The tag is found only as this instance writes it. Cutting a file there must not drop a header, so
+     * a file whose next content could be the start of one is treated as having no such tag.
+     *
+     * @param path the file to read
+     * @return the byte offset just past the root's opening tag, or {@code -1} if the file cannot be cut
+     *         there
+     * @throws IOException if the file cannot be read
+     */
+    private long findEndOfRootTag(Path path) throws IOException {
+        // openDocumentBytes ends with a newline, which a killed run may not have written.
+        byte[] rootTag = Arrays.copyOf(openDocumentBytes, openDocumentBytes.length - 1);
+        byte[] header = ("<crf:" + PROVENANCE_ELEMENT_NAME).getBytes(StandardCharsets.UTF_8);
+        try (InputStream input = new BufferedInputStream(Files.newInputStream(path))) {
+            if (!Arrays.equals(input.readNBytes(rootTag.length), rootTag)) {
+                return -1;
+            }
+            int next = input.read();
+            while (next == ' ' || next == '\t' || next == '\r' || next == '\n') {
+                next = input.read();
+            }
+            int matched = 0;
+            while (matched < header.length && next == header[matched]) {
+                matched++;
+                next = input.read();
+            }
+            boolean startsHeader = matched > 0 && (matched == header.length || next < 0);
+            return startsHeader ? -1 : rootTag.length;
+        }
+    }
+
+    /**
+     * Locates where the last entry, tagged or untagged, starts before an offset.
+     *
+     * @param channel the readable file channel to scan
+     * @param end the byte offset to search up to
+     * @return the byte offset where the entry's opening tag begins, or {@code -1} if there is none
+     * @throws IOException if reading from the channel fails
+     */
+    private static long findLastEntryStart(FileChannel channel, long end) throws IOException {
+        byte[] sequence = ("<crf:" + SEQUENCE_ELEMENT_NAME).getBytes(StandardCharsets.UTF_8);
+        byte[] skippedSequence = ("<crf:" + SKIPPED_SEQUENCE_ELEMENT_NAME).getBytes(StandardCharsets.UTF_8);
+        return Math.max(findLastOffset(channel, sequence, end), findLastOffset(channel, skippedSequence, end));
+    }
+
+    /**
+     * Locates the byte offset of the last occurrence of a byte sequence that ends before an offset.
+     *
+     * <p>
+     * Scans backward from {@code end} in fixed-size chunks so memory usage is bounded regardless of
+     * file size. Chunks overlap by {@code needle.length - 1} bytes so an occurrence straddling a chunk
      * boundary is still detected.
      *
      * @param channel the readable file channel to scan
-     * @param needle the UTF-8 bytes of the close tag to search for
-     * @return the byte offset where the close tag begins, or {@code -1} if no close tag is found
+     * @param needle the UTF-8 bytes to search for
+     * @param end the byte offset to search up to
+     * @return the byte offset where the occurrence begins, or {@code -1} if there is none
      * @throws IOException if reading from the channel fails
      */
-    private static long findLastCloseTagOffset(FileChannel channel, byte[] needle) throws IOException {
-        long fileSize = channel.size();
-        if (fileSize < needle.length) {
-            return -1;
-        }
+    private static long findLastOffset(FileChannel channel, byte[] needle, long end) throws IOException {
         final int chunkSize = 8192;
         final int overlap = needle.length - 1;
-        long chunkEnd = fileSize;
+        long chunkEnd = end;
 
         while (chunkEnd >= needle.length) {
             long chunkStart = Math.max(0L, chunkEnd - chunkSize);
@@ -903,6 +1028,27 @@ public class XmlTrainingData<T extends Comparable<T>>
             chunkEnd = chunkStart + overlap;
         }
         return -1;
+    }
+
+    /**
+     * Chooses where to cut an unfinished file: after the last whole entry, else after the header, else
+     * after the root's opening tag.
+     *
+     * @param path the file being recovered
+     * @param channel a readable channel on the same file
+     * @return the number of bytes to keep, or {@code -1} if there is nowhere to cut
+     * @throws IOException if the file cannot be read
+     */
+    private long findRecoveryOffset(Path path, FileChannel channel) throws IOException {
+        long entryEnd = Math.max(
+                findEndOfLast(channel, SEQUENCE_ELEMENT_NAME),
+                findEndOfLast(channel, SKIPPED_SEQUENCE_ELEMENT_NAME)
+        );
+        if (entryEnd >= 0) {
+            return entryEnd;
+        }
+        long headerEnd = findEndOfLast(channel, PROVENANCE_ELEMENT_NAME);
+        return headerEnd >= 0 ? headerEnd : findEndOfRootTag(path);
     }
 
     /**
@@ -1062,6 +1208,11 @@ public class XmlTrainingData<T extends Comparable<T>>
         } catch (ParserConfigurationException | SAXException e) {
             throw new IllegalStateException("The XML parser could not be hardened: " + e.getMessage(), e);
         }
+    }
+
+    private static boolean holdsSecondEntryStart(FileChannel channel, long from) throws IOException {
+        long last = findLastEntryStart(channel, channel.size());
+        return last >= from && findLastEntryStart(channel, last) >= from;
     }
 
     private static boolean isAbsentOrEmpty(Path path) throws IOException {
@@ -1349,8 +1500,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * <p>
      * The whole document is read, so the cost grows with its size. A file that an interrupted session
-     * left without its root close tag is rejected until {@link #appendingWriter(Path)} has resumed and
-     * closed it.
+     * left without its root close tag is rejected until {@link #recover(Path)} has completed it.
      *
      * <p>
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
@@ -1407,6 +1557,109 @@ public class XmlTrainingData<T extends Comparable<T>>
     @Override
     public Stream<TrainingSequence<T>> readSequences(InputStream input) {
         return readEntries(input).flatMap(entry -> entry.sequence().stream());
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * An unfinished file is cut after its last whole {@code <crf:Sequence>} or
+     * {@code <crf:SkippedSequence>}, or else after its header or its root's opening tag, and the root
+     * close tag is written there. A file cut inside its {@code <crf:Provenance>} header is rejected,
+     * because it holds no entries and recovering it would drop the header. A file cut inside its root's
+     * opening tag is rejected too. So is a file whose part to be cut holds the root close tag or more
+     * than one entry, since a killed run leaves at most one partly written entry there.
+     *
+     * <p>
+     * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
+     * declaration is rejected.
+     *
+     * @throws InvalidTrainingDataException if the root is not the configured one, the file carries a
+     *         {@code DOCTYPE} declaration, or it is damaged somewhere other than its unfinished end
+     */
+    @Override
+    public void recover(Path output) throws IOException {
+        if (isAbsentOrEmpty(output)) {
+            return;
+        }
+        validateAppendable(output, configuration.rootElementName());
+
+        DocumentScan found;
+        try (InputStream input = Files.newInputStream(output)) {
+            found = scanDocument(input);
+        }
+        XMLStreamException damage = found.damage();
+        if (damage == null) {
+            return;
+        }
+
+        ByteArrayOutputStream ending = new ByteArrayOutputStream();
+        ending.write('\n');
+        ending.write(closeTagBytes);
+        try (FileChannel channel = FileChannel.open(output, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            long length = findRecoveryOffset(output, channel);
+            // A killed run leaves no root close tag past the cut, and at most one partly written entry.
+            if (length < 0 || findLastOffset(channel, closeTagNeedle, channel.size()) >= length
+                    || holdsSecondEntryStart(channel, length)) {
+                throw appendFailure(output, damage);
+            }
+            // Read what the file would become before changing it. The count catches a whole entry past
+            // the cut that is written in a form the search does not know, such as <crf:SkippedSequence/>.
+            try (InputStream completed = new SequenceInputStream(
+                    new LengthLimitedInputStream(Files.newInputStream(output), length),
+                    new ByteArrayInputStream(ending.toByteArray())
+            )) {
+                DocumentScan recovered = scanDocument(completed);
+                if (recovered.damage() != null || recovered.wholeEntries() < found.wholeEntries()) {
+                    throw appendFailure(output, damage);
+                }
+            }
+            // A kill between these two steps leaves a file that can be recovered again.
+            channel.truncate(length);
+            ByteBuffer buffer = ByteBuffer.wrap(ending.toByteArray());
+            while (buffer.hasRemaining()) {
+                channel.write(buffer, length + buffer.position());
+            }
+        }
+    }
+
+    /**
+     * Reads a whole document, counting its entries, to find out whether it is complete.
+     *
+     * @param input the document
+     * @return the whole entries read, and the failure that stopped the reading if there was one
+     * @throws IOException if the document cannot be read
+     */
+    private static DocumentScan scanDocument(InputStream input) throws IOException {
+        int depth = 0;
+        int wholeEntries = 0;
+        try {
+            XMLStreamReader reader = newHardenedInputFactory().createXMLStreamReader(input);
+            try {
+                while (reader.hasNext()) {
+                    int event = reader.next();
+                    if (event == XMLStreamConstants.START_ELEMENT) {
+                        depth++;
+                    } else if (event == XMLStreamConstants.END_ELEMENT) {
+                        String localName = reader.getLocalName();
+                        if (depth == 2 && (SEQUENCE_ELEMENT_NAME.equals(localName)
+                                || SKIPPED_SEQUENCE_ELEMENT_NAME.equals(localName))) {
+                            wholeEntries++;
+                        }
+                        depth--;
+                    }
+                }
+            } finally {
+                closeReader(reader);
+            }
+        } catch (XMLStreamException e) {
+            IOException inputFailure = nestedInputFailure(e);
+            if (inputFailure != null) {
+                throw inputFailure;
+            }
+            return new DocumentScan(wholeEntries, e);
+        }
+        return new DocumentScan(wholeEntries, null);
     }
 
     private TrainingEntryWriter<T> startDocument(OutputStream output, byte[] prolog) throws IOException {
@@ -1470,9 +1723,8 @@ public class XmlTrainingData<T extends Comparable<T>>
      * schema namespace.
      *
      * <p>
-     * Content past the first start element is not inspected; a file whose tail is missing or truncated
-     * — for example, a previous session that crashed before writing the root close tag — is accepted so
-     * the writer can resume appending.
+     * Content past the first start element is not inspected, so a file whose tail is missing or
+     * truncated passes. {@link #recover(Path)} checks the rest.
      *
      * <p>
      * The file is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>} declaration

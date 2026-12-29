@@ -33,6 +33,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -62,6 +63,7 @@ final class LineTrainingData
         implements TrainingDataAppender<String>, TrainingDataReader<String>, TrainingDataStreamer<String> {
     @Override
     public TrainingEntryWriter<String> appendingWriter(Path output) throws IOException {
+        recover(output);
         return entryWriter(
                 Files.newBufferedWriter(
                         output,
@@ -133,6 +135,25 @@ final class LineTrainingData
     public Stream<TrainingEntry<String>> readEntries(InputStream input) {
         return new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8)).lines()
                 .map(LineTrainingData::parse);
+    }
+
+    @Override
+    public void recover(Path output) throws IOException {
+        if (!Files.exists(output)) {
+            return;
+        }
+        byte[] content = Files.readAllBytes(output);
+        int length = content.length;
+        while (length > 0 && content[length - 1] != '\n') {
+            length--;
+        }
+        // Parsing the kept lines rejects damage before anything is changed.
+        new String(content, 0, length, StandardCharsets.UTF_8).lines().forEach(LineTrainingData::parse);
+        if (length < content.length) {
+            try (FileChannel channel = FileChannel.open(output, StandardOpenOption.WRITE)) {
+                channel.truncate(length);
+            }
+        }
     }
 
     @Override
