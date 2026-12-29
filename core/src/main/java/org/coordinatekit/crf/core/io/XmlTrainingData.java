@@ -117,7 +117,8 @@ import java.util.stream.StreamSupport;
  * written as {@code &#xD;} so that it reads back as written. A raw one in a file, as in a document
  * saved with Windows line endings, is read as a line feed, as XML requires. An entry with a
  * character that XML 1.0 does not allow, such as a form feed, is refused with
- * {@link InvalidTrainingDataException} before any of it is written.
+ * {@link InvalidTrainingDataException} before any of it is written. A sequence with an empty token
+ * is refused the same way, because reading would drop the token.
  *
  * <p>
  * A {@code <Sequence>} that yields no token, such as an empty element or one that holds only
@@ -551,13 +552,20 @@ public class XmlTrainingData<T extends Comparable<T>>
             output.flush();
         }
 
-        private static void requireXmlText(String text, int textStart) {
+        /**
+         * Refuses text that holds a character XML 1.0 does not allow.
+         *
+         * @param text the text of one element
+         * @param offset the index in the sequence at which the text starts
+         * @throws InvalidTrainingDataException if the text holds such a character
+         */
+        private static void requireXmlCharacters(String text, int offset) {
             int forbiddenIndex = XmlProvenance.indexOfForbiddenCharacter(text);
             if (forbiddenIndex >= 0) {
                 throw new InvalidTrainingDataException(
                         "The sequence cannot be written as XML: it contains "
                                 + XmlProvenance.codePointLabel(text.codePointAt(forbiddenIndex)) + " at index "
-                                + (textStart + forbiddenIndex) + ", which XML does not allow."
+                                + (offset + forbiddenIndex) + ", which XML does not allow."
                 );
             }
         }
@@ -577,9 +585,10 @@ public class XmlTrainingData<T extends Comparable<T>>
 
         private void writeSequence(TrainingSequence<T> sequence) throws IOException {
             // Validate the entire sequence before emitting any bytes: a tag that encodes to null is a
-            // TagProvider contract violation, and text that XML cannot hold would leave the file
-            // unreadable. Throwing here keeps a half-written <crf:Sequence> out of the stream. The
-            // resolved names are reused by the write pass below.
+            // TagProvider contract violation, text that XML cannot hold would leave the file
+            // unreadable, and reading drops an empty token. Throwing here keeps a
+            // half-written <crf:Sequence> out of the stream. The resolved names are reused by the write
+            // pass below.
             List<String> encodedTagNames = new ArrayList<>();
             int segmentStart = 0;
             for (TrainingSegment<T> segment : sequence.segments()) {
@@ -592,10 +601,16 @@ public class XmlTrainingData<T extends Comparable<T>>
                         );
                     }
                     encodedTagNames.add(tagName);
+                    if (segment.text().isEmpty()) {
+                        throw new InvalidTrainingDataException(
+                                "The sequence cannot be written as XML: the token tagged '" + tagName + "' at index "
+                                        + segmentStart + " is empty, and reading would drop it."
+                        );
+                    }
                 }
                 // Each segment is checked alone, not as part of the surface: a surrogate pair split
                 // across two segments would put half of it in each element.
-                requireXmlText(segment.text(), segmentStart);
+                requireXmlCharacters(segment.text(), segmentStart);
                 segmentStart += segment.text().length();
             }
             try {
@@ -621,7 +636,7 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
 
         private void writeSkippedSequence(String text) throws IOException {
-            requireXmlText(text, 0);
+            requireXmlCharacters(text, 0);
             try {
                 xmlWriter.writeCharacters("    ");
                 xmlWriter.writeStartElement(CRF_SCHEMA_NAMESPACE_URI, SKIPPED_SEQUENCE_ELEMENT_NAME);
@@ -794,8 +809,8 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * <p>
      * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
-     * {@link InvalidTrainingDataException} for text that XML 1.0 does not allow, and writes none of
-     * that entry.
+     * {@link InvalidTrainingDataException} for an empty token or text that XML 1.0 does not allow, and
+     * writes none of that entry.
      *
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new entries
@@ -1556,8 +1571,8 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * <p>
      * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
-     * {@link InvalidTrainingDataException} for text that XML 1.0 does not allow, and writes none of
-     * that entry.
+     * {@link InvalidTrainingDataException} for an empty token or text that XML 1.0 does not allow, and
+     * writes none of that entry.
      *
      * @param output the output stream to write training data to
      * @return a single-pass training entry writer
@@ -1577,8 +1592,8 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * <p>
      * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
-     * {@link InvalidTrainingDataException} for text that XML 1.0 does not allow, and writes none of
-     * that entry.
+     * {@link InvalidTrainingDataException} for an empty token or text that XML 1.0 does not allow, and
+     * writes none of that entry.
      *
      * @param output the output stream to write training data to
      * @param provenance the header to write

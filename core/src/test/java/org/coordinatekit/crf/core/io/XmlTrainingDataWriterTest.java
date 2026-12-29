@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.SortedSet;
@@ -379,6 +380,14 @@ class XmlTrainingDataWriterTest {
         assertContainsBrownFoxThenLazyDog(file, DATA);
     }
 
+    private static void assertSameText(String expected, String actual) {
+        // assertEquals on the whole texts would put both into the failure message.
+        int index = Arrays.mismatch(expected.toCharArray(), actual.toCharArray());
+        if (index >= 0) {
+            assertEquals(codePointAt(expected, index), codePointAt(actual, index), "Text differs at index " + index);
+        }
+    }
+
     @Test
     void close__idempotent() throws IOException {
         // ARRANGE //
@@ -393,6 +402,10 @@ class XmlTrainingDataWriterTest {
 
         // ASSERT //
         assertArrayEquals(snapshot, output.toByteArray());
+    }
+
+    private static String codePointAt(String text, int index) {
+        return index < text.length() ? String.format("U+%04X", text.codePointAt(index)) : "end of text";
     }
 
     private static TrainingSequence<String> formFeedSequence() {
@@ -449,6 +462,46 @@ class XmlTrainingDataWriterTest {
                 "No dangling <crf:Sequence> open tag should be left in the stream"
         );
         assertDoesNotThrow(writer::close);
+    }
+
+    record WriteRefusesEmptyTokenParameters(String name, List<TrainingSegment<String>> segments, int expectedIndex) {}
+
+    static Stream<WriteRefusesEmptyTokenParameters> write__refusesEmptyToken() {
+        return Stream.of(
+                new WriteRefusesEmptyTokenParameters("only_token", List.of(token("Noun", "")), 0),
+                new WriteRefusesEmptyTokenParameters(
+                        "later_token",
+                        List.of(token("Adjective", "Brown"), excluded(" "), token("Noun", "")),
+                        6
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void write__refusesEmptyToken(WriteRefusesEmptyTokenParameters parameters) throws IOException {
+        // ARRANGE //
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        TrainingEntryWriter<String> writer = DATA.writer(output);
+        writer.flush();
+        int sizeBeforeWrite = output.size();
+        TrainingSequence<String> sequence = TrainingSequence.ofSegments(parameters.segments());
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> writer.write(tagged(sequence))
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The sequence cannot be written as XML: the token tagged 'Noun' at index " + parameters.expectedIndex()
+                        + " is empty, and reading would drop it.",
+                exception.getMessage()
+        );
+        writer.flush();
+        assertEquals(sizeBeforeWrite, output.size(), "No part of a refused sequence should be written");
+        writer.close();
     }
 
     record WriteRefusesForbiddenCharacterParameters(
@@ -813,7 +866,14 @@ class XmlTrainingDataWriterTest {
 
         // ASSERT //
         try (var sequences = DATA.readSequences(new ByteArrayInputStream(output.toByteArray()))) {
-            assertEquals(sequence.segments(), sequences.toList().getFirst().segments());
+            List<TrainingSegment<String>> actual = sequences.toList().getFirst().segments();
+            assertEquals(sequence.segments().size(), actual.size());
+            for (int index = 0; index < actual.size(); index++) {
+                TrainingSegment<String> expected = sequence.segments().get(index);
+                assertEquals(expected.kind(), actual.get(index).kind());
+                assertEquals(expected.tag(), actual.get(index).tag());
+                assertSameText(expected.text(), actual.get(index).text());
+            }
         }
     }
 
