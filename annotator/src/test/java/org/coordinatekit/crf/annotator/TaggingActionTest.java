@@ -79,12 +79,12 @@ class TaggingActionTest {
         return Stream.of(
                 new EqualsParameters("same_instance", sameInstance, sameInstance, true),
                 new EqualsParameters("accept", accept(), accept(), true),
-                new EqualsParameters("changeTag", changeTag(0, "NN"), changeTag(0, "NN"), true),
+                new EqualsParameters("change_tag", changeTag(0, "NN"), changeTag(0, "NN"), true),
                 new EqualsParameters("exit", exit(), exit(), true),
                 new EqualsParameters("skip", skip(), skip(), true),
                 new EqualsParameters("undo", undo(), undo(), true),
-                new EqualsParameters("changeTag_position", changeTag(0, "NN"), changeTag(1, "NN"), false),
-                new EqualsParameters("changeTag_tag", changeTag(0, "NN"), changeTag(0, "VB"), false),
+                new EqualsParameters("change_tag_position", changeTag(0, "NN"), changeTag(1, "NN"), false),
+                new EqualsParameters("change_tag_tag", changeTag(0, "NN"), changeTag(0, "VB"), false),
                 new EqualsParameters("different_kinds", accept(), skip(), false)
         );
     }
@@ -106,7 +106,7 @@ class TaggingActionTest {
     static Stream<EqualsNullOrOtherTypeParameters> equals__nullOrOtherType() {
         return Stream.of(
                 new EqualsNullOrOtherTypeParameters("null", null),
-                new EqualsNullOrOtherTypeParameters("otherType", "a")
+                new EqualsNullOrOtherTypeParameters("other_type", "a")
         );
     }
 

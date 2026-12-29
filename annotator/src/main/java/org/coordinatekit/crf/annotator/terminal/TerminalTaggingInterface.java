@@ -288,30 +288,25 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
             }
 
             TaggingCommand command = inputParser.parse(input, sequence.tokens().size());
-            switch (command.kind()) {
-                case ACCEPT -> {
-                    return accept();
+            TaggingAction<T> action = switch (command.kind()) {
+                case ACCEPT -> accept();
+                case EDIT_TOKEN -> editToken(sequence, command.position());
+                case EXIT -> exit();
+                // Unrecognized or empty input: the loop redraws the sequence screen.
+                case NOOP -> null;
+                case SKIP -> skip();
+                case TOGGLE_ALL_FEATURES -> {
+                    featureViewState.toggleAllFeatures(sequence.featureAvailability());
+                    yield null;
                 }
-                case SKIP -> {
-                    return skip();
+                case TOGGLE_KEY_FEATURES -> {
+                    featureViewState.toggleKeyFeatures(sequence.featureAvailability());
+                    yield null;
                 }
-                case EXIT -> {
-                    return exit();
-                }
-                case UNDO -> {
-                    return undo();
-                }
-                case EDIT_TOKEN -> {
-                    TaggingAction<T> change = editToken(sequence, command.position());
-                    if (change != null) {
-                        return change;
-                    }
-                }
-                case TOGGLE_ALL_FEATURES -> featureViewState.toggleAllFeatures(sequence.featureAvailability());
-                case TOGGLE_KEY_FEATURES -> featureViewState.toggleKeyFeatures(sequence.featureAvailability());
-                case NOOP -> {
-                    // Unrecognized or empty input: the loop redraws the sequence screen.
-                }
+                case UNDO -> undo();
+            };
+            if (action != null) {
+                return action;
             }
         }
     }

@@ -23,6 +23,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
 import static org.coordinatekit.crf.annotator.TaggingAction.accept;
 import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
+import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.annotator.TaggingAction.undo;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.ALL_VIEW_PROMPT;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_FEATURES_PROMPT;
@@ -114,7 +115,7 @@ class TerminalTaggingInterfaceTest {
             String expectedPrompt
     ) {}
 
-    record InteractionResult(Answer<PartOfSpeech> result, String output) {}
+    record InteractionResult<R> (R result, String output) {}
 
     enum PartOfSpeech {
         Adjective, Adverb, Determiner, Noun, Preposition, Verb
@@ -709,6 +710,13 @@ class TerminalTaggingInterfaceTest {
                         "?\nA\n",
                         accept(),
                         0
+                ),
+                new PresentReturnsParameters(
+                        "eof_in_edit_screen",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\n",
+                        exit(),
+                        0
                 )
         );
     }
@@ -718,22 +726,13 @@ class TerminalTaggingInterfaceTest {
     void present__returnsOneAction(PresentReturnsParameters parameters) throws Exception {
         // ARRANGE //
         var sequence = parameters.sequenceSupplier().get();
-        ByteArrayInputStream in = new ByteArrayInputStream(parameters.input().getBytes(StandardCharsets.UTF_8));
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
-            TerminalTaggingInterface<PartOfSpeech> ui = TerminalTaggingInterface.<PartOfSpeech>builder()
-                    .tagProvider(new PartOfSpeechTagProvider())
-                    .terminal(terminal)
-                    .build();
 
-            // ACT //
-            TaggingAction<PartOfSpeech> action = ui.present(sequence);
-            terminal.flush();
+        // ACT //
+        var interaction = runOnTerminal(parameters.input(), builder -> {}, ui -> ui.present(sequence));
 
-            // ASSERT //
-            assertEquals(parameters.expectedAction(), action);
-            assertEquals(parameters.expectedHeadingCount(), featuresHeadingCount(out.toString(StandardCharsets.UTF_8)));
-        }
+        // ASSERT //
+        assertEquals(parameters.expectedAction(), interaction.result());
+        assertEquals(parameters.expectedHeadingCount(), featuresHeadingCount(interaction.output()));
     }
 
     @Test
@@ -794,7 +793,7 @@ class TerminalTaggingInterfaceTest {
     }
 
     @Test
-    void present__totalLikelihoodTracksSessionAndOriginal() throws Exception {
+    void present__totalLikelihoodTracksCurrentAndOriginal() throws Exception {
         // ARRANGE //
         // A scorer that depends on its argument, so the original and current totals diverge after an edit.
         ToDoubleFunction<List<PartOfSpeech>> probabilityFunction = tags -> 1.0
@@ -809,22 +808,36 @@ class TerminalTaggingInterfaceTest {
         var interaction = run("2\n2\nA\n", sequence);
 
         // ASSERT //
-        // The leading value tracks the edited (session) tags while (was X) stays bound to the initial
-        // tags, proving originalTotal binds to the initial tagging and currentTotal follows the session.
+        // The leading value tracks the edited (current) tags while (was X) stays bound to the initial
+        // tags, proving originalTotal binds to the initial tagging and currentTotal follows the current
+        // tags.
         assertTrue(
                 interaction.output().contains("Total likelihood: " + current + " (was " + original + ")"),
-                "expected the post-edit total-likelihood line to track the session total and the original"
+                "expected the post-edit total-likelihood line to track the current total and the original"
         );
     }
 
-    private InteractionResult run(String input, AnnotatorSequence<PartOfSpeech> sequence) throws Exception {
+    private InteractionResult<Answer<PartOfSpeech>> run(String input, AnnotatorSequence<PartOfSpeech> sequence)
+            throws Exception {
         return run(input, sequence, builder -> builder.maxTokenDisplayWidth(30));
     }
 
-    private InteractionResult run(
+    private InteractionResult<Answer<PartOfSpeech>> run(
             String input,
             AnnotatorSequence<PartOfSpeech> sequence,
             Consumer<TerminalTaggingInterface.Builder<PartOfSpeech>> customize
+    ) throws Exception {
+        return runOnTerminal(input, customize, ui -> presentToDecision(ui, sequence));
+    }
+
+    /**
+     * Builds an interface over a terminal scripted with {@code input}, applies {@code interaction} to
+     * it, and returns its result alongside the terminal output.
+     */
+    private <R> InteractionResult<R> runOnTerminal(
+            String input,
+            Consumer<TerminalTaggingInterface.Builder<PartOfSpeech>> customize,
+            Function<TerminalTaggingInterface<PartOfSpeech>, R> interaction
     ) throws Exception {
         ByteArrayInputStream in = new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -833,10 +846,9 @@ class TerminalTaggingInterfaceTest {
                     .tagProvider(new PartOfSpeechTagProvider())
                     .terminal(terminal);
             customize.accept(builder);
-            TerminalTaggingInterface<PartOfSpeech> ui = builder.build();
-            Answer<PartOfSpeech> result = presentToDecision(ui, sequence);
+            R result = interaction.apply(builder.build());
             terminal.flush();
-            return new InteractionResult(result, out.toString(StandardCharsets.UTF_8));
+            return new InteractionResult<>(result, out.toString(StandardCharsets.UTF_8));
         }
     }
 
@@ -844,24 +856,18 @@ class TerminalTaggingInterfaceTest {
      * Presents every sequence against a single interface instance, so feature-view state carries from
      * one sequence to the next. Returns the last sequence's result alongside the combined output.
      */
-    private InteractionResult runSequences(String input, List<AnnotatorSequence<PartOfSpeech>> sequences)
-            throws Exception {
-        ByteArrayInputStream in = new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8));
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
-            TerminalTaggingInterface<PartOfSpeech> ui = TerminalTaggingInterface.<PartOfSpeech>builder()
-                    .tagProvider(new PartOfSpeechTagProvider())
-                    .terminal(terminal)
-                    .maxTokenDisplayWidth(30)
-                    .build();
+    private InteractionResult<Answer<PartOfSpeech>> runSequences(
+            String input,
+            List<AnnotatorSequence<PartOfSpeech>> sequences
+    ) throws Exception {
+        return runOnTerminal(input, builder -> builder.maxTokenDisplayWidth(30), ui -> {
             Answer<PartOfSpeech> result = null;
             for (AnnotatorSequence<PartOfSpeech> sequence : sequences) {
                 result = presentToDecision(ui, sequence);
             }
-            terminal.flush();
             assertNotNull(result, "runSequences requires at least one sequence");
-            return new InteractionResult(result, out.toString(StandardCharsets.UTF_8));
-        }
+            return result;
+        });
     }
 
     private static String sequenceScreenRegion(String output) {

@@ -63,7 +63,7 @@ class AnnotatorSequenceTest {
             String name,
             Executable action,
             Class<? extends Exception> expectedClass,
-            String expectedMessage
+            @Nullable String expectedMessage
     ) {}
 
     record ImmutabilityParameters(String name, Executable action) {}
@@ -308,12 +308,6 @@ class AnnotatorSequenceTest {
                                 .build(),
                         IllegalArgumentException.class,
                         "initialTags must have one entry per token, got: initialTags=2, tokens=1"
-                ),
-                new ExceptionParameters(
-                        "withCurrentTags_sizeMismatch",
-                        () -> immutableSequence().withCurrentTags(List.of(TestTag.ALPHA, TestTag.BETA)),
-                        IllegalArgumentException.class,
-                        "currentTags must have one entry per token, got: currentTags=2, tokens=1"
                 ),
                 new ExceptionParameters(
                         "initialTags_null",
@@ -820,6 +814,42 @@ class AnnotatorSequenceTest {
                         List.of(Map.of(TestTag.ALPHA, 1.0), Map.of(TestTag.BETA, 1.0))
                 )
         );
+    }
+
+    // The null cases pass null on purpose to check the documented contract.
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
+    static Stream<ExceptionParameters> withCurrentTags__exception() {
+        return Stream.of(
+                new ExceptionParameters(
+                        "size_mismatch",
+                        () -> immutableSequence().withCurrentTags(List.of(TestTag.ALPHA, TestTag.BETA)),
+                        IllegalArgumentException.class,
+                        "currentTags must have one entry per token, got: currentTags=2, tokens=1"
+                ),
+                new ExceptionParameters(
+                        "null_list",
+                        () -> immutableSequence().withCurrentTags(null),
+                        NullPointerException.class,
+                        "currentTags must not be null"
+                ),
+                // List.copyOf rejects the null element without a message.
+                new ExceptionParameters(
+                        "null_tag",
+                        () -> immutableSequence().withCurrentTags(Collections.singletonList(null)),
+                        NullPointerException.class,
+                        null
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void withCurrentTags__exception(ExceptionParameters parameters) {
+        // ACT //
+        Exception exception = assertThrows(parameters.expectedClass(), parameters.action());
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
     }
 
     @Test

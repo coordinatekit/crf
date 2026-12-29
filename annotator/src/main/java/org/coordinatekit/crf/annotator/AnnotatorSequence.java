@@ -427,6 +427,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
      * @throws NullPointerException if {@code currentTags} or any tag is {@code null}
      */
     AnnotatorSequence<T> withCurrentTags(List<T> currentTags) {
+        Objects.requireNonNull(currentTags, "currentTags must not be null");
         if (currentTags.size() != tokens.size()) {
             throw new IllegalArgumentException(
                     "currentTags must have one entry per token, got: currentTags=" + currentTags.size() + ", tokens="
