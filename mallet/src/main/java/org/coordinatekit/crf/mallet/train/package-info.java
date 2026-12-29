@@ -50,7 +50,7 @@
  * MalletCrfTrainer&lt;String, MyTag&gt; trainer = new MalletCrfTrainer&lt;&gt;(
  *         featureExtractor,
  *         tagProvider,
- *         trainingDataSequencer,
+ *         trainingDataReader,
  *         config);
  *
  * // Train and save the model

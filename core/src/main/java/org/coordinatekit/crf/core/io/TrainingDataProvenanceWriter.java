@@ -21,7 +21,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 
 /**
- * Opens training sequence writers that record provenance in a fresh document.
+ * Opens training entry writers that record provenance in a fresh document.
  *
  * <p>
  * Provenance support is optional for a training data format. A format that cannot record provenance
@@ -38,19 +38,19 @@ import java.io.OutputStream;
 @NullMarked
 public interface TrainingDataProvenanceWriter<T extends Comparable<T>> {
     /**
-     * Opens a training sequence writer whose fresh document records the given provenance.
+     * Opens a training entry writer whose fresh document records the given provenance.
      *
      * <p>
      * The writer follows the {@link TrainingDataStreamer#writer(OutputStream)} contract: it takes
-     * ownership of the stream and closes it on {@link TrainingSequenceWriter#close()}, and the output
-     * is a valid document only after {@code close()} returns. If this method throws, the stream is left
-     * open for the caller to close.
+     * ownership of the stream and closes it on {@link TrainingEntryWriter#close()}, and the output is a
+     * valid document only after {@code close()} returns. If this method throws, the stream is left open
+     * for the caller to close.
      *
      * @param output the output stream to write training data to
      * @param provenance the provenance to record
-     * @return a writer positioned to emit new sequences
+     * @return a writer positioned to emit new entries
      * @throws IOException if writing the envelope or the provenance fails
      * @throws NullPointerException if provenance is null
      */
-    TrainingSequenceWriter<T> writer(OutputStream output, Provenance provenance) throws IOException;
+    TrainingEntryWriter<T> writer(OutputStream output, Provenance provenance) throws IOException;
 }

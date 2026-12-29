@@ -23,7 +23,8 @@ import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
+import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
@@ -61,16 +62,20 @@ import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.capturingTerminal;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.describe;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeEntries;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeSequences;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProvenance;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -144,25 +149,25 @@ class TrainingDataReviewerTest {
                         "terminal must be set"
                 ),
                 new BuilderExceptionParameters(
-                        "no_trainingDataSequencer",
+                        "no_trainingDataReader",
                         () -> reviewerBuilderWithoutTrainingData(tagger, terminal).trainingDataStreamer(xml).build(),
                         IllegalStateException.class,
-                        "trainingDataSequencer must be set"
+                        "trainingDataReader must be set"
                 ),
                 new BuilderExceptionParameters(
                         "no_trainingDataStreamer",
-                        () -> reviewerBuilderWithoutTrainingData(tagger, terminal).trainingDataSequencer(xml).build(),
+                        () -> reviewerBuilderWithoutTrainingData(tagger, terminal).trainingDataReader(xml).build(),
                         IllegalStateException.class,
                         "trainingDataStreamer must be set"
                 ),
                 new BuilderExceptionParameters(
                         "streamer_cannot_write_provenance",
-                        () -> reviewerBuilderWithoutTrainingData(tagger, terminal).trainingDataSequencer(xml)
+                        () -> reviewerBuilderWithoutTrainingData(tagger, terminal).trainingDataReader(xml)
                                 .trainingDataStreamer(new LineTrainingData())
                                 .build(),
                         IllegalStateException.class,
-                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
-                                + " method reference such as `format::read` as the sequencer to drop provenance"
+                        "trainingDataReader can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::readEntries` as the reader to drop provenance"
                 ),
                 new BuilderExceptionParameters(
                         "threshold_above_one",
@@ -193,6 +198,16 @@ class TrainingDataReviewerTest {
 
         // ASSERT //
         assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    /** Returns the sequences with an untagged entry ahead of each, none of which the tagger knows. */
+    private static List<TrainingEntry<String>> entriesAround(List<TrainingSequence<String>> sequences) {
+        List<TrainingEntry<String>> entries = new ArrayList<>();
+        for (TrainingSequence<String> sequence : sequences) {
+            entries.add(untagged("N/A " + entries.size()));
+            entries.add(tagged(sequence));
+        }
+        return entries;
     }
 
     private static String lines(String... lines) {
@@ -311,7 +326,7 @@ class TrainingDataReviewerTest {
     record ReviewFailurePropagatesParameters(
             String name,
             CrfTagger<String> tagger,
-            TrainingDataSequencer<String> sequencer,
+            TrainingDataReader<String> reader,
             Class<? extends Exception> expectedClass,
             String expectedMessage
     ) {}
@@ -319,7 +334,7 @@ class TrainingDataReviewerTest {
     static Stream<ReviewFailurePropagatesParameters> review__failurePropagates() {
         TrainingSequence<String> sequence = words(List.of("the", "dog"), List.of("DT", "NN"));
         CrfTagger<String> tagger = taggerFlagging(Set.of(), List.of(sequence));
-        TrainingDataSequencer<String> sequencer = stream -> Stream.of(sequence);
+        TrainingDataReader<String> reader = stream -> Stream.of(tagged(sequence));
         return Stream.of(
                 new ReviewFailurePropagatesParameters(
                         "reader_input_failure_is_not_a_mismatch",
@@ -328,20 +343,20 @@ class TrainingDataReviewerTest {
                             if (!readable) {
                                 throw new InvalidTrainingDataException("the second sequence is malformed");
                             }
-                            return sequence;
+                            return tagged(sequence);
                         }),
                         InvalidTrainingDataException.class,
                         "the second sequence is malformed"
                 ),
                 new ReviewFailurePropagatesParameters("tagger_configuration_failure", input -> {
                     throw new EmptyTagSetException("the model has no tags");
-                }, sequencer, EmptyTagSetException.class, "the model has no tags"),
+                }, reader, EmptyTagSetException.class, "the model has no tags"),
                 new ReviewFailurePropagatesParameters("tagger_defect", input -> {
                     throw new IllegalStateException("broken tagger");
-                }, sequencer, IllegalStateException.class, "broken tagger"),
+                }, reader, IllegalStateException.class, "broken tagger"),
                 new ReviewFailurePropagatesParameters("tagger_io_failure", input -> {
                     throw new UncheckedIOException("unreadable", new IOException());
-                }, sequencer, UncheckedIOException.class, "unreadable")
+                }, reader, UncheckedIOException.class, "unreadable")
         );
     }
 
@@ -353,7 +368,7 @@ class TrainingDataReviewerTest {
         Path input = writeSequences(tempDirectory.resolve("input.xml"));
         Path output = tempDirectory.resolve("output.xml");
         TrainingDataReviewer<String> reviewer = reviewerBuilderWithoutTrainingData(parameters.tagger(), quietTerminal())
-                .trainingDataSequencer(parameters.sequencer())
+                .trainingDataReader(parameters.reader())
                 .trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
                 .build();
 
@@ -860,6 +875,101 @@ class TrainingDataReviewerTest {
         assertNull(exception.getCause());
         assertTrue(ui.presented.isEmpty(), "nothing is presented");
         assertFalse(Files.exists(output), "no output file after a mismatch");
+    }
+
+    record ReviewUntaggedEntriesParameters(
+            String name,
+            int startAt,
+            List<TaggingResult<String>> results,
+            List<String> expectedPresented,
+            Function<Path, String[]> expectedSummary
+    ) {}
+
+    static Stream<ReviewUntaggedEntriesParameters> review__untaggedEntries() {
+        return Stream.of(
+                new ReviewUntaggedEntriesParameters(
+                        "reviewed_to_the_end",
+                        1,
+                        List.of(taggingResult(SKIP, List.of()), taggingResult(SKIP, List.of())),
+                        List.of("the w1", "the w2"),
+                        output -> new String[] {
+                                        "Reviewed 3 sequence(s): 1 not flagged, 0 confirmed, 0 changed, 2 skipped."}
+                ),
+                // Positions count every entry, so the fourth entry is the second sequence.
+                new ReviewUntaggedEntriesParameters(
+                        "started_and_stopped_by_entry_position",
+                        3,
+                        List.of(taggingResult(EXIT, List.of())),
+                        List.of("the w1"),
+                        output -> new String[] {
+                                        "Reviewed 3 sequence(s): 1 before the start, 0 not flagged, 0 confirmed,"
+                                                + " 0 changed, 0 skipped, 2 copied after exit.",
+                                        "Stopped at sequence 4 of 6. To continue, review " + output
+                                                + " and start at sequence 4."}
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void review__untaggedEntries(ReviewUntaggedEntriesParameters parameters, @TempDir Path tempDirectory)
+            throws IOException {
+        // ARRANGE // the tagger fails the test if it is given the text of an untagged entry
+        List<TrainingSequence<String>> sequences = sequences(3);
+        Path input = writeEntries(tempDirectory.resolve("input.xml"), entriesAround(sequences));
+        Path output = tempDirectory.resolve("output.xml");
+        ByteArrayOutputStream terminalOutput = new ByteArrayOutputStream();
+        ScriptedTaggingInterface<String> ui = new ScriptedTaggingInterface<>();
+        ui.results.addAll(parameters.results());
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(
+                taggerFlagging(Set.of("the w1", "the w2"), sequences),
+                ui,
+                capturingTerminal(terminalOutput)
+        ).build();
+
+        // ACT //
+        reviewer.review(input, output, parameters.startAt());
+
+        // ASSERT //
+        assertEquals(describe(input), describe(output));
+        assertEquals(
+                parameters.expectedPresented(),
+                ui.presented.stream().map(TrainingDataReviewerTest::textOf).toList()
+        );
+        assertEquals(
+                lines(parameters.expectedSummary().apply(output)),
+                terminalOutput.toString(StandardCharsets.UTF_8)
+        );
+    }
+
+    @Test
+    void review__untaggedEntriesCountInFailurePositions(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path input = writeEntries(
+                tempDirectory.resolve("input.xml"),
+                List.of(
+                        untagged("N/A"),
+                        tagged(words(List.of("thedog"), List.of("NN"))),
+                        untagged("hush"),
+                        tagged(words(List.of("Smith,"), List.of("NN")))
+                )
+        );
+        TrainingDataReviewer<String> reviewer = reviewerBuilder(
+                taggerMismatchingOrRejecting(),
+                new ScriptedTaggingInterface<>(),
+                quietTerminal()
+        ).build();
+
+        // ACT //
+        TokenMismatchException exception = assertThrows(
+                TokenMismatchException.class,
+                () -> reviewer.review(input, tempDirectory.resolve("output.xml"), 1)
+        );
+
+        // ASSERT //
+        assertEquals(4, exception.totalCount());
+        assertEquals(1, exception.mismatchedCount());
+        assertEquals(4, exception.firstMismatched());
     }
 
     record ReviewWiresFeatureExtractorsParameters(

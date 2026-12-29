@@ -28,7 +28,7 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
@@ -81,10 +81,12 @@ import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrateg
  * </ul>
  *
  * <p>
- * The output contains <em>exactly one sequence per input sequence, in document order</em>. Review
- * never drops or reorders sequences; only accepted misaligned sequences differ from their input, so
- * unreviewed items remain a complete, valid dataset. Initial tags are always fresh —
- * model-suggested when a {@link CrfTagger} is configured, otherwise every token starts at
+ * The output contains <em>exactly one entry per input entry, in document order</em>. Review never
+ * drops or reorders entries; only accepted misaligned sequences differ from their input, so
+ * unreviewed items remain a complete, valid dataset. An untagged entry has no tokens to compare, so
+ * it is copied through unseen. It still counts in sequence numbers, which match positions in the
+ * file, and the closing summary leaves it out. Initial tags are always fresh: model-suggested when
+ * a {@link CrfTagger} is configured, otherwise every token starts at
  * {@link TagProvider#startingTag()}; no old tags carry over.
  *
  * <p>
@@ -93,7 +95,7 @@ import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrateg
  * {@link Annotator}.
  *
  * <p>
- * The caller supplies the training data format, as a {@link TrainingDataSequencer} that reads the
+ * The caller supplies the training data format, as a {@link TrainingDataReader} that reads the
  * input file and a {@link TrainingDataStreamer} that writes the output file. The two may be
  * different formats. A format reports an unusable file with an exception that implements
  * {@link CrfInputException}, which {@link RetokenizeRunner} prints as one line.
@@ -121,10 +123,10 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * <p>
      * {@link #tagProvider(TagProvider)}, {@link #taggingInterface(TaggingInterface)},
      * {@link #terminal(Terminal)}, {@link #tokenizer(Tokenizer)},
-     * {@link #trainingDataSequencer(TrainingDataSequencer)}, and
+     * {@link #trainingDataReader(TrainingDataReader)}, and
      * {@link #trainingDataStreamer(TrainingDataStreamer)} are required.
-     * {@link #trainingData(TrainingDataSequencer) trainingData} sets the last two from one object.
-     * Unlike {@link Annotator.Builder}, the tokenizer is always required: it is the alignment-detection
+     * {@link #trainingData(TrainingDataReader) trainingData} sets the last two from one object. Unlike
+     * {@link Annotator.Builder}, the tokenizer is always required: it is the alignment-detection
      * authority. A {@link #tagger(CrfTagger) tagger} is optional and supplies tag suggestions only.
      *
      * @param <T> the tag type
@@ -137,7 +139,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         private @Nullable TagProvider<T> tagProvider;
         private @Nullable Terminal terminal;
         private @Nullable Tokenizer tokenizer;
-        private @Nullable TrainingDataSequencer<T> trainingDataSequencer;
+        private @Nullable TrainingDataReader<T> trainingDataReader;
         private @Nullable TrainingDataStreamer<T> trainingDataStreamer;
         private @Nullable FeatureExtractor verboseFeatureExtractor;
 
@@ -166,10 +168,10 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
          * @throws IllegalStateException if {@link #tagProvider(TagProvider) tagProvider},
          *         {@link #taggingInterface(TaggingInterface) taggingInterface}, {@link #terminal(Terminal)
          *         terminal}, {@link #tokenizer(Tokenizer) tokenizer},
-         *         {@link #trainingDataSequencer(TrainingDataSequencer) trainingDataSequencer}, or
+         *         {@link #trainingDataReader(TrainingDataReader) trainingDataReader}, or
          *         {@link #trainingDataStreamer(TrainingDataStreamer) trainingDataStreamer} have not been
-         *         set; or if the sequencer is a {@link TrainingDataProvenanceReader} and the streamer is
-         *         not a {@link TrainingDataProvenanceWriter}
+         *         set; or if the reader is a {@link TrainingDataProvenanceReader} and the streamer is not a
+         *         {@link TrainingDataProvenanceWriter}
          */
         public RetokenizeReviewer<T> build() {
             if (tagProvider == null) {
@@ -182,12 +184,12 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                 throw new IllegalStateException("tokenizer must be set");
             }
             requireTags(tagProvider);
-            if (trainingDataSequencer == null) {
-                throw new IllegalStateException("trainingDataSequencer must be set");
+            if (trainingDataReader == null) {
+                throw new IllegalStateException("trainingDataReader must be set");
             } else if (trainingDataStreamer == null) {
                 throw new IllegalStateException("trainingDataStreamer must be set");
             }
-            requireProvenanceWriter(trainingDataSequencer, trainingDataStreamer);
+            requireProvenanceWriter(trainingDataReader, trainingDataStreamer);
 
             return new RetokenizeReviewer<>(this);
         }
@@ -282,27 +284,26 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
          * @param trainingData the format of the input and output files
          * @return this builder
          */
-        public <F extends TrainingDataSequencer<T> & TrainingDataStreamer<T>> Builder<T> trainingData(F trainingData) {
+        public <F extends TrainingDataReader<T> & TrainingDataStreamer<T>> Builder<T> trainingData(F trainingData) {
             Objects.requireNonNull(trainingData, "trainingData must not be null");
-            this.trainingDataSequencer = trainingData;
+            this.trainingDataReader = trainingData;
             this.trainingDataStreamer = trainingData;
             return this;
         }
 
         /**
-         * Sets the sequencer that reads the input file.
+         * Sets the reader that reads the input file.
          *
          * <p>
-         * When the sequencer is a {@link TrainingDataProvenanceReader}, the input's provenance is carried
-         * over to the output, and the {@link #trainingDataStreamer(TrainingDataStreamer) streamer} must be
-         * a {@link TrainingDataProvenanceWriter}. To drop provenance, pass {@code format::read}.
+         * When the reader is a {@link TrainingDataProvenanceReader}, the input's provenance is carried over
+         * to the output, and the {@link #trainingDataStreamer(TrainingDataStreamer) streamer} must be a
+         * {@link TrainingDataProvenanceWriter}. To drop provenance, pass {@code format::readEntries}.
          *
-         * @param trainingDataSequencer the sequencer
+         * @param trainingDataReader the reader
          * @return this builder
          */
-        public Builder<T> trainingDataSequencer(TrainingDataSequencer<T> trainingDataSequencer) {
-            this.trainingDataSequencer = Objects
-                    .requireNonNull(trainingDataSequencer, "trainingDataSequencer must not be null");
+        public Builder<T> trainingDataReader(TrainingDataReader<T> trainingDataReader) {
+            this.trainingDataReader = Objects.requireNonNull(trainingDataReader, "trainingDataReader must not be null");
             return this;
         }
 
@@ -351,20 +352,26 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     private record Presentation<T extends Comparable<T>> (Tokenization tokenization, TaggingResult<T> result) {}
 
     /**
-     * Mutable per-status tally of a review pass. Every input sequence increments exactly one of the
-     * five counters ({@link #aligned}, {@link #retagged}, {@link #skipped}, {@link #untokenizable},
-     * {@link #copiedAfterExit}), which always sum to {@link #total}.
+     * Mutable per-status tally of a review pass. Every tagged input sequence increments exactly one of
+     * the five counters ({@link #aligned}, {@link #retagged}, {@link #skipped}, {@link #untokenizable},
+     * {@link #copiedAfterExit}).
      */
     private static final class ReviewSummary {
         int aligned;
         int copiedAfterExit;
+        /** The number of entries in the input, tagged or not. */
+        final int entryCount;
         int retagged;
         int skipped;
-        final int total;
         int untokenizable;
 
-        ReviewSummary(int total) {
-            this.total = total;
+        ReviewSummary(int entryCount) {
+            this.entryCount = entryCount;
+        }
+
+        /** Returns the number of tagged sequences in the pass, which is the sum of the counters. */
+        int reviewed() {
+            return aligned + copiedAfterExit + retagged + skipped + untokenizable;
         }
     }
 
@@ -375,8 +382,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
     private final TagProvider<T> tagProvider;
     private final Terminal terminal;
     private final Tokenizer tokenizer;
+    private final TrainingDataReader<T> trainingDataReader;
     private final TrainingDataRewriter<T> trainingDataRewriter;
-    private final TrainingDataSequencer<T> trainingDataSequencer;
     private final @Nullable FeatureExtractor verboseFeatureExtractor;
 
     /**
@@ -393,10 +400,9 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         this.taggingInterface = Objects.requireNonNull(builder.taggingInterface, "taggingInterface must be set");
         this.terminal = Objects.requireNonNull(builder.terminal, "terminal must be set");
         this.tokenizer = Objects.requireNonNull(builder.tokenizer, "tokenizer must be set");
-        this.trainingDataSequencer = Objects
-                .requireNonNull(builder.trainingDataSequencer, "trainingDataSequencer must be set");
+        this.trainingDataReader = Objects.requireNonNull(builder.trainingDataReader, "trainingDataReader must be set");
         this.trainingDataRewriter = new TrainingDataRewriter<>(
-                trainingDataSequencer,
+                trainingDataReader,
                 Objects.requireNonNull(builder.trainingDataStreamer, "trainingDataStreamer must be set")
         );
         this.verboseFeatureExtractor = builder.verboseFeatureExtractor;
@@ -436,7 +442,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
                 String.format(
                         Locale.getDefault(),
                         "Reviewed %,d sequence(s): %,d aligned, %,d re-tagged, %,d skipped, %,d untokenizable.",
-                        summary.total,
+                        summary.reviewed(),
                         summary.aligned,
                         summary.retagged,
                         summary.skipped,
@@ -487,8 +493,8 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * only.
      *
      * @param sequence the misaligned stored sequence
-     * @param sequenceNumber the 1-based position of this sequence within the input
-     * @param totalSequences the total number of sequences in the input
+     * @param sequenceNumber the 1-based position of this sequence among all entries of the input
+     * @param totalSequences the total number of entries in the input
      * @return the configured tokenizer's tokenization paired with the user's tagging result
      */
     private Presentation<T> present(TrainingSequence<T> sequence, int sequenceNumber, int totalSequences) {
@@ -522,13 +528,13 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      * are copied through (the latter with a terminal warning), and misaligned sequences are presented
      * through the {@link TaggingInterface} and rewritten on {@link TaggingAction#ACCEPT ACCEPT}, kept
      * as stored on {@link TaggingAction#SKIP SKIP}, or — on {@link TaggingAction#EXIT EXIT} — copied
-     * through along with every remaining sequence before review stops. Every written sequence is
-     * flushed immediately. A one-line summary is written to the configured {@link Terminal} when the
-     * pass completes.
+     * through along with every remaining entry before review stops. Every written entry is flushed
+     * immediately. A one-line summary is written to the configured {@link Terminal} when the pass
+     * completes.
      *
      * <p>
-     * When the sequencer can read provenance, the input's provenance is carried over to the output. It
-     * is carried over by value, so its formatting in the input is not preserved. Provenance that the
+     * When the reader can read provenance, the input's provenance is carried over to the output. It is
+     * carried over by value, so its formatting in the input is not preserved. Provenance that the
      * reader rejects, such as a misplaced or repeated one, fails the review before the output is
      * created.
      *
@@ -553,7 +559,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
         // is written.
         @Nullable
         Provenance provenance = trainingDataRewriter.readProvenance(inputFile);
-        AlignmentDetector<T> detector = new AlignmentDetector<>(tokenizer, trainingDataSequencer, alignmentStrategy);
+        AlignmentDetector<T> detector = new AlignmentDetector<>(tokenizer, trainingDataReader, alignmentStrategy);
         ReviewSummary summary = new ReviewSummary(trainingDataRewriter.count(inputFile));
 
         // Held in a local because the step also adds to copiedAfterExit, and += on the call itself would
@@ -575,7 +581,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
      *
      * @param detector the detector that compares the stored tokens against the tokenizer's
      * @param summary the tally of the review in progress
-     * @param index the zero-based position of the sequence within the input
+     * @param index the zero-based position of the sequence among all entries of the input
      * @param sequence the stored sequence
      * @return the sequence to write, stopping the pass when the user exits
      */
@@ -605,7 +611,7 @@ public final class RetokenizeReviewer<T extends Comparable<T>> {
             case MISALIGNED -> {
                 Presentation<T> presentation;
                 try {
-                    presentation = present(sequence, index + 1, summary.total);
+                    presentation = present(sequence, index + 1, summary.entryCount);
                 } catch (RuntimeException exception) {
                     if (!(exception instanceof CrfInputException)) {
                         throw exception;

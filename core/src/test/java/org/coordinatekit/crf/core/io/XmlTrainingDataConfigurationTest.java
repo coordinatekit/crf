@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class XmlTrainingDataConfigurationTest {
+    private static final String RESERVED_NAME_MESSAGE = "rootElementName may not be a reserved structural element "
+            + "name (Sequence, Excluded, Provenance, SkippedSequence)";
 
     @Test
     void builder__storesConfiguredValues() {
@@ -54,19 +56,25 @@ class XmlTrainingDataConfigurationTest {
                         "reserved_sequence",
                         () -> XmlTrainingDataConfiguration.builder().rootElementName("Sequence"),
                         IllegalArgumentException.class,
-                        "rootElementName may not be a reserved structural element name (Sequence, Excluded, Provenance)"
+                        RESERVED_NAME_MESSAGE
                 ),
                 new RootElementNameExceptionParameters(
                         "reserved_excluded",
                         () -> XmlTrainingDataConfiguration.builder().rootElementName("Excluded"),
                         IllegalArgumentException.class,
-                        "rootElementName may not be a reserved structural element name (Sequence, Excluded, Provenance)"
+                        RESERVED_NAME_MESSAGE
                 ),
                 new RootElementNameExceptionParameters(
                         "reserved_provenance",
                         () -> XmlTrainingDataConfiguration.builder().rootElementName("Provenance"),
                         IllegalArgumentException.class,
-                        "rootElementName may not be a reserved structural element name (Sequence, Excluded, Provenance)"
+                        RESERVED_NAME_MESSAGE
+                ),
+                new RootElementNameExceptionParameters(
+                        "reserved_skipped_sequence",
+                        () -> XmlTrainingDataConfiguration.builder().rootElementName("SkippedSequence"),
+                        IllegalArgumentException.class,
+                        RESERVED_NAME_MESSAGE
                 ),
                 new RootElementNameExceptionParameters(
                         "blank",

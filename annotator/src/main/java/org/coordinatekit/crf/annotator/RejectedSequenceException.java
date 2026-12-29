@@ -41,14 +41,14 @@ public final class RejectedSequenceException extends RuntimeException implements
     private final int firstRejected;
     /** The number of rejected sequences. */
     private final int rejectedCount;
-    /** The number of sequences in the file. */
+    /** The number of entries in the file, tagged or not. */
     private final int totalCount;
 
     /**
      * Constructs the exception from what the review found.
      *
      * @param inputFile the reviewed file, named in the message
-     * @param totalCount the number of sequences in the file
+     * @param totalCount the number of entries in the file, tagged or not
      * @param rejectedCount the number of rejected sequences
      * @param firstRejected the 1-based number of the first rejected sequence
      * @param cause the tagger's exception for the first rejected sequence, whose message is quoted
@@ -104,7 +104,8 @@ public final class RejectedSequenceException extends RuntimeException implements
     }
 
     /**
-     * Returns the number of sequences in the file, including those that the tagger accepts.
+     * Returns the number of entries in the file, including the sequences that the tagger accepts and
+     * any untagged entries.
      *
      * @return the count, at least {@link #rejectedCount()}
      */

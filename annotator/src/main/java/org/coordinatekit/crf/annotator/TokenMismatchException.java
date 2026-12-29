@@ -44,14 +44,14 @@ public final class TokenMismatchException extends RuntimeException implements Cr
     private final int firstUnspaced;
     /** The number of mismatched sequences. */
     private final int mismatchedCount;
-    /** The number of sequences in the file. */
+    /** The number of entries in the file, tagged or not. */
     private final int totalCount;
 
     /**
      * Constructs the exception from what the review found. Sequence numbers are 1-based.
      *
      * @param inputFile the reviewed file, named in the message
-     * @param totalCount the number of sequences in the file
+     * @param totalCount the number of entries in the file, tagged or not
      * @param mismatchedCount the number of mismatched sequences
      * @param firstMismatched the first mismatched sequence
      * @param firstUnspaced the first mismatched sequence that has several tokens and no text between
@@ -127,7 +127,8 @@ public final class TokenMismatchException extends RuntimeException implements Cr
     }
 
     /**
-     * Returns the number of sequences in the file, including those that match.
+     * Returns the number of entries in the file, including the sequences that match and any untagged
+     * entries.
      *
      * @return the count, at least {@link #mismatchedCount()}
      */

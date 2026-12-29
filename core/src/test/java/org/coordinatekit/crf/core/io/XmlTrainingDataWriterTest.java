@@ -39,11 +39,14 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.DOCTYPE_DOCUMENT;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertBrownFox;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertContainsBrownFoxThenLazyDog;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.assertLazySleepingDog;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.brownFox;
+import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.describe;
 import static org.coordinatekit.crf.core.io.TrainingSequenceFixtures.lazySleepingDog;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
@@ -100,16 +103,16 @@ class XmlTrainingDataWriterTest {
 
     record AfterCloseExceptionParameters(
             String name,
-            ThrowingConsumer<TrainingSequenceWriter<String>> action,
+            ThrowingConsumer<TrainingEntryWriter<String>> action,
             String expectedMessage
     ) {}
 
     static Stream<AfterCloseExceptionParameters> afterClose__exception() {
         return Stream.of(
-                new AfterCloseExceptionParameters("flush", TrainingSequenceWriter::flush, "Cannot flush after close."),
+                new AfterCloseExceptionParameters("flush", TrainingEntryWriter::flush, "Cannot flush after close."),
                 new AfterCloseExceptionParameters(
                         "write",
-                        writer -> writer.write(brownFox()),
+                        writer -> writer.write(tagged(brownFox())),
                         "Cannot write after close."
                 )
         );
@@ -120,7 +123,7 @@ class XmlTrainingDataWriterTest {
     void afterClose__exception(AfterCloseExceptionParameters parameters) throws IOException {
         // ARRANGE //
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        TrainingSequenceWriter<String> writer = DATA.writer(output);
+        TrainingEntryWriter<String> writer = DATA.writer(output);
         writer.close();
 
         // ACT //
@@ -138,10 +141,10 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = customData.appendingWriter(file)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
         try (var writer = customData.appendingWriter(file)) {
-            writer.write(lazySleepingDog());
+            writer.write(tagged(lazySleepingDog()));
         }
 
         // ASSERT //
@@ -168,7 +171,7 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = data.appendingWriter(file)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ASSERT //
@@ -217,11 +220,11 @@ class XmlTrainingDataWriterTest {
         // ACT (recovery) //
         Files.writeString(file, VALID_EMPTY_COLLECTION);
         try (var writer = DATA.appendingWriter(file)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ASSERT (recovery) //
-        try (var sequences = DATA.read(file)) {
+        try (var sequences = DATA.readSequences(file)) {
             List<TrainingSequence<String>> actual = sequences.toList();
             assertEquals(1, actual.size());
             assertBrownFox(actual.getFirst());
@@ -233,11 +236,11 @@ class XmlTrainingDataWriterTest {
     static Stream<AppendHappyPathParameters> appendingWriter__happyPath() {
         return Stream.of(new AppendHappyPathParameters("cleanCloseTag", file -> {
             try (var writer = DATA.appendingWriter(file)) {
-                writer.write(brownFox());
+                writer.write(tagged(brownFox()));
             }
         }), new AppendHappyPathParameters("chunkBoundaryStraddle", file -> {
             try (var writer = DATA.appendingWriter(file)) {
-                writer.write(brownFox());
+                writer.write(tagged(brownFox()));
             }
             // Place the chunk boundary mid-needle so the test would fail if the chunk-overlap
             // mechanism in findLastCloseTagOffset were dropped. The close tag occupies the 18
@@ -246,12 +249,12 @@ class XmlTrainingDataWriterTest {
             Files.writeString(file, Files.readString(file) + " ".repeat(8182));
         }), new AppendHappyPathParameters("multiChunkSearch", file -> {
             try (var writer = DATA.appendingWriter(file)) {
-                writer.write(brownFox());
+                writer.write(tagged(brownFox()));
             }
             Files.writeString(file, Files.readString(file) + " ".repeat(8300));
         }), new AppendHappyPathParameters("trailingWhitespace", file -> {
             try (var writer = DATA.appendingWriter(file)) {
-                writer.write(brownFox());
+                writer.write(tagged(brownFox()));
             }
             Files.writeString(file, Files.readString(file) + "\n   \n  ");
         }), new AppendHappyPathParameters("missingCloseTag", file -> Files.writeString(file, """
@@ -270,7 +273,7 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = DATA.appendingWriter(file)) {
-            writer.write(lazySleepingDog());
+            writer.write(tagged(lazySleepingDog()));
         }
 
         // ASSERT //
@@ -291,7 +294,7 @@ class XmlTrainingDataWriterTest {
         String emitted = Files.readString(file);
         assertTrue(emitted.contains("<crf:Collection"), "File should contain root open tag: " + emitted);
         assertTrue(emitted.contains("</crf:Collection>"), "File should contain root close tag: " + emitted);
-        try (var sequences = DATA.read(file)) {
+        try (var sequences = DATA.readSequences(file)) {
             assertTrue(sequences.findAny().isEmpty());
         }
     }
@@ -315,8 +318,8 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = DATA.appendingWriter(file)) {
-            writer.write(brownFox());
-            writer.write(lazySleepingDog());
+            writer.write(tagged(brownFox()));
+            writer.write(tagged(lazySleepingDog()));
         }
 
         // ASSERT //
@@ -327,8 +330,8 @@ class XmlTrainingDataWriterTest {
     void close__idempotent() throws IOException {
         // ARRANGE //
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        TrainingSequenceWriter<String> writer = DATA.writer(output);
-        writer.write(brownFox());
+        TrainingEntryWriter<String> writer = DATA.writer(output);
+        writer.write(tagged(brownFox()));
 
         // ACT //
         writer.close();
@@ -337,6 +340,16 @@ class XmlTrainingDataWriterTest {
 
         // ASSERT //
         assertArrayEquals(snapshot, output.toByteArray());
+    }
+
+    private static List<TrainingEntry<String>> mixedEntries() {
+        return List.of(
+                untagged("123 Main St N/A"),
+                tagged(brownFox()),
+                untagged("  "),
+                tagged(lazySleepingDog()),
+                untagged("")
+        );
     }
 
     private static XmlTrainingData<String> withRoot(String rootElementName) {
@@ -351,14 +364,14 @@ class XmlTrainingDataWriterTest {
         // ARRANGE //
         XmlTrainingData<String> data = new XmlTrainingData<>(new NullEncodingTagProvider("Noun"));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        TrainingSequenceWriter<String> writer = data.writer(output);
+        TrainingEntryWriter<String> writer = data.writer(output);
         writer.flush();
         int sizeBeforeWrite = output.size();
 
         // ACT //
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> writer.write(brownFox())
+                () -> writer.write(tagged(brownFox()))
         );
 
         // ASSERT //
@@ -384,7 +397,7 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = customData.writer(output)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ASSERT //
@@ -398,7 +411,7 @@ class XmlTrainingDataWriterTest {
                 "Output should end with configured root close tag: " + emitted
         );
 
-        try (var sequences = DATA.read(new ByteArrayInputStream(output.toByteArray()))) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(output.toByteArray()))) {
             List<TrainingSequence<String>> actual = sequences.toList();
             assertEquals(1, actual.size());
             assertBrownFox(actual.getFirst());
@@ -416,7 +429,7 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = data.writer(output)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
         }
 
         // ASSERT //
@@ -491,7 +504,7 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = DATA.writer(output)) {
-            writer.write(parameters.sequence());
+            writer.write(tagged(parameters.sequence()));
         }
 
         // ASSERT //
@@ -511,11 +524,11 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = DATA.writer(output)) {
-            writer.write(sequence);
+            writer.write(tagged(sequence));
         }
 
         // ASSERT //
-        try (var sequences = DATA.read(new ByteArrayInputStream(output.toByteArray()))) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(output.toByteArray()))) {
             List<TrainingSequence<String>> actual = sequences.toList();
             assertEquals(1, actual.size());
             TrainingSequence<String> read = actual.getFirst();
@@ -542,11 +555,11 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = DATA.writer(output)) {
-            writer.write(sequence);
+            writer.write(tagged(sequence));
         }
 
         // ASSERT //
-        try (var sequences = DATA.read(new ByteArrayInputStream(output.toByteArray()))) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(output.toByteArray()))) {
             TrainingSequence<String> read = sequences.toList().getFirst();
             assertEquals(sequence.surface(), read.surface());
             assertEquals("  Brown  Fox .", read.surface());
@@ -564,7 +577,7 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = DATA.writer(output)) {
-            writer.write(brownFox());
+            writer.write(tagged(brownFox()));
             writer.flush();
             String emitted = output.toString(StandardCharsets.UTF_8);
 
@@ -579,7 +592,7 @@ class XmlTrainingDataWriterTest {
             );
         }
 
-        try (var sequences = DATA.read(new ByteArrayInputStream(output.toByteArray()))) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(output.toByteArray()))) {
             List<TrainingSequence<String>> actual = sequences.toList();
             assertEquals(1, actual.size());
             assertBrownFox(actual.getFirst());
@@ -593,8 +606,8 @@ class XmlTrainingDataWriterTest {
 
         // ACT //
         try (var writer = DATA.writer(output)) {
-            writer.write(brownFox());
-            writer.write(lazySleepingDog());
+            writer.write(tagged(brownFox()));
+            writer.write(tagged(lazySleepingDog()));
         }
 
         // ASSERT //
@@ -605,11 +618,78 @@ class XmlTrainingDataWriterTest {
         );
         assertTrue(emitted.endsWith("</crf:Collection>\n"), "Output should end with root close tag: " + emitted);
 
-        try (var sequences = DATA.read(new ByteArrayInputStream(output.toByteArray()))) {
+        try (var sequences = DATA.readSequences(new ByteArrayInputStream(output.toByteArray()))) {
             List<TrainingSequence<String>> actual = sequences.toList();
             assertEquals(2, actual.size());
             assertBrownFox(actual.get(0));
             assertLazySleepingDog(actual.get(1));
         }
+    }
+
+    record RoundTripsMixedEntriesParameters(String name, ThrowingConsumer<Path> write) {}
+
+    static Stream<RoundTripsMixedEntriesParameters> writer__roundTripsMixedEntries() {
+        return Stream.of(new RoundTripsMixedEntriesParameters("writer", file -> {
+            try (var writer = DATA.writer(Files.newOutputStream(file))) {
+                for (var entry : mixedEntries()) {
+                    writer.write(entry);
+                }
+            }
+        }), new RoundTripsMixedEntriesParameters("appending_writer", file -> {
+            // The second session appends after a file that ends in a skipped sequence.
+            try (var writer = DATA.appendingWriter(file)) {
+                for (var entry : mixedEntries().subList(0, 3)) {
+                    writer.write(entry);
+                }
+            }
+            try (var writer = DATA.appendingWriter(file)) {
+                for (var entry : mixedEntries().subList(3, mixedEntries().size())) {
+                    writer.write(entry);
+                }
+            }
+        }), new RoundTripsMixedEntriesParameters("provenance_writer", file -> {
+            Provenance provenance = Provenance.builder().addSource(ProvenanceSource.builder("Portal").build()).build();
+            try (var writer = DATA.writer(Files.newOutputStream(file), provenance)) {
+                for (var entry : mixedEntries()) {
+                    writer.write(entry);
+                }
+            }
+        }));
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void writer__roundTripsMixedEntries(RoundTripsMixedEntriesParameters parameters) throws Throwable {
+        // ARRANGE //
+        Path file = temporaryDirectory.resolve("training.xml");
+
+        // ACT //
+        parameters.write().accept(file);
+
+        // ASSERT //
+        try (var entries = DATA.readEntries(file)) {
+            assertEquals(describe(mixedEntries().stream()), describe(entries));
+        }
+    }
+
+    @Test
+    void writer__skippedSequence__emitsOneIndentedLine() throws IOException {
+        // ARRANGE //
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        // ACT //
+        try (var writer = DATA.writer(output)) {
+            writer.write(untagged("123 Main St <N/A> & co"));
+            writer.write(untagged(""));
+        }
+
+        // ASSERT //
+        assertEquals("""
+                <?xml version="1.0" encoding="UTF-8"?>
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                    <crf:SkippedSequence>123 Main St &lt;N/A&gt; &amp; co</crf:SkippedSequence>
+                    <crf:SkippedSequence></crf:SkippedSequence>
+                </crf:Collection>
+                """, output.toString(StandardCharsets.UTF_8));
     }
 }

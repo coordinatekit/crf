@@ -20,7 +20,7 @@ import cc.mallet.fst.CRFTrainerByThreadedLabelLikelihood;
 import cc.mallet.fst.Transducer;
 import cc.mallet.types.*;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -54,10 +54,10 @@ import java.util.stream.Stream;
  * <code>
  * FeatureExtractor extractor = ...;
  * TagProvider&lt;String&gt; tagProvider = new StringTagProvider("O");
- * TrainingDataSequencer&lt;String&gt; sequencer = new XmlTrainingData&lt;&gt;(tagProvider);
+ * TrainingDataReader&lt;String&gt; reader = new XmlTrainingData&lt;&gt;(tagProvider);
  *
  * MalletCrfTrainer&lt;String&gt; trainer = new MalletCrfTrainer&lt;&gt;(
- *     extractor, tagProvider, sequencer
+ *     extractor, tagProvider, reader
  * );
  * trainer.train(Path.of("training.xml"), Path.of("model.ser"));
  * </code>
@@ -92,9 +92,9 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
     protected final TagProvider<T> tagProvider;
 
     /**
-     * The sequencer for reading training data from files into training sequences.
+     * The reader for reading training data from files into training sequences.
      */
-    protected final TrainingDataSequencer<T> trainingDataSequencer;
+    protected final TrainingDataReader<T> trainingDataReader;
 
     /**
      * Creates a new trainer with the specified components and default configuration, defaulting the
@@ -102,14 +102,14 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
      *
      * @param featureExtractor the feature extractor for converting tokens to feature sets
      * @param tagProvider the tag provider defining available tags and encoding
-     * @param trainingDataSequencer the sequencer for reading training data
+     * @param trainingDataReader the reader for reading training data
      */
     public MalletCrfTrainer(
             FeatureExtractor featureExtractor,
             TagProvider<T> tagProvider,
-            TrainingDataSequencer<T> trainingDataSequencer
+            TrainingDataReader<T> trainingDataReader
     ) {
-        this(featureExtractor, tagProvider, trainingDataSequencer, MalletCrfTrainerConfiguration.defaults());
+        this(featureExtractor, tagProvider, trainingDataReader, MalletCrfTrainerConfiguration.defaults());
     }
 
     /**
@@ -118,16 +118,16 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
      *
      * @param featureExtractor the feature extractor for converting tokens to feature sets
      * @param tagProvider the tag provider defining available tags and encoding
-     * @param trainingDataSequencer the sequencer for reading training data
+     * @param trainingDataReader the reader for reading training data
      * @param config the training configuration parameters
      */
     public MalletCrfTrainer(
             FeatureExtractor featureExtractor,
             TagProvider<T> tagProvider,
-            TrainingDataSequencer<T> trainingDataSequencer,
+            TrainingDataReader<T> trainingDataReader,
             MalletCrfTrainerConfiguration config
     ) {
-        this(featureExtractor, CrfServices.featureFormat(), tagProvider, trainingDataSequencer, config);
+        this(featureExtractor, CrfServices.featureFormat(), tagProvider, trainingDataReader, config);
     }
 
     /**
@@ -136,20 +136,20 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
      * @param featureExtractor the feature extractor for converting tokens to feature sets
      * @param featureFormat the format rendering each feature to the alphabet entry the model stores
      * @param tagProvider the tag provider defining available tags and encoding
-     * @param trainingDataSequencer the sequencer for reading training data
+     * @param trainingDataReader the reader for reading training data
      * @param config the training configuration parameters
      */
     public MalletCrfTrainer(
             FeatureExtractor featureExtractor,
             FeatureFormat featureFormat,
             TagProvider<T> tagProvider,
-            TrainingDataSequencer<T> trainingDataSequencer,
+            TrainingDataReader<T> trainingDataReader,
             MalletCrfTrainerConfiguration config
     ) {
         this.featureExtractor = featureExtractor;
         this.featureFormat = featureFormat;
         this.tagProvider = tagProvider;
-        this.trainingDataSequencer = trainingDataSequencer;
+        this.trainingDataReader = trainingDataReader;
         this.configuration = config;
     }
 
@@ -264,8 +264,8 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
      *
      * <p>
      * This method reads sequences from the specified paths using the configured
-     * {@link TrainingDataSequencer}, converts each sequence to a MALLET {@link Instance}, and splits
-     * the resulting data according to {@link MalletCrfTrainerConfiguration#trainingFraction()}.
+     * {@link TrainingDataReader}, converts each sequence to a MALLET {@link Instance}, and splits the
+     * resulting data according to {@link MalletCrfTrainerConfiguration#trainingFraction()}.
      *
      * <p>
      * The split is performed using {@link MalletCrfTrainerConfiguration#randomSeed()} for
@@ -275,10 +275,10 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
      * @param trainingPaths the paths to the training data file
      * @return a {@link TrainingTestSplit} containing the partitioned data
      * @throws IOException if a training data file cannot be opened
-     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the XML sequencer reads a
-     *         file that is not well-formed CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read a training data file
-     *         after opening it
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the XML reader reads a file
+     *         that is not well-formed CRF training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read a training data file after
+     *         opening it
      */
     protected TrainingTestSplit splitTrainingData(Collection<Path> trainingPaths) throws IOException {
         Alphabet dataAlphabet = new Alphabet();
@@ -286,7 +286,7 @@ public class MalletCrfTrainer<T extends Comparable<T>> implements CrfTrainer {
         InstanceList allTrainingData = new InstanceList(dataAlphabet, targetAlphabet);
 
         for (Path trainingPath : trainingPaths) {
-            try (Stream<TrainingSequence<T>> trainingData = trainingDataSequencer.read(trainingPath)) {
+            try (Stream<TrainingSequence<T>> trainingData = trainingDataReader.readSequences(trainingPath)) {
                 trainingData
                         .map(trainingSequence -> mapSequenceToInstance(dataAlphabet, targetAlphabet, trainingSequence))
                         .forEach(allTrainingData::add);

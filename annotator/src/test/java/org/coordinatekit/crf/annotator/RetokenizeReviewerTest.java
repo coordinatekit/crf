@@ -24,7 +24,7 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
-import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
+import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
 import org.coordinatekit.crf.core.preprocessing.Segments;
@@ -55,17 +55,21 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertMessageContains;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertUntokenizableWarning;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.capturingTerminal;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.describe;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokensOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeEntries;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeInput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeSequences;
 import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
 import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -174,27 +178,27 @@ class RetokenizeReviewerTest {
                         )
                 ),
                 new BuilderExceptionParameters(
-                        "no_trainingDataSequencer",
+                        "no_trainingDataReader",
                         () -> builderWithoutTrainingData().trainingDataStreamer(new XmlTrainingData<>(TAG_PROVIDER))
                                 .build(),
                         IllegalStateException.class,
-                        "trainingDataSequencer must be set"
+                        "trainingDataReader must be set"
                 ),
                 new BuilderExceptionParameters(
                         "no_trainingDataStreamer",
-                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                        () -> builderWithoutTrainingData().trainingDataReader(new XmlTrainingData<>(TAG_PROVIDER))
                                 .build(),
                         IllegalStateException.class,
                         "trainingDataStreamer must be set"
                 ),
                 new BuilderExceptionParameters(
                         "streamer_cannot_write_provenance",
-                        () -> builderWithoutTrainingData().trainingDataSequencer(new XmlTrainingData<>(TAG_PROVIDER))
+                        () -> builderWithoutTrainingData().trainingDataReader(new XmlTrainingData<>(TAG_PROVIDER))
                                 .trainingDataStreamer(new LineTrainingData())
                                 .build(),
                         IllegalStateException.class,
-                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
-                                + " method reference such as `format::read` as the sequencer to drop provenance"
+                        "trainingDataReader can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::readEntries` as the reader to drop provenance"
                 ),
                 new BuilderExceptionParameters(
                         "streamer_replaced_after_shortcut",
@@ -202,8 +206,8 @@ class RetokenizeReviewerTest {
                                 .trainingDataStreamer(new LineTrainingData())
                                 .build(),
                         IllegalStateException.class,
-                        "trainingDataSequencer can read provenance, but trainingDataStreamer cannot write it; pass a"
-                                + " method reference such as `format::read` as the sequencer to drop provenance"
+                        "trainingDataReader can read provenance, but trainingDataStreamer cannot write it; pass a"
+                                + " method reference such as `format::readEntries` as the reader to drop provenance"
                 ),
                 new BuilderExceptionParameters(
                         "null_trainingData",
@@ -212,10 +216,10 @@ class RetokenizeReviewerTest {
                         "trainingData must not be null"
                 ),
                 new BuilderExceptionParameters(
-                        "null_trainingDataSequencer",
-                        () -> RetokenizeReviewer.<String>builder().trainingDataSequencer(null),
+                        "null_trainingDataReader",
+                        () -> RetokenizeReviewer.<String>builder().trainingDataReader(null),
                         NullPointerException.class,
-                        "trainingDataSequencer must not be null"
+                        "trainingDataReader must not be null"
                 ),
                 new BuilderExceptionParameters(
                         "null_trainingDataStreamer",
@@ -418,8 +422,8 @@ class RetokenizeReviewerTest {
                 .build();
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         Path inputFile = tempDirectory.resolve("input.xml");
-        try (TrainingSequenceWriter<String> writer = xml.writer(Files.newOutputStream(inputFile), provenance)) {
-            writer.write(words(List.of("Smith,", "Jones"), List.of("NN", "NN")));
+        try (TrainingEntryWriter<String> writer = xml.writer(Files.newOutputStream(inputFile), provenance)) {
+            writer.write(tagged(words(List.of("Smith,", "Jones"), List.of("NN", "NN"))));
         }
         Path outputFile = tempDirectory.resolve("output.xml");
         ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
@@ -934,6 +938,55 @@ class RetokenizeReviewerTest {
         return input -> {
             throw failure;
         };
+    }
+
+    @Test
+    void untagged__copiedThroughUnseenAndLeftOutOfSummary(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE // the tokenizer would reject "what?" with a warning if it were ever given it
+        Path inputFile = writeEntries(
+                tempDirectory.resolve("input.xml"),
+                List.of(
+                        untagged("Brown, Lee N/A"),
+                        tagged(words(List.of("Smith,", "Jones"), List.of("NN", "NN"))),
+                        untagged("what?"),
+                        tagged(words(List.of("the", "fox"), List.of("DT", "NN"))),
+                        tagged(words(List.of("Young,", "Diaz"), List.of("NN", "NN"))),
+                        untagged(""),
+                        tagged(words(List.of("a", "dog"), List.of("DT", "NN")))
+                )
+        );
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.add(accept("NN", "VB", "NN"));
+        tagging.results.add(exit());
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+
+        // ACT //
+        try (Terminal terminal = capturingTerminal(captured)) {
+            reviewerWith(tagging, terminal).review(inputFile, outputFile);
+            terminal.flush();
+        }
+
+        // ASSERT //
+        assertEquals(
+                List.of(
+                        "untagged:Brown, Lee N/A",
+                        "tagged:Smith, Jones",
+                        "untagged:what?",
+                        "tagged:the fox",
+                        "tagged:Young, Diaz",
+                        "untagged:",
+                        "tagged:a dog"
+                ),
+                describe(outputFile)
+        );
+        assertEquals(List.of(2, 5), tagging.presented.stream().map(AnnotatorSequence::sequenceNumber).toList());
+        assertEquals(List.of(7, 7), tagging.presented.stream().map(AnnotatorSequence::totalSequences).toList());
+        assertEquals(
+                "Reviewed 4 sequence(s): 1 aligned, 1 re-tagged, 0 skipped, 0 untokenizable. Exited early;"
+                        + " copied 2 sequence(s) through unchanged." + System.lineSeparator(),
+                captured.toString(StandardCharsets.UTF_8)
+        );
     }
 
     @Test

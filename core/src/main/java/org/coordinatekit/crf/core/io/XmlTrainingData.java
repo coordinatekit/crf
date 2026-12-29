@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.core.io;
 
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 
@@ -66,8 +68,8 @@ import java.util.stream.StreamSupport;
  * <p>
  * This class provides functionality for:
  * <ul>
- * <li>Reading training sequences from XML input streams</li>
- * <li>Writing training sequences to output streams or files, with optional append to existing
+ * <li>Reading training entries, tagged and untagged, from XML input streams</li>
+ * <li>Writing training entries to output streams or files, with optional append to existing
  * files</li>
  * <li>Reading and writing the optional provenance header of a training data file</li>
  * <li>Generating XSD schemas that define valid tag elements</li>
@@ -79,10 +81,10 @@ import java.util.stream.StreamSupport;
  * Two namespaces are in play. The <em>structural grammar</em>
  * ({@code https://coordinatekit.org/schema/crf/training-data}) is fixed and library-owned: it
  * defines the {@code <crf:Collection>} / {@code <crf:Provenance>} / {@code <crf:Sequence>} /
- * {@code <crf:Excluded>} shape and lives in the static {@code training-data.xsd} resource. The
- * <em>tag vocabulary</em> is dynamic and per- {@link TagProvider}:
- * {@link #generateSchema(OutputStream)} emits one element declaration per tag. The
- * {@link XmlTrainingDataConfiguration#targetNamespace() target namespace} is optional: with one
+ * {@code <crf:SkippedSequence>} / {@code <crf:Excluded>} shape and lives in the static
+ * {@code training-data.xsd} resource. The <em>tag vocabulary</em> is dynamic and per-
+ * {@link TagProvider}: {@link #generateSchema(OutputStream)} emits one element declaration per tag.
+ * The {@link XmlTrainingDataConfiguration#targetNamespace() target namespace} is optional: with one
  * configured, the tags are declared in it and the writer declares it as the document's default
  * namespace; with none (the default), the tags are declared in no namespace, matching the bare tag
  * elements the writer emits. Either way the library's own output validates against the schema it
@@ -96,6 +98,13 @@ import java.util.stream.StreamSupport;
  * leaving only the tag elements to process.
  *
  * <p>
+ * A {@code <crf:SkippedSequence>} element is an untagged {@link TrainingEntry}: text that has a
+ * position among the sequences but no tags, such as
+ * {@code <crf:SkippedSequence>123 Main St N/A</crf:SkippedSequence>}. Its text is read verbatim,
+ * and an empty element is still an entry. {@link #readSequences(InputStream)} leaves these entries
+ * out.
+ *
+ * <p>
  * Reading checks each token against the tag set. When {@link TagProvider#tags()} is non-empty, a
  * token whose element name is not the encoded name of a listed tag fails the read with
  * {@link InvalidTrainingDataException}, before {@link TagProvider#decode} sees the name. Only local
@@ -106,14 +115,15 @@ import java.util.stream.StreamSupport;
  * <p>
  * When writing XML, the root element is configured by
  * {@link XmlTrainingDataConfiguration#rootElementName()} in the CRF schema namespace (defaulting to
- * {@code <crf:Collection>}). Each training sequence is serialized as a single-line
- * {@code <crf:Sequence>} element with its tag elements inline.
+ * {@code <crf:Collection>}). Each tagged entry is serialized as a single-line
+ * {@code <crf:Sequence>} element with its tag elements inline, and each untagged entry as a
+ * {@code <crf:SkippedSequence>} element around its text.
  *
  * <p>
  * A file may carry one {@code <crf:Provenance>} header, the first child of the root, recording
  * where its data came from. {@link #readProvenance(InputStream)} reads it and rejects a header that
  * is misplaced or repeated, {@link #writer(OutputStream, Provenance)} writes it into a new
- * document, and {@link #read(InputStream)} ignores it:
+ * document, and {@link #readEntries(InputStream)} ignores it:
  *
  * <pre>
  * {@code
@@ -137,7 +147,7 @@ import java.util.stream.StreamSupport;
  * @see TrainingDataAppender
  * @see TrainingDataProvenanceReader
  * @see TrainingDataProvenanceWriter
- * @see TrainingDataSequencer
+ * @see TrainingDataReader
  * @see TrainingDataStreamer
  * @see TrainingDataValidator
  * @see TrainingSchemaGenerator
@@ -145,7 +155,7 @@ import java.util.stream.StreamSupport;
 @NullMarked
 public class XmlTrainingData<T extends Comparable<T>>
         implements TrainingDataAppender<T>, TrainingDataProvenanceReader, TrainingDataProvenanceWriter<T>,
-        TrainingDataSequencer<T>, TrainingDataStreamer<T>, TrainingDataValidator, TrainingSchemaGenerator {
+        TrainingDataReader<T>, TrainingDataStreamer<T>, TrainingDataValidator, TrainingSchemaGenerator {
 
     /**
      * Collects validation problems instead of aborting on the first one, so a single
@@ -221,29 +231,30 @@ public class XmlTrainingData<T extends Comparable<T>>
     }
 
     /**
-     * An iterator that lazily parses training sequences from an XML stream.
+     * An iterator that lazily parses training entries from an XML stream.
      *
      * <p>
-     * This iterator reads {@code <Sequence>} elements from the XML and converts each one into a
-     * {@link TrainingSequence}. {@code <crf:Excluded>} elements are captured as excluded segments;
-     * other elements in the CRF schema namespace are skipped during parsing.
+     * This iterator reads {@code <Sequence>} and {@code <SkippedSequence>} elements from the XML and
+     * converts each one into a {@link TrainingEntry}. Inside a sequence, {@code <crf:Excluded>}
+     * elements are captured as excluded segments and other elements in the CRF schema namespace are
+     * skipped.
      *
      * @param <T> the type of tag used in training sequences
      */
-    private static class SequenceIterator<T extends Comparable<T>> implements Iterator<TrainingSequence<T>> {
+    private static class EntryIterator<T extends Comparable<T>> implements Iterator<TrainingEntry<T>> {
         private boolean finished = false;
         private final Set<String> knownTagNames = new LinkedHashSet<>();
-        private @Nullable TrainingSequence<T> next;
+        private @Nullable TrainingEntry<T> next;
         private final XMLStreamReader reader;
         private final TagProvider<T> tagProvider;
 
         /**
-         * Constructs a new sequence iterator.
+         * Constructs a new entry iterator.
          *
          * @param tagProvider the provider for decoding tag names
          * @param reader the XML stream reader positioned at the start of the document
          */
-        SequenceIterator(TagProvider<T> tagProvider, XMLStreamReader reader) {
+        EntryIterator(TagProvider<T> tagProvider, XMLStreamReader reader) {
             this.reader = reader;
             this.tagProvider = tagProvider;
             for (T tag : tagProvider.tags()) {
@@ -262,16 +273,16 @@ public class XmlTrainingData<T extends Comparable<T>>
             if (next != null) {
                 return true;
             }
-            next = readNextSequence();
+            next = readNextEntry();
             return next != null;
         }
 
         @Override
-        public TrainingSequence<T> next() {
+        public TrainingEntry<T> next() {
             if (!hasNext()) {
                 throw new NoSuchElementException();
             }
-            TrainingSequence<T> result = Objects.requireNonNull(next);
+            TrainingEntry<T> result = Objects.requireNonNull(next);
             next = null;
             return result;
         }
@@ -337,14 +348,39 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
 
         /**
+         * Parses a single skipped sequence element into an untagged entry.
+         *
+         * <p>
+         * The reader should be positioned on the {@code <SkippedSequence>} start tag. The text is taken
+         * verbatim. A child element is rejected, because dropping the entry would shift the position of
+         * every later one.
+         *
+         * @return the untagged entry
+         * @throws InvalidTrainingDataException if the element holds a child element
+         * @throws XMLStreamException if an error occurs while reading
+         */
+        private TrainingEntry<T> parseSkippedSequence() throws XMLStreamException {
+            // Taken before readElementText(), which moves the reader past the element.
+            int lineNumber = reader.getLocation().getLineNumber();
+            String text = readElementText();
+            if (text == null) {
+                throw new InvalidTrainingDataException(
+                        "The training data has a child element inside " + SKIPPED_SEQUENCE_ELEMENT_NAME + " on line "
+                                + lineNumber + "; it may hold only text."
+                );
+            }
+            return untagged(text);
+        }
+
+        /**
          * Reads the verbatim text content of the current element.
          *
          * <p>
          * The reader should be positioned on the element's start tag. This method accumulates
          * {@code CHARACTERS} and {@code CDATA} content until the matching end element, never trimming. If a
          * nested start element is encountered (which the schema forbids but a hand-authored document may
-         * contain), the element is skipped and ignored: this method consumes through the matching end
-         * element and returns {@code null} so the run is not captured.
+         * contain), this method still consumes through the matching end element and returns {@code null},
+         * leaving the caller to decide what that means.
          *
          * @return the verbatim text content, or {@code null} if the element contained a child element
          * @throws XMLStreamException if an error occurs while reading
@@ -374,27 +410,33 @@ public class XmlTrainingData<T extends Comparable<T>>
             }
 
             if (hasChildElement) {
-                LOG.debug("Skipped an element run because it contained a nested child element.");
+                LOG.debug("An element run contained a nested child element.");
                 return null;
             }
             return text.toString();
         }
 
         /**
-         * Advances the reader to the next {@code <Sequence>} element and parses it.
+         * Advances the reader to the next {@code <Sequence>} or {@code <SkippedSequence>} element and
+         * parses it.
          *
-         * @return the next training sequence, or {@code null} if no more sequences exist
+         * @return the next entry, or {@code null} if no more entries exist
          */
-        private @Nullable TrainingSequence<T> readNextSequence() {
+        private @Nullable TrainingEntry<T> readNextEntry() {
             try {
                 while (reader.hasNext()) {
                     int event = reader.next();
                     if (event == XMLStreamConstants.DTD) {
                         throw new InvalidTrainingDataException(DOCTYPE_REJECTED_MESSAGE);
                     }
-                    if (event == XMLStreamConstants.START_ELEMENT
-                            && SEQUENCE_ELEMENT_NAME.equals(reader.getLocalName())) {
-                        return parseSequence();
+                    if (event == XMLStreamConstants.START_ELEMENT) {
+                        String localName = reader.getLocalName();
+                        if (SEQUENCE_ELEMENT_NAME.equals(localName)) {
+                            return tagged(parseSequence());
+                        }
+                        if (SKIPPED_SEQUENCE_ELEMENT_NAME.equals(localName)) {
+                            return parseSkippedSequence();
+                        }
                     }
                 }
                 finished = true;
@@ -427,10 +469,10 @@ public class XmlTrainingData<T extends Comparable<T>>
     }
 
     /**
-     * A {@link TrainingSequenceWriter} that writes training sequences to an {@link OutputStream}.
+     * A {@link TrainingEntryWriter} that writes training entries to an {@link OutputStream}.
      *
      * <p>
-     * Sequence content is emitted through a {@link XMLStreamWriter} so escaping and element structure
+     * Entry content is emitted through a {@link XMLStreamWriter} so escaping and element structure
      * follow the standard XML rules. The root close tag is written as a raw byte fragment on
      * {@link #close()} because StAX has no entry point for emitting a close tag for a parent that was
      * never opened through the writer.
@@ -440,14 +482,14 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * @param <T> the type of tag used in the sequences
      */
-    private static class StreamSequenceWriter<T extends Comparable<T>> implements TrainingSequenceWriter<T> {
+    private static class StreamEntryWriter<T extends Comparable<T>> implements TrainingEntryWriter<T> {
         private boolean closed;
         private final byte[] closeTagBytes;
         private final OutputStream output;
         private final TagProvider<T> tagProvider;
         private final XMLStreamWriter xmlWriter;
 
-        StreamSequenceWriter(TagProvider<T> tagProvider, OutputStream output, byte[] closeTagBytes) throws IOException {
+        StreamEntryWriter(TagProvider<T> tagProvider, OutputStream output, byte[] closeTagBytes) throws IOException {
             this.closeTagBytes = closeTagBytes;
             this.output = output;
             this.tagProvider = tagProvider;
@@ -493,10 +535,19 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
 
         @Override
-        public void write(TrainingSequence<T> sequence) throws IOException {
+        public void write(TrainingEntry<T> entry) throws IOException {
             if (closed) {
                 throw new IOException("Cannot write after close.");
             }
+            Optional<TrainingSequence<T>> sequence = entry.sequence();
+            if (sequence.isPresent()) {
+                writeSequence(sequence.get());
+            } else {
+                writeSkippedSequence(entry.surface());
+            }
+        }
+
+        private void writeSequence(TrainingSequence<T> sequence) throws IOException {
             // Validate the entire sequence before emitting any bytes: a tag that encodes to null is a
             // TagProvider contract violation, and throwing here keeps a half-written <crf:Sequence>
             // out of the stream. The resolved names are reused by the write pass below.
@@ -532,6 +583,18 @@ public class XmlTrainingData<T extends Comparable<T>>
                 xmlWriter.writeCharacters("\n");
             } catch (XMLStreamException e) {
                 throw new IOException("Failed to write training sequence.", e);
+            }
+        }
+
+        private void writeSkippedSequence(String text) throws IOException {
+            try {
+                xmlWriter.writeCharacters("    ");
+                xmlWriter.writeStartElement(CRF_SCHEMA_NAMESPACE_URI, SKIPPED_SEQUENCE_ELEMENT_NAME);
+                xmlWriter.writeCharacters(text);
+                xmlWriter.writeEndElement();
+                xmlWriter.writeCharacters("\n");
+            } catch (XMLStreamException e) {
+                throw new IOException("Failed to write skipped sequence.", e);
             }
         }
     }
@@ -576,6 +639,15 @@ public class XmlTrainingData<T extends Comparable<T>>
      * child elements representing tagged tokens.
      */
     public static final String SEQUENCE_ELEMENT_NAME = "Sequence";
+
+    /**
+     * The local name of the element that holds text with no tags.
+     *
+     * <p>
+     * Each {@code <crf:SkippedSequence>} element in the CRF namespace is one untagged
+     * {@link TrainingEntry}, and may appear wherever a {@code <crf:Sequence>} may.
+     */
+    public static final String SKIPPED_SEQUENCE_ELEMENT_NAME = "SkippedSequence";
 
     /**
      * The classpath resource name of the fixed structural grammar, resolved relative to this class.
@@ -658,7 +730,7 @@ public class XmlTrainingData<T extends Comparable<T>>
     }
 
     /**
-     * Opens a training sequence writer that appends to the given file.
+     * Opens a training entry writer that appends to the given file.
      *
      * <p>
      * If the file is missing or empty, a fresh document with the configured root element is written. If
@@ -667,20 +739,20 @@ public class XmlTrainingData<T extends Comparable<T>>
      * namespace; an {@link InvalidTrainingDataException} is thrown without modifying the file if
      * validation fails. A matching root close tag, if present, is dropped so subsequent writes append
      * in the right position. A file that lacks a close tag, for example because a previous session
-     * crashed before {@link TrainingSequenceWriter#close()} ran, is appended to in place.
+     * crashed before {@link TrainingEntryWriter#close()} ran, is appended to in place.
      *
      * <p>
-     * The file is a valid XML document only after {@link TrainingSequenceWriter#close()} returns. If
-     * the JVM dies before {@code close} runs, the file will be missing a root close tag; passing it
-     * back to this method on the next session resumes appending.
+     * The file is a valid XML document only after {@link TrainingEntryWriter#close()} returns. If the
+     * JVM dies before {@code close} runs, the file will be missing a root close tag; passing it back to
+     * this method on the next session resumes appending.
      *
      * @param output the path of the training data file to append to
-     * @return a writer positioned to append new sequences
+     * @return a writer positioned to append new entries
      * @throws IOException if the file cannot be opened, read, or prepared for append
      * @throws InvalidTrainingDataException if the existing file fails validation
      */
     @Override
-    public TrainingSequenceWriter<T> appendingWriter(Path output) throws IOException {
+    public TrainingEntryWriter<T> appendingWriter(Path output) throws IOException {
         if (isAbsentOrEmpty(output)) {
             return openNewFile(output);
         }
@@ -1103,7 +1175,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      * @return a writer that owns the file's stream
      * @throws IOException if the file cannot be opened or written
      */
-    private TrainingSequenceWriter<T> openNewFile(Path output) throws IOException {
+    private TrainingEntryWriter<T> openNewFile(Path output) throws IOException {
         OutputStream stream = Files.newOutputStream(
                 output,
                 StandardOpenOption.CREATE,
@@ -1114,8 +1186,8 @@ public class XmlTrainingData<T extends Comparable<T>>
     }
 
     /**
-     * Wraps a freshly opened stream in a {@link StreamSequenceWriter}, optionally writing a prolog
-     * first, and closes the stream if either step fails.
+     * Wraps a freshly opened stream in a {@link StreamEntryWriter}, optionally writing a prolog first,
+     * and closes the stream if either step fails.
      *
      * <p>
      * The returned writer takes ownership of the stream, so try-with-resources cannot be used at the
@@ -1128,13 +1200,13 @@ public class XmlTrainingData<T extends Comparable<T>>
      * @return a writer that owns the stream
      * @throws IOException if writing the prolog or constructing the writer fails
      */
-    private TrainingSequenceWriter<T> openWriterClosingOnFailure(OutputStream stream, byte @Nullable [] prolog)
+    private TrainingEntryWriter<T> openWriterClosingOnFailure(OutputStream stream, byte @Nullable [] prolog)
             throws IOException {
         try {
             if (prolog != null) {
                 stream.write(prolog);
             }
-            return new StreamSequenceWriter<>(tagProvider, stream, closeTagBytes);
+            return new StreamEntryWriter<>(tagProvider, stream, closeTagBytes);
         } catch (Throwable failure) {
             try {
                 stream.close();
@@ -1157,20 +1229,23 @@ public class XmlTrainingData<T extends Comparable<T>>
      * When {@link TagProvider#tags()} is non-empty, every token must sit under a listed tag. The check
      * runs as the returned stream reaches each sequence.
      *
+     * <p>
+     * A {@code <crf:SkippedSequence>} element becomes an untagged entry that holds its text verbatim.
+     *
      * @throws InvalidTrainingDataException if the document is not well-formed XML, carries a
-     *         {@code DOCTYPE} declaration, or has a token under an unlisted tag, from this call or from
-     *         the returned stream
+     *         {@code DOCTYPE} declaration, has a token under an unlisted tag, or has an element inside
+     *         a {@code <crf:SkippedSequence>}, from this call or from the returned stream
      * @throws UncheckedIOException if the document cannot be read, from this call or from the returned
      *         stream
      */
     @Override
-    public Stream<TrainingSequence<T>> read(InputStream input) {
+    public Stream<TrainingEntry<T>> readEntries(InputStream input) {
         XMLInputFactory factory = newHardenedInputFactory();
 
         try {
             XMLStreamReader reader = factory.createXMLStreamReader(input);
-            Iterator<TrainingSequence<T>> iterator = new SequenceIterator<>(tagProvider, reader);
-            Spliterator<TrainingSequence<T>> spliterator = Spliterators
+            Iterator<TrainingEntry<T>> iterator = new EntryIterator<>(tagProvider, reader);
+            Spliterator<TrainingEntry<T>> spliterator = Spliterators
                     .spliteratorUnknownSize(iterator, Spliterator.ORDERED | Spliterator.NONNULL);
             return StreamSupport.stream(spliterator, false).onClose(() -> closeReader(reader));
         } catch (XMLStreamException e) {
@@ -1250,9 +1325,9 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
     }
 
-    private TrainingSequenceWriter<T> startDocument(OutputStream output, byte[] prolog) throws IOException {
+    private TrainingEntryWriter<T> startDocument(OutputStream output, byte[] prolog) throws IOException {
         output.write(prolog);
-        return new StreamSequenceWriter<>(tagProvider, output, closeTagBytes);
+        return new StreamEntryWriter<>(tagProvider, output, closeTagBytes);
     }
 
     /**
@@ -1399,41 +1474,41 @@ public class XmlTrainingData<T extends Comparable<T>>
     }
 
     /**
-     * Opens a single-pass training sequence writer to the given output stream.
+     * Opens a single-pass training entry writer to the given output stream.
      *
      * <p>
      * The XML prolog and the configured root opening element are written immediately; each call to
-     * {@link TrainingSequenceWriter#write(TrainingSequence)} appends a single-line
-     * {@code <crf:Sequence>} element. The matching root close tag is written when
-     * {@link TrainingSequenceWriter#close()} is invoked.
+     * {@link TrainingEntryWriter#write(TrainingEntry)} appends a {@code <crf:Sequence>} or
+     * {@code <crf:SkippedSequence>} element. The matching root close tag is written when
+     * {@link TrainingEntryWriter#close()} is invoked.
      *
      * <p>
      * The output is a valid XML document only after {@code close()} returns.
      *
      * @param output the output stream to write training data to
-     * @return a single-pass training sequence writer
+     * @return a single-pass training entry writer
      * @throws IOException if writing the document prolog or root element fails
      */
     @Override
-    public TrainingSequenceWriter<T> writer(OutputStream output) throws IOException {
+    public TrainingEntryWriter<T> writer(OutputStream output) throws IOException {
         return startDocument(output, openDocumentBytes);
     }
 
     /**
-     * Opens a single-pass training sequence writer whose document starts with a provenance header.
+     * Opens a single-pass training entry writer whose document starts with a provenance header.
      *
      * <p>
      * This writes as {@link #writer(OutputStream)} does, with the {@code <crf:Provenance>} element
-     * ahead of the first sequence. Values that are {@code null} are omitted from the header.
+     * ahead of the first entry. Values that are {@code null} are omitted from the header.
      *
      * @param output the output stream to write training data to
      * @param provenance the header to write
-     * @return a single-pass training sequence writer
+     * @return a single-pass training entry writer
      * @throws IOException if writing the document prolog, root element, or header fails
      * @throws NullPointerException if provenance is null
      */
     @Override
-    public TrainingSequenceWriter<T> writer(OutputStream output, Provenance provenance) throws IOException {
+    public TrainingEntryWriter<T> writer(OutputStream output, Provenance provenance) throws IOException {
         return startDocument(output, openDocumentWithHeader(provenance));
     }
 }

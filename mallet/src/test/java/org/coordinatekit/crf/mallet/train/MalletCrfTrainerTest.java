@@ -22,7 +22,7 @@ import cc.mallet.fst.Transducer;
 import cc.mallet.types.*;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -162,7 +162,7 @@ class MalletCrfTrainerTest {
 
     @MethodSource
     @ParameterizedTest
-    void createCrf(CreateCrfParameters parameters) {
+    void createCrf(CreateCrfParameters parameters) throws IOException {
         var trainer = createMalletCrfTrainer(
                 SIMPLE_FEATURE_EXTRACTOR,
                 parameters.tagProvider(),
@@ -238,7 +238,8 @@ class MalletCrfTrainerTest {
 
     @MethodSource
     @ParameterizedTest
-    void createCrfTrainer(CreateCrfTrainerParameters parameters) throws NoSuchFieldException, IllegalAccessException {
+    void createCrfTrainer(CreateCrfTrainerParameters parameters)
+            throws IOException, NoSuchFieldException, IllegalAccessException {
         var trainer = createMalletCrfTrainer(
                 SIMPLE_FEATURE_EXTRACTOR,
                 TAG_PROVIDER,
@@ -269,20 +270,21 @@ class MalletCrfTrainerTest {
     private static <T extends Comparable<T>> MalletCrfTrainer<T> createMalletCrfTrainer(
             FeatureExtractor featureExtractor,
             TagProvider<T> tagProvider,
-            TrainingDataSequencer<T> trainingDataSequencer,
+            TrainingDataReader<T> trainingDataReader,
             @Nullable MalletCrfTrainerConfiguration configuration
     ) {
         return configuration != null
-                ? new MalletCrfTrainer<>(featureExtractor, tagProvider, trainingDataSequencer, configuration)
-                : new MalletCrfTrainer<>(featureExtractor, tagProvider, trainingDataSequencer);
+                ? new MalletCrfTrainer<>(featureExtractor, tagProvider, trainingDataReader, configuration)
+                : new MalletCrfTrainer<>(featureExtractor, tagProvider, trainingDataReader);
     }
 
-    private InstanceList createTrainingInstanceList(MalletCrfTrainer<String> trainer) {
+    private InstanceList createTrainingInstanceList(MalletCrfTrainer<String> trainer) throws IOException {
         Alphabet dataAlphabet = new Alphabet();
         LabelAlphabet targetAlphabet = new LabelAlphabet();
 
         InputStream trainingDataStream = Objects.requireNonNull(getClass().getResourceAsStream(TRAINING_DATA_RESOURCE));
-        List<TrainingSequence<String>> trainingSequences = new XmlTrainingData<>(TAG_PROVIDER).read(trainingDataStream)
+        List<TrainingSequence<String>> trainingSequences = new XmlTrainingData<>(TAG_PROVIDER)
+                .readSequences(trainingDataStream)
                 .toList();
 
         return trainingSequences.stream()
@@ -313,7 +315,7 @@ class MalletCrfTrainerTest {
 
     @SuppressWarnings("SequencedCollectionMethodCanBeUsed")
     @Test
-    void mapSequenceToInstance() {
+    void mapSequenceToInstance() throws IOException {
         List<String> sequence = List.of("5521", "W", "Center", "St,", "Milwaukee,", "WI", "53210");
 
         SortedSet<String> expectedFeatures = new TreeSet<>();
@@ -324,7 +326,7 @@ class MalletCrfTrainerTest {
         LabelAlphabet targetAlphabet = new LabelAlphabet();
 
         List<TrainingSequence<String>> trainingSequences = new XmlTrainingData<>(TAG_PROVIDER)
-                .read(
+                .readSequences(
                         Objects.requireNonNull(
                                 getClass().getResourceAsStream("/org/coordinatekit/crf/mallet/test_addresses.xml")
                         )
@@ -435,7 +437,33 @@ class MalletCrfTrainerTest {
         assertEquals(firstTokenSignature(firstSplit.test()), firstTokenSignature(secondSplit.test()));
     }
 
+    @Test
+    void splitTrainingData__skippedSequencesChangeNothing(@TempDir Path temporaryDirectory)
+            throws IOException, URISyntaxException {
+        // ARRANGE // the same file with a skipped sequence before every sequence and one at the end
+        String skipped = "<crf:SkippedSequence>123 Main St N/A</crf:SkippedSequence>\n";
+        String mixed = Files.readString(resourcePath(TRAINING_DATA_RESOURCE))
+                .replace("<Collection>", "<Collection xmlns:crf=\"" + XmlTrainingData.CRF_SCHEMA_NAMESPACE_URI + "\">")
+                .replace("<Sequence>", skipped + "<Sequence>")
+                .replace("</Collection>", skipped + "</Collection>");
+        Path mixedPath = temporaryDirectory.resolve("mixed.xml");
+        Files.writeString(mixedPath, mixed);
+
+        // ACT //
+        var expected = splitWithSeed(42);
+        var actual = splitWithSeed(42, mixedPath);
+
+        // ASSERT //
+        assertEquals(expected.size(), actual.size());
+        assertEquals(surfaces(expected.training()), surfaces(actual.training()));
+        assertEquals(surfaces(expected.test()), surfaces(actual.test()));
+    }
+
     private static TrainingTestSplit splitWithSeed(int randomSeed) throws IOException, URISyntaxException {
+        return splitWithSeed(randomSeed, resourcePath(TRAINING_DATA_RESOURCE));
+    }
+
+    private static TrainingTestSplit splitWithSeed(int randomSeed, Path trainingPath) throws IOException {
         var configuration = MalletCrfTrainerConfiguration.builder()
                 .iterations(1)
                 .trainingFraction(0.6)
@@ -449,7 +477,11 @@ class MalletCrfTrainerTest {
                 new XmlTrainingData<>(TAG_PROVIDER),
                 configuration
         );
-        return trainer.splitTrainingData(Collections.singleton(resourcePath(TRAINING_DATA_RESOURCE)));
+        return trainer.splitTrainingData(Collections.singleton(trainingPath));
+    }
+
+    private static List<String> surfaces(InstanceList instances) {
+        return instances.stream().map(instance -> ((TrainingSequence<?>) instance.getSource()).surface()).toList();
     }
 
     record TrainParameters(String name, MalletCrfTrainerConfiguration configuration, int expectedNumStates) {}

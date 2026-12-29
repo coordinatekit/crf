@@ -25,8 +25,9 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
+import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
 import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
@@ -45,6 +46,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
@@ -67,10 +69,15 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFea
  * stored tag scoring {@code 0.79} flags its sequence and one scoring {@code 0.80} does not.
  *
  * <p>
- * The output of a completed review holds <em>exactly one sequence per input sequence, in document
+ * The output of a completed review holds <em>exactly one entry per input entry, in document
  * order</em>. Only a flagged sequence that the user accepts with different tags is changed, and its
  * excluded text is kept as stored. A review that throws partway can leave a well-formed output that
- * holds only the sequences written so far, and so looks complete.
+ * holds only the entries written so far, and so looks complete.
+ *
+ * <p>
+ * An untagged entry has no tags to score. It is never given to the tagger or flagged, and it is
+ * copied through. It still counts in sequence numbers, which match positions in the file, and the
+ * closing summary leaves it out.
  *
  * <p>
  * The tagger must accept the surface of every stored sequence and split it into the stored tokens,
@@ -81,7 +88,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFea
  * missing spacing.
  *
  * <p>
- * The caller supplies the training data format, as a {@link TrainingDataSequencer} that reads the
+ * The caller supplies the training data format, as a {@link TrainingDataReader} that reads the
  * input file and a {@link TrainingDataStreamer} that writes the output file. The two may be
  * different formats. A format reports an unusable file with an exception that implements
  * {@link CrfInputException}, which {@link ReviewRunner} prints as one line.
@@ -101,9 +108,9 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * <p>
      * {@link #tagProvider(TagProvider)}, {@link #tagger(CrfTagger)},
      * {@link #taggingInterface(TaggingInterface)}, {@link #terminal(Terminal)},
-     * {@link #trainingDataSequencer(TrainingDataSequencer)}, and
+     * {@link #trainingDataReader(TrainingDataReader)}, and
      * {@link #trainingDataStreamer(TrainingDataStreamer)} are required.
-     * {@link #trainingData(TrainingDataSequencer) trainingData} sets the last two from one object. The
+     * {@link #trainingData(TrainingDataReader) trainingData} sets the last two from one object. The
      * threshold defaults to {@link ReviewConfiguration#DEFAULT_THRESHOLD}. There is no tokenizer
      * setting, because the tagger's tokenization is the one that stored tokens must match.
      *
@@ -116,7 +123,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         private @Nullable TagProvider<T> tagProvider;
         private @Nullable Terminal terminal;
         private double threshold = ReviewConfiguration.DEFAULT_THRESHOLD;
-        private @Nullable TrainingDataSequencer<T> trainingDataSequencer;
+        private @Nullable TrainingDataReader<T> trainingDataReader;
         private @Nullable TrainingDataStreamer<T> trainingDataStreamer;
         private @Nullable FeatureExtractor verboseFeatureExtractor;
 
@@ -130,10 +137,10 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
          * @throws IllegalStateException if {@link #tagProvider(TagProvider) tagProvider},
          *         {@link #taggingInterface(TaggingInterface) taggingInterface}, {@link #terminal(Terminal)
          *         terminal}, {@link #tagger(CrfTagger) tagger},
-         *         {@link #trainingDataSequencer(TrainingDataSequencer) trainingDataSequencer}, or
+         *         {@link #trainingDataReader(TrainingDataReader) trainingDataReader}, or
          *         {@link #trainingDataStreamer(TrainingDataStreamer) trainingDataStreamer} have not been
-         *         set; or if the sequencer is a {@link TrainingDataProvenanceReader} and the streamer is
-         *         not a {@link TrainingDataProvenanceWriter}
+         *         set; or if the reader is a {@link TrainingDataProvenanceReader} and the streamer is not a
+         *         {@link TrainingDataProvenanceWriter}
          */
         public TrainingDataReviewer<T> build() {
             if (tagProvider == null) {
@@ -146,12 +153,12 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                 throw new IllegalStateException("tagger must be set");
             }
             requireTags(tagProvider);
-            if (trainingDataSequencer == null) {
-                throw new IllegalStateException("trainingDataSequencer must be set");
+            if (trainingDataReader == null) {
+                throw new IllegalStateException("trainingDataReader must be set");
             } else if (trainingDataStreamer == null) {
                 throw new IllegalStateException("trainingDataStreamer must be set");
             }
-            requireProvenanceWriter(trainingDataSequencer, trainingDataStreamer);
+            requireProvenanceWriter(trainingDataReader, trainingDataStreamer);
 
             return new TrainingDataReviewer<>(this);
         }
@@ -246,27 +253,26 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
          * @param trainingData the format of the input and output files
          * @return this builder
          */
-        public <F extends TrainingDataSequencer<T> & TrainingDataStreamer<T>> Builder<T> trainingData(F trainingData) {
+        public <F extends TrainingDataReader<T> & TrainingDataStreamer<T>> Builder<T> trainingData(F trainingData) {
             Objects.requireNonNull(trainingData, "trainingData must not be null");
-            this.trainingDataSequencer = trainingData;
+            this.trainingDataReader = trainingData;
             this.trainingDataStreamer = trainingData;
             return this;
         }
 
         /**
-         * Sets the sequencer that reads the input file.
+         * Sets the reader that reads the input file.
          *
          * <p>
-         * When the sequencer is a {@link TrainingDataProvenanceReader}, the input's provenance is carried
-         * over to the output, and the {@link #trainingDataStreamer(TrainingDataStreamer) streamer} must be
-         * a {@link TrainingDataProvenanceWriter}. To drop provenance, pass {@code format::read}.
+         * When the reader is a {@link TrainingDataProvenanceReader}, the input's provenance is carried over
+         * to the output, and the {@link #trainingDataStreamer(TrainingDataStreamer) streamer} must be a
+         * {@link TrainingDataProvenanceWriter}. To drop provenance, pass {@code format::readEntries}.
          *
-         * @param trainingDataSequencer the sequencer
+         * @param trainingDataReader the reader
          * @return this builder
          */
-        public Builder<T> trainingDataSequencer(TrainingDataSequencer<T> trainingDataSequencer) {
-            this.trainingDataSequencer = Objects
-                    .requireNonNull(trainingDataSequencer, "trainingDataSequencer must not be null");
+        public Builder<T> trainingDataReader(TrainingDataReader<T> trainingDataReader) {
+            this.trainingDataReader = Objects.requireNonNull(trainingDataReader, "trainingDataReader must not be null");
             return this;
         }
 
@@ -303,7 +309,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
     }
 
     /**
-     * Mutable tally of the second pass. Every input sequence increments exactly one of
+     * Mutable tally of the second pass. Every tagged input sequence increments exactly one of
      * {@link #beforeStart}, {@link #changed}, {@link #confirmed}, {@link #copiedAfterExit},
      * {@link #skipped}, and {@link #unflagged}.
      */
@@ -323,13 +329,18 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         ReviewSummary(int toPresent) {
             this.toPresent = toPresent;
         }
+
+        /** Returns the number of tagged sequences in the pass, which is the sum of the counters. */
+        int reviewed() {
+            return beforeStart + changed + confirmed + copiedAfterExit + skipped + unflagged;
+        }
     }
 
     /**
-     * What the first pass over the input found. Sequence numbers are 1-based, and {@code 0} means there
-     * is no such sequence.
+     * What the first pass over the input found. Sequence numbers are 1-based positions among all
+     * entries, and {@code 0} means there is no such sequence.
      *
-     * @param total the number of sequences in the input
+     * @param total the number of entries in the input
      * @param flagged the zero-based indices of the sequences to present
      * @param mismatched the number of sequences whose tokens the tagger does not reproduce
      * @param firstMismatch the first mismatched sequence
@@ -356,8 +367,8 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
     private final TaggingInterface<T> taggingInterface;
     private final Terminal terminal;
     private final double threshold;
+    private final TrainingDataReader<T> trainingDataReader;
     private final TrainingDataRewriter<T> trainingDataRewriter;
-    private final TrainingDataSequencer<T> trainingDataSequencer;
     private final @Nullable FeatureExtractor verboseFeatureExtractor;
 
     private TrainingDataReviewer(Builder<T> builder) {
@@ -366,10 +377,9 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         this.taggingInterface = Objects.requireNonNull(builder.taggingInterface, "taggingInterface must be set");
         this.terminal = Objects.requireNonNull(builder.terminal, "terminal must be set");
         this.threshold = builder.threshold;
-        this.trainingDataSequencer = Objects
-                .requireNonNull(builder.trainingDataSequencer, "trainingDataSequencer must be set");
+        this.trainingDataReader = Objects.requireNonNull(builder.trainingDataReader, "trainingDataReader must be set");
         this.trainingDataRewriter = new TrainingDataRewriter<>(
-                trainingDataSequencer,
+                trainingDataReader,
                 Objects.requireNonNull(builder.trainingDataStreamer, "trainingDataStreamer must be set")
         );
         this.verboseFeatureExtractor = builder.verboseFeatureExtractor;
@@ -385,9 +395,9 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         return new Builder<>();
     }
 
-    private void emitSummary(ReviewSummary summary, int total, Path outputFile) {
+    private void emitSummary(ReviewSummary summary, int entryCount, Path outputFile) {
         StringBuilder message = new StringBuilder(
-                String.format(Locale.getDefault(), "Reviewed %,d sequence(s): ", total)
+                String.format(Locale.getDefault(), "Reviewed %,d sequence(s): ", summary.reviewed())
         );
         if (summary.beforeStart > 0) {
             message.append(String.format(Locale.getDefault(), "%,d before the start, ", summary.beforeStart));
@@ -413,7 +423,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                             Locale.getDefault(),
                             "Stopped at sequence %,d of %,d. To continue, review %s and start at sequence %s.",
                             summary.stoppedAt,
-                            total,
+                            entryCount,
                             outputFile,
                             summary.stoppedAt
                     )
@@ -473,8 +483,8 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * {@code startAt} is presented through the {@link TaggingInterface}. On {@link TaggingAction#ACCEPT
      * ACCEPT} with different tags it is written with the new tags and its stored excluded text. On
      * {@code ACCEPT} with the stored tags, or on {@link TaggingAction#SKIP SKIP}, it is written as
-     * stored. On {@link TaggingAction#EXIT EXIT} it and every later sequence are written as stored.
-     * Every written sequence is flushed immediately.
+     * stored. On {@link TaggingAction#EXIT EXIT} it and every later entry are written as stored. Every
+     * written entry is flushed immediately.
      *
      * <p>
      * A one-line summary is written to the configured {@link Terminal} when the pass completes. After
@@ -482,8 +492,8 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * to resume from it.
      *
      * <p>
-     * When the sequencer can read provenance, the input's provenance is carried over to the output. It
-     * is carried over by value, so its formatting in the input is not preserved.
+     * When the reader can read provenance, the input's provenance is carried over to the output. It is
+     * carried over by value, so its formatting in the input is not preserved.
      *
      * @param inputFile the training data file to review
      * @param outputFile the training data file to write; must be absent or empty and must differ from
@@ -610,9 +620,13 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         int mismatched = 0;
         int rejected = 0;
         int total = 0;
-        try (Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(inputFile)) {
-            for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); total++) {
-                TrainingSequence<T> sequence = sequences.next();
+        try (Stream<TrainingEntry<T>> stream = trainingDataReader.readEntries(inputFile)) {
+            for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); total++) {
+                Optional<TrainingSequence<T>> entrySequence = entries.next().sequence();
+                if (entrySequence.isEmpty()) {
+                    continue;
+                }
+                TrainingSequence<T> sequence = entrySequence.get();
                 TaggedTokenization<T> tagged;
                 try {
                     tagged = tagAsStored(sequence);

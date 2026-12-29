@@ -21,10 +21,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Opens training sequence writers that append to existing training data files.
+ * Opens training entry writers that append to existing training data files.
  *
  * <p>
- * Implementations of this interface support adding new training sequences to a file on disk without
+ * Implementations of this interface support adding new training entries to a file on disk without
  * rewriting the existing content. Fresh files are initialized with the appropriate envelope (such
  * as an XML prolog and root element); existing files are validated, their close marker is removed
  * if present, and subsequent writes are appended in place. The close marker is restored when the
@@ -33,16 +33,16 @@ import java.nio.file.Path;
  * <p>
  * An implementation reports a file it cannot use with an unchecked exception that implements
  * {@link CrfInputException}, such as {@link InvalidTrainingDataException}. Callers may rely on
- * {@link TrainingSequenceWriter#flush()} to keep appended sequences in the file if the process dies
+ * {@link TrainingEntryWriter#flush()} to keep appended entries in the file if the process dies
  * before the writer is closed.
  *
  * @param <T> the type of tag used in training sequences
- * @see TrainingSequenceWriter
+ * @see TrainingEntryWriter
  * @see XmlTrainingData
  */
 public interface TrainingDataAppender<T extends Comparable<T>> {
     /**
-     * Opens a training sequence writer that appends to the given file.
+     * Opens a training entry writer that appends to the given file.
      *
      * <p>
      * If the file is missing or empty, the implementation initializes it with the format's envelope. If
@@ -51,12 +51,12 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      *
      * <p>
      * The returned writer must be closed to finalize the file. The file is a valid document only after
-     * {@link TrainingSequenceWriter#close()} returns.
+     * {@link TrainingEntryWriter#close()} returns.
      *
      * @param output the path of the training data file to append to
-     * @return a writer positioned to append new sequences
+     * @return a writer positioned to append new entries
      * @throws IOException if the file cannot be opened, read, or prepared for append
      * @throws InvalidTrainingDataException if the existing file fails validation
      */
-    TrainingSequenceWriter<T> appendingWriter(Path output) throws IOException;
+    TrainingEntryWriter<T> appendingWriter(Path output) throws IOException;
 }

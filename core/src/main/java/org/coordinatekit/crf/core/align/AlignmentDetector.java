@@ -21,7 +21,7 @@ import static org.coordinatekit.crf.core.align.AlignmentModels.sequenceAlignment
 import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
@@ -37,7 +37,7 @@ import java.util.stream.Stream;
  * Detects training sequences that no longer align with a tokenizer.
  *
  * <p>
- * Given a black-box {@link Tokenizer} and a {@link TrainingDataSequencer},
+ * Given a black-box {@link Tokenizer} and a {@link TrainingDataReader},
  * {@link #detectStreaming(Path)} produces an {@link AlignmentReport} that streams each stored
  * sequence's alignment: it reconstructs the surface, re-tokenizes it, and compares the result
  * against the stored token list using an {@link AlignmentStrategy} (the exact-match policy by
@@ -48,38 +48,43 @@ import java.util.stream.Stream;
  * {@code O(1)} memory, and is safe to run headless or in CI to gauge the blast radius of a
  * tokenizer change.
  *
+ * <p>
+ * Untagged entries have no tokens to compare, so a report covers the tagged sequences alone. Each
+ * {@link SequenceAlignment#sequenceIndex()} still counts every entry, so it matches the sequence's
+ * position in the file.
+ *
  * @param <T> the tag type of the training data
  * @see AlignmentReport
  * @see SequenceAlignment
  * @see AlignmentStrategy
  */
 public final class AlignmentDetector<T extends Comparable<T>> {
-    private final TrainingDataSequencer<T> sequencer;
+    private final TrainingDataReader<T> reader;
     private final AlignmentStrategy strategy;
     private final Tokenizer tokenizer;
 
     /**
-     * Constructs a detector over the given tokenizer and sequencer, using the exact-match strategy.
+     * Constructs a detector over the given tokenizer and reader, using the exact-match strategy.
      *
      * @param tokenizer the tokenizer to re-tokenize reconstructed surfaces with
-     * @param sequencer the sequencer used to read stored sequences from the training data
+     * @param reader the reader used to read stored sequences from the training data
      * @throws NullPointerException if either argument is null
      */
-    public AlignmentDetector(Tokenizer tokenizer, TrainingDataSequencer<T> sequencer) {
-        this(tokenizer, sequencer, exactMatchStrategy());
+    public AlignmentDetector(Tokenizer tokenizer, TrainingDataReader<T> reader) {
+        this(tokenizer, reader, exactMatchStrategy());
     }
 
     /**
-     * Constructs a detector over the given tokenizer, sequencer, and comparison strategy.
+     * Constructs a detector over the given tokenizer, reader, and comparison strategy.
      *
      * @param tokenizer the tokenizer to re-tokenize reconstructed surfaces with
-     * @param sequencer the sequencer used to read stored sequences from the training data
+     * @param reader the reader used to read stored sequences from the training data
      * @param strategy the strategy used to compare stored and re-tokenized token lists
      * @throws NullPointerException if any argument is null
      */
-    public AlignmentDetector(Tokenizer tokenizer, TrainingDataSequencer<T> sequencer, AlignmentStrategy strategy) {
+    public AlignmentDetector(Tokenizer tokenizer, TrainingDataReader<T> reader, AlignmentStrategy strategy) {
         this.tokenizer = Objects.requireNonNull(tokenizer, "tokenizer must not be null");
-        this.sequencer = Objects.requireNonNull(sequencer, "sequencer must not be null");
+        this.reader = Objects.requireNonNull(reader, "reader must not be null");
         this.strategy = Objects.requireNonNull(strategy, "strategy must not be null");
     }
 
@@ -129,11 +134,11 @@ public final class AlignmentDetector<T extends Comparable<T>> {
      * Streams each stored sequence's alignment from a file in document order.
      *
      * <p>
-     * Reads the stored sequences with the configured {@link TrainingDataSequencer} and aligns each
-     * against the tokenizer via {@link #align(int, TrainingSequence)}, assigning the document-order
-     * index during the sequential traversal. Keeps the sequencer encapsulated here while
-     * {@link StreamingAlignmentReport} owns the public freshness and stream-closing contract over this
-     * stream.
+     * Reads the stored entries with the configured {@link TrainingDataReader} and aligns each tagged
+     * one against the tokenizer via {@link #align(int, TrainingSequence)}. The index is assigned during
+     * the sequential traversal and advances for every entry, tagged or not. Keeps the reader
+     * encapsulated here while {@link StreamingAlignmentReport} owns the public freshness and
+     * stream-closing contract over this stream.
      *
      * @param trainingDataFile the training data file to read
      * @return a lazy, ordered stream of per-sequence alignments that must be closed after use
@@ -141,7 +146,10 @@ public final class AlignmentDetector<T extends Comparable<T>> {
      */
     Stream<SequenceAlignment<T>> alignSequences(Path trainingDataFile) throws IOException {
         AtomicInteger index = new AtomicInteger();
-        return sequencer.read(trainingDataFile).map(sequence -> align(index.getAndIncrement(), sequence));
+        return reader.readEntries(trainingDataFile).flatMap(entry -> {
+            int sequenceIndex = index.getAndIncrement();
+            return entry.sequence().stream().map(sequence -> align(sequenceIndex, sequence));
+        });
     }
 
     /**
@@ -155,9 +163,9 @@ public final class AlignmentDetector<T extends Comparable<T>> {
      * @param trainingDataFile the training data file to inspect
      * @return an in-memory report over the file
      * @throws IOException if the file cannot be opened
-     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
-     *         CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
+     * @throws InvalidTrainingDataException if the XML reader reads a file that is not well-formed CRF
+     *         training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read the file after opening it
      * @throws NullPointerException if {@code trainingDataFile} is null
      */
     public MaterializedAlignmentReport<T> detectMaterialized(Path trainingDataFile) throws IOException {

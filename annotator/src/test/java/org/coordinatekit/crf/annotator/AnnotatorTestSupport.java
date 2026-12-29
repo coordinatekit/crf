@@ -23,7 +23,8 @@ import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
-import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
+import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
@@ -64,6 +65,7 @@ import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -272,6 +274,14 @@ public final class AnnotatorTestSupport {
         return new DumbTerminal("test", "ansi", new ByteArrayInputStream(new byte[0]), output, StandardCharsets.UTF_8);
     }
 
+    /** Renders each entry of an XML file as its kind and surface, in document order. */
+    public static List<String> describe(Path file) throws IOException {
+        try (Stream<TrainingEntry<String>> entries = new XmlTrainingData<>(TAG_PROVIDER).readEntries(file)) {
+            return entries.map(entry -> (entry.sequence().isPresent() ? "tagged:" : "untagged:") + entry.surface())
+                    .toList();
+        }
+    }
+
     /** Returns each token's initial tag, in token order. */
     public static <T extends Comparable<T>> List<T> initialTagsOf(AnnotatorSequence<T> sequence) {
         return sequence.tokens().stream().map(AnnotatorToken::initialTag).toList();
@@ -317,14 +327,14 @@ public final class AnnotatorTestSupport {
     }
 
     public static List<TrainingSequence<String>> readLines(Path file) throws IOException {
-        try (Stream<TrainingSequence<String>> stream = new LineTrainingData().read(file)) {
+        try (Stream<TrainingSequence<String>> stream = new LineTrainingData().readSequences(file)) {
             return stream.toList();
         }
     }
 
     public static List<TrainingSequence<String>> readOutput(Path outputFile) throws IOException {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
-        try (Stream<TrainingSequence<String>> stream = xml.read(outputFile)) {
+        try (Stream<TrainingSequence<String>> stream = xml.readSequences(outputFile)) {
             return stream.toList();
         }
     }
@@ -411,6 +421,16 @@ public final class AnnotatorTestSupport {
         return TrainingSequence.ofSegments(segments);
     }
 
+    public static Path writeEntries(Path file, List<TrainingEntry<String>> entries) throws IOException {
+        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
+        try (TrainingEntryWriter<String> writer = xml.appendingWriter(file)) {
+            for (TrainingEntry<String> entry : entries) {
+                writer.write(entry);
+            }
+        }
+        return file;
+    }
+
     @SafeVarargs
     public static Path writeInput(Path directory, TrainingSequence<String>... sequences) throws IOException {
         return writeSequences(directory.resolve("input.xml"), sequences);
@@ -418,9 +438,9 @@ public final class AnnotatorTestSupport {
 
     @SafeVarargs
     public static Path writeLines(Path file, TrainingSequence<String>... sequences) throws IOException {
-        try (TrainingSequenceWriter<String> writer = new LineTrainingData().appendingWriter(file)) {
+        try (TrainingEntryWriter<String> writer = new LineTrainingData().appendingWriter(file)) {
             for (TrainingSequence<String> sequence : sequences) {
-                writer.write(sequence);
+                writer.write(tagged(sequence));
             }
         }
         return file;
@@ -433,9 +453,9 @@ public final class AnnotatorTestSupport {
 
     public static Path writeSequences(Path file, List<TrainingSequence<String>> sequences) throws IOException {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
-        try (TrainingSequenceWriter<String> writer = xml.appendingWriter(file)) {
+        try (TrainingEntryWriter<String> writer = xml.appendingWriter(file)) {
             for (TrainingSequence<String> sequence : sequences) {
-                writer.write(sequence);
+                writer.write(tagged(sequence));
             }
         }
         return file;
@@ -451,8 +471,8 @@ public final class AnnotatorTestSupport {
                 .addSource(ProvenanceSource.builder("Portal").build())
                 .notes("Tagged by hand.")
                 .build();
-        try (TrainingSequenceWriter<String> writer = xml.writer(Files.newOutputStream(file), provenance)) {
-            writer.write(sequence);
+        try (TrainingEntryWriter<String> writer = xml.writer(Files.newOutputStream(file), provenance)) {
+            writer.write(tagged(sequence));
         }
         return provenance;
     }

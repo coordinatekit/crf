@@ -18,12 +18,15 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
-import org.coordinatekit.crf.core.io.TrainingDataSequencer;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingDataStreamer;
-import org.coordinatekit.crf.core.io.TrainingSequenceWriter;
+import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -31,23 +34,24 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
  * Rewrites a training data file into a new one, asking a {@link SequenceStep} what to write for
- * each sequence.
+ * each tagged sequence. An untagged entry is written through as it is, without calling the step.
  *
  * <p>
- * The output of a pass that returns holds exactly one sequence per input sequence, in document
- * order, and each one is flushed as soon as it is written. A step that stops the pass leaves the
- * remaining sequences to be copied through unchanged, so the output is still a complete dataset.
+ * The output of a pass that returns holds exactly one entry per input entry, in document order, and
+ * each one is flushed as soon as it is written. A step that stops the pass leaves the remaining
+ * entries to be copied through unchanged, so the output is still a complete dataset.
  *
  * <p>
  * A pass that throws, whether from the step, the reader, or the writer, can leave a well-formed
- * file that holds only the sequences written so far.
+ * file that holds only the entries written so far.
  *
  * <p>
- * Provenance is supported according to what the sequencer and the streamer implement:
+ * Provenance is supported according to what the reader and the streamer implement:
  * {@link TrainingDataProvenanceReader} and {@link TrainingDataProvenanceWriter} respectively.
  *
  * @param <T> the tag type
@@ -59,7 +63,7 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      *
      * @param <T> the tag type
      * @param sequence the sequence to write in place of the one presented
-     * @param stop whether to copy every later sequence through without calling the step
+     * @param stop whether to copy every later entry through without calling the step
      */
     record Outcome<T extends Comparable<T>> (TrainingSequence<T> sequence, boolean stop) {
         /**
@@ -86,7 +90,7 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
     }
 
     /**
-     * Decides what to write for each sequence of a rewrite.
+     * Decides what to write for each tagged sequence of a rewrite.
      *
      * @param <T> the tag type
      */
@@ -95,7 +99,7 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
         /**
          * Decides what to write for one sequence.
          *
-         * @param index the zero-based position of the sequence within the input
+         * @param index the zero-based position of the sequence among all entries of the input
          * @param sequence the stored sequence
          * @return the sequence to write, and whether to stop the pass
          * @throws IOException if the step fails to read or write
@@ -105,42 +109,44 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
 
     private final @Nullable TrainingDataProvenanceReader trainingDataProvenanceReader;
     private final @Nullable TrainingDataProvenanceWriter<T> trainingDataProvenanceWriter;
-    private final TrainingDataSequencer<T> trainingDataSequencer;
+    private final TrainingDataReader<T> trainingDataReader;
     private final TrainingDataStreamer<T> trainingDataStreamer;
 
     /**
      * Constructs a rewriter for one training data format.
      *
-     * @param sequencer the sequencer that reads the input file
+     * @param reader the reader that reads the input file
      * @param streamer the streamer that writes the output file
      */
-    TrainingDataRewriter(TrainingDataSequencer<T> sequencer, TrainingDataStreamer<T> streamer) {
-        this.trainingDataSequencer = sequencer;
+    TrainingDataRewriter(TrainingDataReader<T> reader, TrainingDataStreamer<T> streamer) {
+        this.trainingDataReader = reader;
         this.trainingDataStreamer = streamer;
-        this.trainingDataProvenanceReader = sequencer instanceof TrainingDataProvenanceReader reader ? reader : null;
+        this.trainingDataProvenanceReader = reader instanceof TrainingDataProvenanceReader provenanceReader
+                ? provenanceReader
+                : null;
         this.trainingDataProvenanceWriter = provenanceWriterOf(streamer);
     }
 
     /**
-     * Counts the sequences in a training data file, parsing every one of them.
+     * Counts the entries in a training data file, tagged or not, parsing every one of them.
      *
      * <p>
      * This is a full read of the file, separate from the one {@link #rewrite} makes.
      *
      * @param input the file to scan
-     * @return the number of sequences in the file
-     * @throws IOException if the file cannot be opened or closed, or the sequencer fails to read it
+     * @return the number of entries in the file
+     * @throws IOException if the file cannot be opened or closed, or the reader fails to read it
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the file is malformed; a
      *         format may report this with a different
      *         {@link org.coordinatekit.crf.core.CrfInputException}
      * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
     int count(Path input) throws IOException {
-        try (Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(input)) {
+        try (Stream<TrainingEntry<T>> stream = trainingDataReader.readEntries(input)) {
             // Not Stream.count(), which may skip the pipeline of a sized source and so parse nothing. Every
-            // sequence has to be parsed here, so malformed input fails before the output is created.
+            // entry has to be parsed here, so malformed input fails before the output is created.
             int count = 0;
-            for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); sequences.next()) {
+            for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); entries.next()) {
                 count++;
             }
             return count;
@@ -152,11 +158,10 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      *
      * @param output the output stream the writer takes ownership of
      * @param provenance the input's provenance, or {@code null} when there is none to carry over
-     * @return a writer positioned to emit new sequences
+     * @return a writer positioned to emit new entries
      * @throws IOException if writing the start of the document fails
      */
-    private TrainingSequenceWriter<T> openWriter(OutputStream output, @Nullable Provenance provenance)
-            throws IOException {
+    private TrainingEntryWriter<T> openWriter(OutputStream output, @Nullable Provenance provenance) throws IOException {
         if (provenance == null) {
             return trainingDataStreamer.writer(output);
         }
@@ -191,8 +196,8 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      * Reads the provenance of a training data file.
      *
      * @param input the file to read
-     * @return the provenance, or {@code null} when the file has none or the sequencer cannot read it
-     * @throws IOException if the file cannot be opened or closed, or the sequencer fails to read it
+     * @return the provenance, or {@code null} when the file has none or the reader cannot read it
+     * @throws IOException if the file cannot be opened or closed, or the reader fails to read it
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the file is malformed, or
      *         its provenance is misplaced or repeated; a format may report this with a different
      *         {@link org.coordinatekit.crf.core.CrfInputException}
@@ -205,7 +210,7 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
     }
 
     /**
-     * Writes {@code output} from {@code input}, one sequence at a time, as {@code step} decides.
+     * Writes {@code output} from {@code input}, one entry at a time, as {@code step} decides.
      *
      * <p>
      * The arguments are checked before {@code output} is opened, so a rejected call leaves an existing
@@ -214,9 +219,9 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      * @param input the training data file to rewrite
      * @param output the file to write, which must be absent or empty and differ from {@code input}
      * @param provenance the provenance to record in the output, or {@code null} to record none
-     * @param step called for each sequence until it stops the pass
-     * @return the number of sequences copied through after the step stopped the pass, which excludes
-     *         the sequence that stopped it
+     * @param step called for each tagged sequence until it stops the pass
+     * @return the number of tagged sequences copied through after the step stopped the pass, which
+     *         excludes the sequence that stopped it and every untagged entry
      * @throws ReviewPreconditionException if {@code input} and {@code output} are the same path, or
      *         {@code output} already exists and is non-empty
      * @throws IOException if the input cannot be opened, read, or closed, the output cannot be checked
@@ -234,20 +239,23 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
         validateFreshPass(input, output);
         int copied = 0;
         try (OutputStream outputStream = Files.newOutputStream(output);
-                TrainingSequenceWriter<T> writer = openWriter(outputStream, provenance);
-                Stream<TrainingSequence<T>> stream = trainingDataSequencer.read(input)) {
+                TrainingEntryWriter<T> writer = openWriter(outputStream, provenance);
+                Stream<TrainingEntry<T>> stream = trainingDataReader.readEntries(input)) {
             int index = 0;
             boolean stopped = false;
-            for (Iterator<TrainingSequence<T>> sequences = stream.iterator(); sequences.hasNext(); index++) {
-                TrainingSequence<T> sequence = sequences.next();
-                if (stopped) {
-                    writeThrough(writer, sequence);
+            for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); index++) {
+                TrainingEntry<T> entry = entries.next();
+                Optional<TrainingSequence<T>> sequence = entry.sequence();
+                if (sequence.isEmpty()) {
+                    writeThrough(writer, entry);
+                } else if (stopped) {
+                    writeThrough(writer, entry);
                     copied++;
-                    continue;
+                } else {
+                    Outcome<T> outcome = step.apply(index, sequence.get());
+                    writeThrough(writer, tagged(outcome.sequence()));
+                    stopped = outcome.stop();
                 }
-                Outcome<T> outcome = step.apply(index, sequence);
-                writeThrough(writer, outcome.sequence());
-                stopped = outcome.stop();
             }
         }
         return copied;
@@ -277,15 +285,15 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
     }
 
     /**
-     * Writes a single sequence to the output and flushes immediately, so a crash leaves every
-     * already-written sequence intact.
+     * Writes a single entry to the output and flushes immediately, so a crash leaves every
+     * already-written entry intact.
      *
      * @param writer the output writer
-     * @param sequence the sequence to write
+     * @param entry the entry to write
      * @throws IOException if writing or flushing fails
      */
-    private void writeThrough(TrainingSequenceWriter<T> writer, TrainingSequence<T> sequence) throws IOException {
-        writer.write(sequence);
+    private void writeThrough(TrainingEntryWriter<T> writer, TrainingEntry<T> entry) throws IOException {
+        writer.write(entry);
         writer.flush();
     }
 }

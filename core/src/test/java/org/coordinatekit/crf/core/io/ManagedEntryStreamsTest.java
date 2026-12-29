@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class ManagedSequenceStreamsTest {
+class ManagedEntryStreamsTest {
 
     /** An input stream that counts {@code close()} calls and optionally fails them. */
     static final class TrackingInputStream extends InputStream {
@@ -62,10 +62,10 @@ class ManagedSequenceStreamsTest {
     void readManaged__closesInputWhenDelegateReturns() throws IOException {
         // ARRANGE //
         var input = new TrackingInputStream();
-        TrainingDataSequencer<String> sequencer = stream -> Stream.empty();
+        TrainingDataReader<String> reader = stream -> Stream.empty();
 
         // ACT // the input is closed only when the returned stream is closed
-        try (var sequences = ManagedSequenceStreams.readManaged(input, sequencer)) {
+        try (var entries = ManagedEntryStreams.readManaged(input, reader)) {
             assertEquals(0, input.closeCount);
         }
 
@@ -91,7 +91,7 @@ class ManagedSequenceStreamsTest {
     void readManaged__propagatesDelegateFailureAndCloses(PropagateParameters parameters) {
         // ARRANGE //
         var input = new TrackingInputStream();
-        TrainingDataSequencer<String> sequencer = stream -> {
+        TrainingDataReader<String> reader = stream -> {
             if (parameters.failure()instanceof IOException ioException) {
                 throw ioException;
             }
@@ -101,7 +101,7 @@ class ManagedSequenceStreamsTest {
         // ACT //
         Throwable thrown = assertThrows(
                 parameters.expectedClass(),
-                () -> ManagedSequenceStreams.readManaged(input, sequencer)
+                () -> ManagedEntryStreams.readManaged(input, reader)
         );
 
         // ASSERT // the original failure propagates and the input is closed without suppression
@@ -116,14 +116,14 @@ class ManagedSequenceStreamsTest {
         var closeFailure = new IOException("close failed");
         var input = new TrackingInputStream(closeFailure);
         var delegateFailure = new InvalidTrainingDataException("malformed XML");
-        TrainingDataSequencer<String> sequencer = stream -> {
+        TrainingDataReader<String> reader = stream -> {
             throw delegateFailure;
         };
 
         // ACT //
         InvalidTrainingDataException thrown = assertThrows(
                 InvalidTrainingDataException.class,
-                () -> ManagedSequenceStreams.readManaged(input, sequencer)
+                () -> ManagedEntryStreams.readManaged(input, reader)
         );
 
         // ASSERT // the delegate failure propagates with the close failure attached as suppressed
@@ -138,11 +138,11 @@ class ManagedSequenceStreamsTest {
         // ARRANGE //
         var closeFailure = new IOException("close failed");
         var input = new TrackingInputStream(closeFailure);
-        TrainingDataSequencer<String> sequencer = stream -> Stream.empty();
-        var sequences = ManagedSequenceStreams.readManaged(input, sequencer);
+        TrainingDataReader<String> reader = stream -> Stream.empty();
+        var entries = ManagedEntryStreams.readManaged(input, reader);
 
         // ACT // a close failure on the managed input surfaces as an unchecked exception
-        UncheckedIOException thrown = assertThrows(UncheckedIOException.class, sequences::close);
+        UncheckedIOException thrown = assertThrows(UncheckedIOException.class, entries::close);
 
         // ASSERT //
         assertSame(closeFailure, thrown.getCause());

@@ -94,6 +94,10 @@ public interface SequenceAlignment<T extends Comparable<T>> {
     /**
      * Returns the zero-based index of this sequence within its source file, in document order.
      *
+     * <p>
+     * The index counts every entry of the file, untagged ones included, so it can be higher than the
+     * number of tagged sequences that come before this one.
+     *
      * @return the sequence index
      */
     int sequenceIndex();

@@ -18,6 +18,7 @@ package org.coordinatekit.crf.cli;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -615,7 +616,7 @@ class ResolvedServicesFactoryTest {
     private static void writeMisalignedSequence(Path inputFile) throws IOException {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         try (var writer = xml.appendingWriter(inputFile)) {
-            writer.write(TrainingSequence.ofTokens(List.of("the quick brown"), List.of("NN")));
+            writer.write(tagged(TrainingSequence.ofTokens(List.of("the quick brown"), List.of("NN"))));
         }
     }
 
@@ -627,13 +628,15 @@ class ResolvedServicesFactoryTest {
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
         try (var writer = xml.appendingWriter(inputFile)) {
             writer.write(
-                    TrainingSequence.ofSegments(
-                            List.of(
-                                    token("NN", "the"),
-                                    excluded(" "),
-                                    token("NN", "quick"),
-                                    excluded(" "),
-                                    token("NN", "brown")
+                    tagged(
+                            TrainingSequence.ofSegments(
+                                    List.of(
+                                            token("NN", "the"),
+                                            excluded(" "),
+                                            token("NN", "quick"),
+                                            excluded(" "),
+                                            token("NN", "brown")
+                                    )
                             )
                     )
             );

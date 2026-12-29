@@ -71,7 +71,7 @@ When only one failure is of interest, catch its class directly. For example, `Cr
 
 ### Failures from a stream
 
-Training data is read lazily. The `XmlTrainingData.read` method returns a stream, and a malformed sequence partway through the file throws `InvalidTrainingDataException` when the stream reaches it. So does a token under a tag that the `TagProvider` does not list, unless its tag set is empty. A failed read throws `UncheckedIOException` at the same point. The `try` block must therefore cover the code that consumes the stream as well as the call to `read`.
+Training data is read lazily. The `XmlTrainingData.readEntries` and `readSequences` methods each return a stream, and a malformed sequence partway through the file throws `InvalidTrainingDataException` when the stream reaches it. So does a token under a tag that the `TagProvider` does not list, unless its tag set is empty. A failed read throws `UncheckedIOException` at the same point. The `try` block must therefore cover the code that consumes the stream as well as the call that returns it.
 
 ### Runners and application components
 

@@ -105,20 +105,21 @@ FeatureExtractor<String> featureExtractor = WindowFeatureExtractor
     .build();
 ```
 
-### Training sequencer
+### Training data reader
 
-Training data is similar to input data except it also contains information on the tag associated with each token. To handle both token and tag data, the library uses a `TrainingDataSequencer` that converts an input stream (typically a file) into a stream of training sequences.
+Training data is similar to input data except it also contains information on the tag associated with each token. To handle both token and tag data, the library uses a `TrainingDataReader` that converts an input stream (typically a file) into a stream of training entries. A `TrainingEntry` is either a tagged sequence or text with no tags, such as a line reading `123 Main St N/A` that was skipped during annotation. The `readSequences` method returns only the tagged sequences, which are what training uses.
 
 ```mermaid
 classDiagram
-    TrainingDataSequencer <|-- XmlTrainingData
-    &lt;&lt;interface&gt;&gt; TrainingDataSequencer
-    TrainingDataSequencer : *+read(InputStream input) Stream~TrainingSequence~T~~
+    TrainingDataReader <|-- XmlTrainingData
+    &lt;&lt;interface&gt;&gt; TrainingDataReader
+    TrainingDataReader : *+readEntries(InputStream input) Stream~TrainingEntry~T~~
+    TrainingDataReader : +readSequences(InputStream input) Stream~TrainingSequence~T~~
 ```
 
-_Diagram 4: The `TrainingDataSequencer` is responsible for converting an input stream to a stream of training sequences._
+_Diagram 4: A `TrainingDataReader` converts an input stream to a stream of training entries._
 
-The library includes an `XmlTrainingData` class that includes the tokens with their tags in XML.
+The library includes an `XmlTrainingData` class that stores the tokens with their tags in XML. A `<SkippedSequence>` element holds an entry's text when it has no tags.
 
 ```xml
 <Collection>
@@ -134,12 +135,13 @@ The library includes an `XmlTrainingData` class that includes the tokens with th
 		<Adjective>sleeping</Adjective>
 		<Noun>dog.</Noun>
 	</Sequence>
+	<SkippedSequence>123 Main St N/A</SkippedSequence>
 </Collection>
 ```
 
 ### Training models
 
-Training a CRF model is the responsibility of the implementations of the `CrfTrainer` interface. The library includes `MalletCrfTrainer` which is an implementation for MALLET, a Java native library originating out of UMass Amherst for classifying and labeling text. The `MalletCrfTrainer` requires a `FeatureExtractor`, `TagProvider`, and `TrainingDataSequencer`.
+Training a CRF model is the responsibility of the implementations of the `CrfTrainer` interface. The library includes `MalletCrfTrainer` which is an implementation for MALLET, a Java native library originating out of UMass Amherst for classifying and labeling text. The `MalletCrfTrainer` requires a `FeatureExtractor`, `TagProvider`, and `TrainingDataReader`.
 
 A simple implementation of a MALLET CRF trainer is shown below.
 
@@ -293,7 +295,7 @@ var featureExtractor = WindowFeatureExtractor
 
 ### Training the model
 
-Create a `MalletCrfTrainer` with the feature extractor, tag provider, and an `XmlTrainingData` sequencer, then train the model:
+Create a `MalletCrfTrainer` with the feature extractor, tag provider, and an `XmlTrainingData` reader, then train the model:
 
 ```java
 var trainer = new MalletCrfTrainer<>(

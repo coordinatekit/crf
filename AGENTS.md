@@ -254,7 +254,8 @@ This is a Conditional Random Fields (CRF) library for sequence labeling tasks, b
 - `CrfTrainer`: Trains CRF models from paths and serializes output
 - `CrfTagger<T>`: Tags input sequences using a trained model
 - `CrfTaggerLoader`: Loads a `CrfTagger` from a serialized model file; the SPI the `mallet` module implements with `MalletCrfTaggerLoader`
-- `TrainingDataSequencer<T>`: Reads training data from files into `TrainingSequence` streams
+- `TrainingDataReader<T>`: Reads training data into `TrainingEntry` streams, each entry a tagged `TrainingSequence` or
+  untagged text
 
 ### Exceptions
 
@@ -287,13 +288,15 @@ Training data uses XML with a CRF-specific namespace (`https://coordinatekit.org
 - An optional `<crf:Provenance>` header, the first child of the root, records the data's sources and notes. Training
   ignores it.
 - `<crf:Sequence>` elements wrap training examples
+- `<crf:SkippedSequence>` elements hold untagged text, in position beside the training examples. Training never sees
+  them.
 - Child elements represent tagged tokens (element name = tag, text content = token)
 - `XmlTrainingData` handles reading/writing and can generate XSD schemas from `TagProvider`
 
 ### Training Pipeline
 
 1. `TagProvider` defines the label set
-2. `TrainingDataSequencer` reads XML into `TrainingSequence` streams
+2. `TrainingDataReader.readSequences` reads XML into `TrainingSequence` streams
 3. `FeatureExtractor` converts tokens to feature sets
 4. `MalletCrfTrainer` orchestrates training with configurable parameters (iterations, regularization, threading, train/test split)
 5. Trained model serialized to file, loadable by `MalletCrfTagger`

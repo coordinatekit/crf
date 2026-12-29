@@ -53,7 +53,7 @@ Annotator<String> annotator = Annotator.<String>builder()
 ```
 
 A retokenize run can read one format and write another. Here `lineFormat` stands
-for an application's own `TrainingDataSequencer`, and the output is XML:
+for an application's own `TrainingDataReader`, and the output is XML:
 
 ```java
 RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
@@ -61,7 +61,7 @@ RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
         .taggingInterface(taggingInterface)
         .terminal(terminal)
         .tokenizer(tokenizer)
-        .trainingDataSequencer(lineFormat)
+        .trainingDataReader(lineFormat)
         .trainingDataStreamer(new XmlTrainingData<>(tagProvider))
         .build();
 ```
@@ -69,7 +69,7 @@ RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
 A retokenize run carries provenance over when the input format can read it, as
 `XmlTrainingData` can. The output format must then be able to write it, or
 `build()` fails. To drop provenance instead, pass a method reference such as
-`xml::read` as the sequencer.
+`xml::readEntries` as the reader.
 
 A format that uses a tag provider must be given the same one as the builder. To
 have a file it cannot use reported as one line, a format throws an exception that

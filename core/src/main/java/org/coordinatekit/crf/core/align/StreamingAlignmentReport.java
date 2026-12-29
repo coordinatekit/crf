@@ -61,9 +61,9 @@ public final class StreamingAlignmentReport<T extends Comparable<T>> implements 
      *
      * @return an in-memory snapshot of this report
      * @throws IOException if the source file cannot be opened
-     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
-     *         CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
+     * @throws InvalidTrainingDataException if the XML reader reads a file that is not well-formed CRF
+     *         training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read the file after opening it
      */
     public MaterializedAlignmentReport<T> materialize() throws IOException {
         try (Stream<SequenceAlignment<T>> stream = sequences()) {
@@ -83,9 +83,9 @@ public final class StreamingAlignmentReport<T extends Comparable<T>> implements 
      * {@code O(1)}: sequences are aligned one at a time as they are pulled.
      *
      * @throws IOException if the source file cannot be opened
-     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
-     *         CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
+     * @throws InvalidTrainingDataException if the XML reader reads a file that is not well-formed CRF
+     *         training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read the file after opening it
      */
     @Override
     public Stream<SequenceAlignment<T>> sequences() throws IOException {
@@ -105,9 +105,9 @@ public final class StreamingAlignmentReport<T extends Comparable<T>> implements 
      * this over reading several statistics separately, each of which costs its own full pass.
      *
      * @throws IOException if the source file cannot be opened
-     * @throws InvalidTrainingDataException if the XML sequencer reads a file that is not well-formed
-     *         CRF training XML
-     * @throws java.io.UncheckedIOException if the XML sequencer fails to read the file after opening it
+     * @throws InvalidTrainingDataException if the XML reader reads a file that is not well-formed CRF
+     *         training XML
+     * @throws java.io.UncheckedIOException if the XML reader fails to read the file after opening it
      */
     @Override
     public AlignmentSummary summary() throws IOException {
