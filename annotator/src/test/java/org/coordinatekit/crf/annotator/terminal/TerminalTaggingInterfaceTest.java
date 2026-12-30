@@ -16,6 +16,7 @@
 package org.coordinatekit.crf.annotator.terminal;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.ONE_SEQUENCE_PROGRESS;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.presentToDecision;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
@@ -379,7 +380,6 @@ class TerminalTaggingInterfaceTest {
                 Set.of(createFeature("PUNCT"))
         ) : null;
         return AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider())
-                .position(1, 1)
                 .features(features)
                 .verboseFeatures(verboseFeatures)
                 .build();
@@ -637,7 +637,7 @@ class TerminalTaggingInterfaceTest {
 
     private static AnnotatorSequence<PartOfSpeech> noModelAnnotatorSequence() {
         List<String> tokens = List.of("The", "quick", "brown", "fox", "jumps", "over", "the", "lazy", "dog", ".");
-        return AnnotatorSequence.builder(tokenization(tokens), new PartOfSpeechTagProvider()).position(1, 1).build();
+        return AnnotatorSequence.builder(tokenization(tokens), new PartOfSpeechTagProvider()).build();
     }
 
     @Test
@@ -729,7 +729,11 @@ class TerminalTaggingInterfaceTest {
         var sequence = parameters.sequenceSupplier().get();
 
         // ACT //
-        var interaction = runOnTerminal(parameters.input(), builder -> {}, ui -> ui.present(sequence));
+        var interaction = runOnTerminal(
+                parameters.input(),
+                builder -> {},
+                ui -> ui.present(sequence, ONE_SEQUENCE_PROGRESS)
+        );
 
         // ASSERT //
         assertEquals(parameters.expectedAction(), interaction.result());
@@ -749,7 +753,6 @@ class TerminalTaggingInterfaceTest {
                 )
         );
         var sequence = AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider())
-                .position(1, 1)
                 .initialTags(List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Noun))
                 .build();
 
@@ -797,14 +800,17 @@ class TerminalTaggingInterfaceTest {
     void present__showsProgressAndSurfaceOnBothScreens() throws Exception {
         // ARRANGE //
         var sequence = AnnotatorSequence.builder(tagging(withModelTaggedSequence()), new PartOfSpeechTagProvider())
-                .position(812, 5_000)
-                .progress(SessionProgress.builder().accepted(43).left(14).skipped(3).build())
                 .build();
+        var progress = SessionProgress.builder().accepted(43).left(14).position(812, 5_000).skipped(3).build();
         String header = "Sequence 812 of 5,000 (43 accepted, 3 skipped, 14 left)";
         String lines = header + "\n" + sequence.surface() + "\n";
 
         // ACT //
-        var interaction = run("1\nC\nA\n", sequence);
+        var interaction = runOnTerminal(
+                "1\nC\nA\n",
+                builder -> builder.maxTokenDisplayWidth(30),
+                ui -> presentToDecision(ui, sequence, progress, new PartOfSpeechTagProvider().tags())
+        );
 
         // ASSERT //
         String sequenceRegion = AttributedString.stripAnsi(sequenceScreenRegion(interaction.output()));
@@ -851,7 +857,7 @@ class TerminalTaggingInterfaceTest {
         return runOnTerminal(
                 input,
                 customize,
-                ui -> presentToDecision(ui, sequence, new PartOfSpeechTagProvider().tags())
+                ui -> presentToDecision(ui, sequence, ONE_SEQUENCE_PROGRESS, new PartOfSpeechTagProvider().tags())
         );
     }
 
@@ -888,7 +894,7 @@ class TerminalTaggingInterfaceTest {
         return runOnTerminal(input, builder -> builder.maxTokenDisplayWidth(30), ui -> {
             Answer<PartOfSpeech> result = null;
             for (AnnotatorSequence<PartOfSpeech> sequence : sequences) {
-                result = presentToDecision(ui, sequence, new PartOfSpeechTagProvider().tags());
+                result = presentToDecision(ui, sequence, ONE_SEQUENCE_PROGRESS, new PartOfSpeechTagProvider().tags());
             }
             assertNotNull(result, "runSequences requires at least one sequence");
             return result;
@@ -909,7 +915,7 @@ class TerminalTaggingInterfaceTest {
         Map<PartOfSpeech, Double> firstScores = scoreMap(PartOfSpeech.Determiner, 0.9, PartOfSpeech.Adjective, 0.1);
         Map<PartOfSpeech, Double> secondScores = scoreMap(PartOfSpeech.Noun, 0.95, PartOfSpeech.Verb, 0.05);
         var tagged = new TaggedSequence<>(tokens, features, List.of(firstScores, secondScores));
-        return AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider()).position(1, 1).build();
+        return AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider()).build();
     }
 
     private static TaggedTokenization<PartOfSpeech> tagging(TaggedSequence<PartOfSpeech> tagged) {
@@ -975,7 +981,7 @@ class TerminalTaggingInterfaceTest {
         scores.put(PartOfSpeech.Adverb, 0.003);
         scores.put(PartOfSpeech.Preposition, 0.002);
         var tagged = new TaggedSequence<>(tokens, features, List.of(scores, scores));
-        var sequence = AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider()).position(1, 1).build();
+        var sequence = AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider()).build();
 
         // ACT //
         var interaction = run("1\nC\nA\n", sequence, builder -> builder.maxTokenDisplayWidth(maxWidth));
@@ -994,9 +1000,7 @@ class TerminalTaggingInterfaceTest {
     }
 
     private static AnnotatorSequence<PartOfSpeech> withModelAnnotatorSequence() {
-        return AnnotatorSequence.builder(tagging(withModelTaggedSequence()), new PartOfSpeechTagProvider())
-                .position(1, 1)
-                .build();
+        return AnnotatorSequence.builder(tagging(withModelTaggedSequence()), new PartOfSpeechTagProvider()).build();
     }
 
     /**
@@ -1009,7 +1013,6 @@ class TerminalTaggingInterfaceTest {
     ) {
         return AnnotatorSequence
                 .builder(tagging(withModelTaggedSequence(), probabilityFunction), new PartOfSpeechTagProvider())
-                .position(1, 1)
                 .build();
     }
 

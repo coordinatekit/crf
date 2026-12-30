@@ -464,7 +464,7 @@ class AnnotationSessionRunnerTest {
         AnnotationSessionConfiguration<String> configuration = configuration(inputFile("=b%3F\n=c\n"), outputFile());
         RecordingTerminal terminal = new RecordingTerminal(new ByteArrayOutputStream());
         List<List<String>> linesAtEachPresentation = new ArrayList<>();
-        TaggingInterface<String> recording = sequence -> {
+        TaggingInterface<String> recording = (sequence, progress) -> {
             linesAtEachPresentation.add(terminal.lines());
             return TaggingAction.skip();
         };

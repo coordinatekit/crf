@@ -21,11 +21,17 @@ package org.coordinatekit.crf.annotator;
  * <p>
  * Implementations render the sequence, read the user's input, and translate it into a
  * {@link TaggingAction}. The caller owns the tags and the undo history: it applies the action and
- * calls {@link #present(AnnotatorSequence) present} again after each action other than
- * {@link TaggingAction#accept() accept}, {@link TaggingAction#skip() skip}, and
+ * calls {@link #present(AnnotatorSequence, SessionProgress) present} again after each action other
+ * than {@link TaggingAction#accept() accept}, {@link TaggingAction#skip() skip}, and
  * {@link TaggingAction#exit() exit}. The sequence passed in carries the
  * {@link AnnotatorSequence#currentTags() current tags}, so an implementation keeps no tags or undo
  * history of its own.
+ *
+ * <p>
+ * The {@link SessionProgress} passed in describes the session. Its
+ * {@link SessionProgress#sequenceNumber() sequence number} stays the same while one sequence is
+ * presented and differs for the next, so it tells a new sequence from a repeated one. Two sequences
+ * with the same text can be equal.
  *
  * @param <T> the tag type
  * @see org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface
@@ -41,7 +47,9 @@ public interface TaggingInterface<T extends Comparable<T>> {
      * other with {@link IllegalArgumentException}.
      *
      * @param sequence the sequence to present, carrying its current tags
+     * @param progress the position of the sequence in the input and the counts of the session, the same
+     *        each time one sequence is presented
      * @return the action, never {@code null}
      */
-    TaggingAction<T> present(AnnotatorSequence<T> sequence);
+    TaggingAction<T> present(AnnotatorSequence<T> sequence, SessionProgress progress);
 }

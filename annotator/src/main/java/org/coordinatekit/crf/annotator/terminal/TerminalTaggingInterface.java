@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator.terminal;
 
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
+import org.coordinatekit.crf.annotator.SessionProgress;
 import org.coordinatekit.crf.annotator.TaggingAction;
 import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.core.TagProvider;
@@ -41,13 +42,13 @@ import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenc
  * A {@link TaggingInterface} implementation that drives a JLine-backed terminal.
  *
  * <p>
- * Each call to {@link #present(AnnotatorSequence)} runs a render, read, and parse loop over its
- * collaborators until the input asks for a {@link TaggingAction}: a {@link TerminalScreen} owns the
- * terminal I/O, an {@link InputParser} maps input to a {@link TaggingCommand}, and a
- * {@link SequenceScreenRenderer} (or {@link EditScreenRenderer}) lays out a view model built by
- * {@link TaggingViewModels}. The tags come from the sequence, and the only state this class keeps
- * between calls is the chosen feature view. The terminal supplied at construction is borrowed for
- * the duration of the call; this class never closes it.
+ * Each call to {@link #present(AnnotatorSequence, SessionProgress)} runs a render, read, and parse
+ * loop over its collaborators until the input asks for a {@link TaggingAction}: a
+ * {@link TerminalScreen} owns the terminal I/O, an {@link InputParser} maps input to a
+ * {@link TaggingCommand}, and a {@link SequenceScreenRenderer} (or {@link EditScreenRenderer}) lays
+ * out a view model built by {@link TaggingViewModels}. The tags come from the sequence, and the
+ * only state this class keeps between calls is the chosen feature view. The terminal supplied at
+ * construction is borrowed for the duration of the call; this class never closes it.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}. The builder validates that the supplied
@@ -223,12 +224,17 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
      * or the input stream closes.
      *
      * @param sequence the sequence being annotated
+     * @param progress the position of the sequence in the input and the counts of the session
      * @param position the zero-based index of the token under edit
      * @return the change to the chosen tag, or {@code null} when the edit was cancelled or the input
      *         ended
      */
-    private @Nullable TaggingAction<T> editToken(AnnotatorSequence<T> sequence, int position) {
-        EditScreen<T> editScreen = editScreen(sequence, position, tagProvider);
+    private @Nullable TaggingAction<T> editToken(
+            AnnotatorSequence<T> sequence,
+            SessionProgress progress,
+            int position
+    ) {
+        EditScreen<T> editScreen = editScreen(sequence, progress, position, tagProvider);
         while (true) {
             screen.render(editScreenRenderer, editScreen.viewModel());
 
@@ -260,11 +266,13 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
      * and unrecognized input redraw the screen without returning.
      *
      * @param sequence the sequence to present
+     * @param progress the position of the sequence in the input and the counts of the session
      * @return the action, which is {@link TaggingAction#exit() exit} when the input stream closes
      */
     @Override
-    public TaggingAction<T> present(AnnotatorSequence<T> sequence) {
+    public TaggingAction<T> present(AnnotatorSequence<T> sequence, SessionProgress progress) {
         Objects.requireNonNull(sequence, "sequence must not be null");
+        Objects.requireNonNull(progress, "progress must not be null");
 
         List<T> initialTags = sequence.tokens().stream().map(AnnotatorToken::initialTag).toList();
         Double originalTotal = sequence.probabilityOf(initialTags);
@@ -273,6 +281,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
         while (true) {
             TaggingViewModel viewModel = sequenceViewModel(
                     sequence,
+                    progress,
                     featureViewState.effectiveFeatureView(sequence.featureAvailability()),
                     tagProvider,
                     featureFormat,
@@ -290,7 +299,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
             TaggingCommand command = inputParser.parse(input, sequence.tokens().size());
             TaggingAction<T> action = switch (command.kind()) {
                 case ACCEPT -> accept();
-                case EDIT_TOKEN -> editToken(sequence, command.position());
+                case EDIT_TOKEN -> editToken(sequence, progress, command.position());
                 case EXIT -> exit();
                 // Unrecognized or empty input: the loop redraws the sequence screen.
                 case NOOP -> null;

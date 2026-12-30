@@ -18,6 +18,7 @@ package org.coordinatekit.crf.annotator.terminal;
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
 import org.coordinatekit.crf.annotator.FeatureAvailability;
+import org.coordinatekit.crf.annotator.SessionProgress;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
@@ -76,6 +77,7 @@ final class TaggingViewModels {
      * single pass keeps them in lockstep, so the row a user picks indexes back to the right tag.
      *
      * @param sequence the sequence being annotated
+     * @param progress the position of the sequence in the input and the counts of the session
      * @param position the zero-based index of the token under edit
      * @param tagProvider the tag provider used to render tags
      * @param <T> the tag type
@@ -83,6 +85,7 @@ final class TaggingViewModels {
      */
     static <T extends Comparable<T>> EditScreen<T> editScreen(
             AnnotatorSequence<T> sequence,
+            SessionProgress progress,
             int position,
             TagProvider<T> tagProvider
     ) {
@@ -104,7 +107,7 @@ final class TaggingViewModels {
             number++;
         }
         EditViewModel viewModel = new EditViewModel(
-                sequenceHeaderLine(sequence),
+                sequenceHeaderLine(progress),
                 surfaceLine(sequence),
                 tokenLine,
                 tagRows,
@@ -215,24 +218,16 @@ final class TaggingViewModels {
     }
 
     /**
-     * Builds the header line shown above both screens: the sequence's position within the batch,
-     * followed by the {@link AnnotatorSequence#progress() progress} counts when the sequence carries
-     * them.
+     * Builds the header line shown above both screens: the sequence's position in the input, followed
+     * by the counts of the session.
      *
-     * @param sequence the sequence to describe
-     * @param <T> the tag type
+     * @param progress the position and the counts to show
      * @return the header line
      */
-    private static <T extends Comparable<T>> String sequenceHeaderLine(AnnotatorSequence<T> sequence) {
-        String position = "Sequence " + formatCount(sequence.sequenceNumber()) + " of "
-                + formatCount(sequence.totalSequences());
-        return sequence.progress()
-                .map(
-                        progress -> position + " (" + formatCount(progress.accepted()) + " accepted, "
-                                + formatCount(progress.skipped()) + " skipped, " + formatCount(progress.left())
-                                + " left)"
-                )
-                .orElse(position);
+    private static String sequenceHeaderLine(SessionProgress progress) {
+        return "Sequence " + formatCount(progress.sequenceNumber()) + " of " + formatCount(progress.totalSequences())
+                + " (" + formatCount(progress.accepted()) + " accepted, " + formatCount(progress.skipped())
+                + " skipped, " + formatCount(progress.left()) + " left)";
     }
 
     /**
@@ -258,6 +253,7 @@ final class TaggingViewModels {
      * when the current tags differ from the initial tags.
      *
      * @param sequence the sequence to present
+     * @param progress the position of the sequence in the input and the counts of the session
      * @param effectiveView the feature view in effect for the sequence
      * @param tagProvider the tag provider used to render tags
      * @param featureFormat the format rendering each feature to its displayed string
@@ -271,6 +267,7 @@ final class TaggingViewModels {
      */
     static <T extends Comparable<T>> TaggingViewModel sequenceViewModel(
             AnnotatorSequence<T> sequence,
+            SessionProgress progress,
             FeatureView effectiveView,
             TagProvider<T> tagProvider,
             FeatureFormat featureFormat,
@@ -320,7 +317,7 @@ final class TaggingViewModels {
                 : formatWithOriginal(currentTotal, originalTotal, tagsChanged);
 
         return new TaggingViewModel(
-                sequenceHeaderLine(sequence),
+                sequenceHeaderLine(progress),
                 surfaceLine(sequence),
                 tokenRows,
                 featureRows,

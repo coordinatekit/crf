@@ -76,9 +76,10 @@ import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
  * {@link TaggingAction#exit() exit} ends the session without writing it.
  *
  * <p>
- * Each presented sequence carries a {@link SessionProgress} that counts the selected sequences of
- * the whole input, so a later session shows the counts that an uninterrupted one would show. A
- * sequence that fails counts as skipped from the time it is reached.
+ * Each sequence is presented with a {@link SessionProgress} that holds its position in the input
+ * and counts the selected sequences of the whole input, so a later session shows the counts that an
+ * uninterrupted one would show. A sequence that fails counts as skipped from the time it is
+ * reached.
  *
  * <p>
  * The rule is a {@link Predicate} that is true for an entry to present, such as
@@ -272,6 +273,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
         private final int selected;
         private int settled;
         int skipped;
+        private final int total;
         private final TrainingEntryWriter<T> writer;
 
         Progress(TrainingEntryWriter<T> writer, SessionFiles.Counts counts, Selection selection) {
@@ -282,6 +284,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
             this.earlierSkipped = settledSelected.cardinality() - earlierAccepted;
             this.selected = selection.selected().cardinality();
             this.settled = counts.settled();
+            this.total = counts.total();
             this.writer = writer;
         }
 
@@ -290,20 +293,22 @@ public final class AnnotationSession<T extends Comparable<T>> {
         }
 
         /**
-         * Returns the counts over the selected sequences. A failed sequence counts as skipped from the time
-         * it is reached, whether or not it has been written.
+         * Returns the progress at the sequence with this number: its position in the input and the counts
+         * over the selected sequences. A failed sequence counts as skipped from the time it is reached,
+         * whether or not it has been written.
          */
-        SessionProgress sessionProgress() {
+        SessionProgress sessionProgress(int sequenceNumber) {
             int allAccepted = earlierAccepted + accepted;
             int allSkipped = earlierSkipped + skipped + failed;
             return SessionProgress.builder()
                     .accepted(allAccepted)
                     .left(selected - allAccepted - allSkipped)
+                    .position(sequenceNumber, total)
                     .skipped(allSkipped)
                     .build();
         }
 
-        SessionSummary summary(int total) {
+        SessionSummary summary() {
             return new SessionSummary(accepted, changed, failed, passedOver, settled, skipped, total, held.size());
         }
 
@@ -386,12 +391,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
      *         tokenizer does
      * @throws InvalidInputException if the tokenizer does not keep the text unchanged
      */
-    private Prepared<T> prepare(
-            TrainingEntry<T> entry,
-            int sequenceNumber,
-            int totalSequences,
-            SessionProgress sessionProgress
-    ) {
+    private Prepared<T> prepare(TrainingEntry<T> entry, int sequenceNumber) {
         String text = entry.surface();
         Tokenization tokenization = tokenizer.tokenize(text);
         List<String> tokens = tokensOf(tokenization.sequence());
@@ -418,14 +418,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
                 : tokenization.sequence();
         List<Set<Feature>> features = extractDisplayFeatures(featureExtractor, presentedTokens);
         List<Set<Feature>> verboseFeatures = resolveVerboseFeatures(verboseFeatureExtractor, tagged, presentedTokens);
-        return new Prepared<>(
-                tokenization,
-                builder.position(sequenceNumber, totalSequences)
-                        .progress(sessionProgress)
-                        .features(features)
-                        .verboseFeatures(verboseFeatures)
-                        .build()
-        );
+        return new Prepared<>(tokenization, builder.features(features).verboseFeatures(verboseFeatures).build());
     }
 
     /**
@@ -438,7 +431,6 @@ public final class AnnotationSession<T extends Comparable<T>> {
             Selection selection,
             TrainingEntry<T> entry,
             int index,
-            int totalSequences,
             SessionListener listener
     ) throws IOException {
         RuntimeException filterFailure = selection.failures().get(index);
@@ -454,10 +446,10 @@ public final class AnnotationSession<T extends Comparable<T>> {
         }
 
         // Outside the try, so that wrong counts are not reported as a failure of this sequence.
-        SessionProgress sessionProgress = progress.sessionProgress();
+        SessionProgress sessionProgress = progress.sessionProgress(index + 1);
         Prepared<T> prepared;
         try {
-            prepared = prepare(entry, index + 1, totalSequences, sessionProgress);
+            prepared = prepare(entry, index + 1);
         } catch (RuntimeException exception) {
             requireSequenceFailure(exception);
             fail(progress, entry, index + 1, exception, listener);
@@ -469,6 +461,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
         SequencePresenter.Decision<T> decision = new SequencePresenter<>(
                 taggingInterface,
                 prepared.sequence(),
+                sessionProgress,
                 tagProvider.tags()
         ).present();
         return switch (decision.outcome()) {
@@ -564,12 +557,11 @@ public final class AnnotationSession<T extends Comparable<T>> {
             int index = 0;
             for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); index++) {
                 TrainingEntry<T> entry = entries.next();
-                if (index >= counts.settled()
-                        && !process(progress, selection, entry, index, counts.total(), listener)) {
+                if (index >= counts.settled() && !process(progress, selection, entry, index, listener)) {
                     break;
                 }
             }
-            return progress.summary(counts.total());
+            return progress.summary();
         }
     }
 
