@@ -35,6 +35,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.countEntries;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.provenanceWriterOf;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 
 /**
@@ -142,15 +144,7 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
     int count(Path input) throws IOException {
-        try (Stream<TrainingEntry<T>> stream = trainingDataReader.readEntries(input)) {
-            // Not Stream.count(), which may skip the pipeline of a sized source and so parse nothing. Every
-            // entry has to be parsed here, so malformed input fails before the output is created.
-            int count = 0;
-            for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); entries.next()) {
-                count++;
-            }
-            return count;
-        }
+        return countEntries(trainingDataReader, input);
     }
 
     /**
@@ -171,25 +165,6 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
                         "trainingDataProvenanceWriter must be set when provenance is read"
                 )
                 .writer(output, provenance);
-    }
-
-    /**
-     * Returns {@code streamer} as a provenance writer.
-     *
-     * @param <T> the tag type
-     * @param streamer the streamer that writes the output file
-     * @return the streamer itself, or {@code null} if it cannot write provenance
-     */
-    private static <T extends Comparable<T>> @Nullable TrainingDataProvenanceWriter<T> provenanceWriterOf(
-            TrainingDataStreamer<T> streamer
-    ) {
-        if (streamer instanceof TrainingDataProvenanceWriter<?> writer) {
-            // The format's tag type is not reified, so the writer is assumed to share it.
-            @SuppressWarnings("unchecked")
-            TrainingDataProvenanceWriter<T> typedWriter = (TrainingDataProvenanceWriter<T>) writer;
-            return typedWriter;
-        }
-        return null;
     }
 
     /**

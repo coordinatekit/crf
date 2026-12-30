@@ -15,7 +15,9 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
+import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -35,7 +37,9 @@ import java.util.Set;
  * set, the starting tag and confidence to show, and the full set of alternative tags with their
  * scores. The {@link #initialConfidence() initialConfidence} and the values of
  * {@link #alternativeTagScores() alternativeTagScores} are {@code null} when no model scored the
- * token. When a model did, a starting tag it does not know has a score of {@code 0.0}.
+ * token. When a model did, what a starting tag it does not know scores depends on the builder. It
+ * is {@code 0.0} for {@link AnnotatorSequence#builder(TaggedTokenization)}, and {@code null} for
+ * {@link AnnotatorSequence#builder(TaggedTokenization, TagProvider)}.
  *
  * @param <T> the tag type
  */

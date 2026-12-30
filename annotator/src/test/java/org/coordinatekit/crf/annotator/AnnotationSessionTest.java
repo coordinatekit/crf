@@ -1,0 +1,991 @@
+/*
+ * Copyright 2025-present Andy Marek
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.coordinatekit.crf.annotator;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Answer;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.FixedTagger;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ScriptedTaggingInterface;
+import org.coordinatekit.crf.core.StringTagProvider;
+import org.coordinatekit.crf.core.feature.Feature;
+import org.coordinatekit.crf.core.feature.FeatureExtractor;
+import org.coordinatekit.crf.core.io.EmptyTagSetException;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
+import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.preprocessing.Segments;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
+import org.coordinatekit.crf.core.preprocessing.Tokenizer;
+import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
+import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
+import org.coordinatekit.crf.core.tag.CrfTagger;
+import org.coordinatekit.crf.core.tag.TaggedSequence;
+import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.tag.TaggedTokenizations;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.exit;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.skip;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerOf;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
+import static org.coordinatekit.crf.core.feature.Feature.createFeature;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class AnnotationSessionTest {
+    @TempDir
+    Path directory;
+
+    private final List<String> failures = new ArrayList<>();
+    private final ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
+    private final ScriptedTaggingInterface<String> taggingInterface = new ScriptedTaggingInterface<>();
+
+    private AnnotationSession.Builder<String> builder() {
+        return AnnotationSession.<String>builder()
+                .tagProvider(TAG_PROVIDER)
+                .tokenizer(new PunctuationTokenizer())
+                .filter(AnnotationSessionTest::rule)
+                .taggingInterface(taggingInterface);
+    }
+
+    record BuilderExceptionParameters(
+            String name,
+            Executable action,
+            Class<? extends Exception> expectedClass,
+            String expectedMessage
+    ) {}
+
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
+    static Stream<BuilderExceptionParameters> builder__exception() {
+        return Stream.of(
+                new BuilderExceptionParameters(
+                        "missing_tag_provider",
+                        () -> AnnotationSession.<String>builder().build(),
+                        IllegalStateException.class,
+                        "tagProvider must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "missing_tokenizer",
+                        () -> AnnotationSession.<String>builder().tagProvider(TAG_PROVIDER).build(),
+                        IllegalStateException.class,
+                        "tokenizer must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "missing_filter",
+                        () -> AnnotationSession.<String>builder()
+                                .tagProvider(TAG_PROVIDER)
+                                .tokenizer(new WhitespaceTokenizer())
+                                .build(),
+                        IllegalStateException.class,
+                        "filter must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "missing_tagging_interface",
+                        () -> AnnotationSession.<String>builder()
+                                .tagProvider(TAG_PROVIDER)
+                                .tokenizer(new WhitespaceTokenizer())
+                                .filter(EntryFilters.all())
+                                .build(),
+                        IllegalStateException.class,
+                        "taggingInterface must be set"
+                ),
+                new BuilderExceptionParameters(
+                        "null_filter",
+                        () -> AnnotationSession.<String>builder().filter(null),
+                        NullPointerException.class,
+                        "filter must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_tagging_interface",
+                        () -> AnnotationSession.<String>builder().taggingInterface(null),
+                        NullPointerException.class,
+                        "taggingInterface must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_tag_provider",
+                        () -> AnnotationSession.<String>builder().tagProvider(null),
+                        NullPointerException.class,
+                        "tagProvider must not be null"
+                ),
+                new BuilderExceptionParameters(
+                        "null_tokenizer",
+                        () -> AnnotationSession.<String>builder().tokenizer(null),
+                        NullPointerException.class,
+                        "tokenizer must not be null"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void builder__exception(BuilderExceptionParameters parameters) {
+        // ACT //
+        Exception exception = assertThrows(parameters.expectedClass(), parameters.action());
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    @Test
+    void builder__rejectsEmptyTagSet() {
+        // ARRANGE //
+        AnnotationSession.Builder<String> builder = AnnotationSession.<String>builder()
+                .tagProvider(new StringTagProvider(Set.of(), "NN"))
+                .tokenizer(new WhitespaceTokenizer())
+                .filter(EntryFilters.all())
+                .taggingInterface(taggingInterface);
+
+        // ACT + ASSERT //
+        assertThrows(EmptyTagSetException.class, builder::build);
+    }
+
+    private static List<String> describe(Path file) throws IOException {
+        try (Stream<TrainingEntry<String>> entries = new LineTrainingData().readEntries(file)) {
+            return entries.map(entry -> (entry.sequence().isPresent() ? "tagged:" : "untagged:") + entry.surface())
+                    .toList();
+        }
+    }
+
+    private SessionFiles<String> files(List<TrainingEntry<String>> entries) throws IOException {
+        Path input = directory.resolve("input.lines");
+        try (var writer = new LineTrainingData().appendingWriter(input)) {
+            for (TrainingEntry<String> entry : entries) {
+                writer.write(entry);
+            }
+        }
+        return new SessionFiles<>(input, new LineTrainingData(), outputFile(), new LineTrainingData());
+    }
+
+    private static List<TrainingEntry<String>> lines(String... surfaces) {
+        return Stream.of(surfaces).map(TrainingEntry::<String>untagged).toList();
+    }
+
+    private Path outputFile() {
+        return directory.resolve("output.lines");
+    }
+
+    private List<String> presentedSurfaces() {
+        return taggingInterface.presented.stream().map(AnnotatorSequence::surface).toList();
+    }
+
+    /**
+     * The rule of the run tests: an entry that starts with {@code pass} is passed over, one that holds
+     * {@code !} fails the rule, and every other one is selected. {@link PunctuationTokenizer} fails to
+     * prepare one that holds {@code ?}.
+     */
+    private static boolean rule(TrainingEntry<String> entry) {
+        if (entry.surface().contains("!")) {
+            throw new ComponentInputException("rejected by the rule");
+        }
+        return !entry.surface().startsWith("pass");
+    }
+
+    private SessionSummary run(AnnotationSession<String> session, SessionFiles<String> files) throws IOException {
+        return session.run(files, (sequenceNumber, reason) -> failures.add(sequenceNumber + ": " + reason));
+    }
+
+    record RunParameters(
+            String name,
+            List<String> surfaces,
+            @Nullable String existingOutput,
+            List<Answer<String>> answers,
+            List<String> expectedOutput,
+            SessionSummary expectedSummary,
+            List<Integer> expectedFailures,
+            List<String> expectedResumedSurfaces,
+            List<Integer> expectedResumedFailures
+    ) {}
+
+    static Stream<RunParameters> run() {
+        String rejected = "b!";
+        String unpreparable = "b?";
+        return Stream.of(
+                new RunParameters(
+                        "accept_every_sequence",
+                        List.of("a", "b"),
+                        null,
+                        List.of(accept("NN"), accept("VB")),
+                        List.of("tagged:a", "tagged:b"),
+                        new SessionSummary(2, 1, 0, 0, 2, 0, 2, 0),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                ),
+                new RunParameters(
+                        "skip",
+                        List.of("a", "b"),
+                        null,
+                        List.of(skip(), accept("NN")),
+                        List.of("untagged:a", "tagged:b"),
+                        new SessionSummary(1, 0, 0, 0, 2, 1, 2, 0),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                ),
+                new RunParameters(
+                        "exit_on_the_first_sequence",
+                        List.of("a", "b"),
+                        null,
+                        List.of(exit()),
+                        List.of(),
+                        new SessionSummary(0, 0, 0, 0, 0, 0, 2, 0),
+                        List.of(),
+                        List.of("a", "b"),
+                        List.of()
+                ),
+                new RunParameters(
+                        "exit_on_a_later_sequence",
+                        List.of("a", "b", "c"),
+                        null,
+                        List.of(accept("NN"), exit()),
+                        List.of("tagged:a"),
+                        new SessionSummary(1, 0, 0, 0, 1, 0, 3, 0),
+                        List.of(),
+                        List.of("b", "c"),
+                        List.of()
+                ),
+                new RunParameters(
+                        "pass_over",
+                        List.of("pass1", "a", "pass2"),
+                        null,
+                        List.of(accept("NN")),
+                        List.of("untagged:pass1", "tagged:a", "untagged:pass2"),
+                        new SessionSummary(1, 0, 0, 2, 3, 0, 3, 0),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                ),
+                new RunParameters(
+                        "rule_fails_in_the_middle",
+                        List.of("a", rejected, "c"),
+                        null,
+                        List.of(accept("NN"), accept("NN")),
+                        List.of("tagged:a", "untagged:b!", "tagged:c"),
+                        new SessionSummary(2, 0, 1, 0, 3, 0, 3, 0),
+                        List.of(2),
+                        List.of(),
+                        List.of()
+                ),
+                new RunParameters(
+                        "rule_fails_at_the_end",
+                        List.of("a", rejected),
+                        null,
+                        List.of(accept("NN")),
+                        List.of("tagged:a"),
+                        new SessionSummary(1, 0, 1, 0, 1, 0, 2, 1),
+                        List.of(2),
+                        List.of(),
+                        List.of(2)
+                ),
+                new RunParameters(
+                        "rule_fails_on_every_sequence",
+                        List.of("a!", rejected),
+                        null,
+                        List.of(),
+                        List.of(),
+                        new SessionSummary(0, 0, 2, 0, 0, 0, 2, 2),
+                        List.of(1, 2),
+                        List.of(),
+                        List.of(1, 2)
+                ),
+                new RunParameters(
+                        "preparing_fails_in_the_middle",
+                        List.of("a", unpreparable, "c"),
+                        null,
+                        List.of(accept("NN"), accept("NN")),
+                        List.of("tagged:a", "untagged:b?", "tagged:c"),
+                        new SessionSummary(2, 0, 1, 0, 3, 0, 3, 0),
+                        List.of(2),
+                        List.of(),
+                        List.of()
+                ),
+                new RunParameters(
+                        "preparing_fails_at_the_end",
+                        List.of("a", unpreparable),
+                        null,
+                        List.of(accept("NN")),
+                        List.of("tagged:a"),
+                        new SessionSummary(1, 0, 1, 0, 1, 0, 2, 1),
+                        List.of(2),
+                        List.of(),
+                        List.of(2)
+                ),
+                new RunParameters(
+                        "preparing_fails_on_every_sequence",
+                        List.of("a?", unpreparable),
+                        null,
+                        List.of(),
+                        List.of(),
+                        new SessionSummary(0, 0, 2, 0, 0, 0, 2, 2),
+                        List.of(1, 2),
+                        List.of(),
+                        List.of(1, 2)
+                ),
+                new RunParameters(
+                        "passed_over_entry_settles_a_failure",
+                        List.of(unpreparable, "pass"),
+                        null,
+                        List.of(),
+                        List.of("untagged:b?", "untagged:pass"),
+                        new SessionSummary(0, 0, 1, 1, 2, 0, 2, 0),
+                        List.of(1),
+                        List.of(),
+                        List.of()
+                ),
+                new RunParameters(
+                        "exit_settles_an_earlier_failure",
+                        List.of(unpreparable, "c"),
+                        null,
+                        List.of(exit()),
+                        List.of("untagged:b?"),
+                        new SessionSummary(0, 0, 1, 0, 1, 0, 2, 0),
+                        List.of(1),
+                        List.of("c"),
+                        List.of()
+                ),
+                new RunParameters(
+                        "settled_failure_is_not_reported_again",
+                        List.of(rejected, unpreparable, "c"),
+                        "=b%21\n=b%3F\n",
+                        List.of(exit()),
+                        List.of("untagged:b!", "untagged:b?"),
+                        new SessionSummary(0, 0, 0, 0, 2, 0, 3, 0),
+                        List.of(),
+                        List.of("c"),
+                        List.of()
+                ),
+                new RunParameters(
+                        "output_cut_off_in_its_last_entry",
+                        List.of("a", "b"),
+                        "=a\nNN=b",
+                        List.of(accept("VB")),
+                        List.of("untagged:a", "tagged:b"),
+                        new SessionSummary(1, 1, 0, 0, 2, 0, 2, 0),
+                        List.of(),
+                        List.of(),
+                        List.of()
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run(RunParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines(parameters.surfaces().toArray(String[]::new)));
+        String existingOutput = parameters.existingOutput();
+        if (existingOutput != null) {
+            Files.writeString(outputFile(), existingOutput);
+        }
+        taggingInterface.results.addAll(parameters.answers());
+        AnnotationSession<String> session = builder().build();
+
+        // ACT //
+        SessionSummary summary = run(session, files);
+
+        // ASSERT //
+        assertEquals(parameters.expectedSummary(), summary);
+        assertEquals(parameters.expectedOutput(), describe(outputFile()));
+        assertEquals(parameters.expectedFailures(), takeFailedSequenceNumbers());
+
+        // ACT //
+        taggingInterface.presented.clear();
+        parameters.surfaces().forEach(unused -> taggingInterface.results.add(skip()));
+        run(session, files);
+
+        // ASSERT //
+        assertEquals(parameters.expectedResumedSurfaces(), presentedSurfaces());
+        assertEquals(parameters.expectedResumedFailures(), takeFailedSequenceNumbers());
+    }
+
+    @Test
+    void run__completeOutputPresentsNothingAndAsksTheRuleNothing() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "b"));
+        Files.writeString(outputFile(), "=a\n=b\n");
+        AnnotationSession<String> session = builder().filter(entry -> {
+            throw new AssertionError("the rule was asked about " + entry.surface());
+        }).build();
+
+        // ACT //
+        SessionSummary summary = run(session, files);
+
+        // ASSERT //
+        assertEquals(new SessionSummary(0, 0, 0, 0, 2, 0, 2, 0), summary);
+        assertEquals(List.of(), presentedSurfaces());
+        assertEquals("=a\n=b\n", Files.readString(outputFile()));
+    }
+
+    record ChangedParameters(String name, Answer<String> answer, int expectedChanged) {}
+
+    static Stream<ChangedParameters> run__countsChangedAgainstTheInitialTags() {
+        return Stream.of(
+                new ChangedParameters("accepted_as_shown", accept("VB"), 0),
+                new ChangedParameters("accepted_with_another_tag", accept("NN"), 1)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__countsChangedAgainstTheInitialTags(ChangedParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(List.of(tagged(words(List.of("a"), List.of("VB")))));
+        taggingInterface.results.add(parameters.answer());
+
+        // ACT //
+        SessionSummary summary = run(builder().build(), files);
+
+        // ASSERT //
+        assertEquals(1, summary.accepted());
+        assertEquals(parameters.expectedChanged(), summary.changed());
+    }
+
+    @Test
+    void run__extractsDisplayFeatures() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        FeatureExtractor key = (sequence, position) -> Set.of(createFeature("key"));
+        FeatureExtractor verbose = (sequence, position) -> Set.of(createFeature("verbose"));
+        taggingInterface.results.add(skip());
+
+        // ACT //
+        run(builder().featureExtractor(key).verboseFeatureExtractor(verbose).build(), files);
+
+        // ASSERT //
+        AnnotatorToken<String> presented = taggingInterface.presented.getFirst().tokens().getFirst();
+        assertEquals(Set.of(createFeature("key")), presented.features());
+        assertEquals(Set.of(createFeature("verbose")), presented.verboseFeatures());
+    }
+
+    record FailureReasonParameters(String name, RuntimeException failure, String expectedReason) {}
+
+    static Stream<FailureReasonParameters> run__failureReason() {
+        return Stream.of(
+                new FailureReasonParameters("message", new ComponentInputException("bad line"), "bad line"),
+                new FailureReasonParameters(
+                        "line_breaks_collapsed",
+                        new ComponentInputException("first\r\n\nsecond\nthird"),
+                        "first second third"
+                ),
+                new FailureReasonParameters(
+                        "no_message",
+                        new ComponentInputException(null),
+                        ComponentInputException.class.getName()
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__failureReason(FailureReasonParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        AnnotationSession<String> session = builder().filter(entry -> {
+            throw parameters.failure();
+        }).build();
+
+        // ACT //
+        run(session, files);
+
+        // ASSERT //
+        assertEquals(List.of("1: " + parameters.expectedReason()), failures);
+    }
+
+    record FatalFailureParameters(String name, RuntimeException failure, Site site, @Nullable String existingOutput) {}
+
+    enum Site {
+        RULE, TAGGER, TOKENIZER
+    }
+
+    static Stream<FatalFailureParameters> run__fatalFailure() {
+        RuntimeException configuration = new EmptyTagSetException("setup is wrong");
+        RuntimeException inputOutput = new UncheckedIOException(new IOException("disk is gone"));
+        return Stream.of(
+                new FatalFailureParameters("configuration_from_rule", configuration, Site.RULE, null),
+                new FatalFailureParameters("io_from_rule", inputOutput, Site.RULE, null),
+                new FatalFailureParameters("configuration_from_rule_at_settled", configuration, Site.RULE, "=a\n"),
+                new FatalFailureParameters("configuration_from_tokenizer", configuration, Site.TOKENIZER, null),
+                new FatalFailureParameters("io_from_tokenizer", inputOutput, Site.TOKENIZER, null),
+                new FatalFailureParameters("configuration_from_tagger", configuration, Site.TAGGER, null),
+                new FatalFailureParameters("io_from_tagger", inputOutput, Site.TAGGER, null)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__fatalFailure(FatalFailureParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "b"));
+        String existingOutput = parameters.existingOutput();
+        if (existingOutput != null) {
+            Files.writeString(outputFile(), existingOutput);
+        }
+        AnnotationSession.Builder<String> builder = builder().filter(EntryFilters.all());
+        switch (parameters.site()) {
+            case RULE -> builder.filter(entry -> {
+                if (entry.surface().equals("a")) {
+                    throw parameters.failure();
+                }
+                return true;
+            });
+            case TAGGER -> builder.tagger(taggerOf(input -> {
+                throw parameters.failure();
+            }));
+            case TOKENIZER -> builder.tokenizer(input -> {
+                throw parameters.failure();
+            });
+        }
+        AnnotationSession<String> session = builder.build();
+
+        // ACT //
+        RuntimeException exception = assertThrows(RuntimeException.class, () -> run(session, files));
+
+        // ASSERT //
+        assertEquals(parameters.failure(), exception);
+        assertEquals(List.of(), failures);
+        // A rule that fails ends the session before the output is created.
+        assertEquals(parameters.site() != Site.RULE || existingOutput != null, Files.exists(outputFile()));
+    }
+
+    @Test
+    void run__flushesEachEntryBeforeTheNextPresentation() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "b"));
+        List<String> outputAtEachPresentation = new ArrayList<>();
+        TaggingInterface<String> recording = sequence -> {
+            try {
+                outputAtEachPresentation.add(Files.readString(outputFile()));
+            } catch (IOException exception) {
+                throw new UncheckedIOException(exception);
+            }
+            return TaggingAction.skip();
+        };
+
+        // ACT //
+        run(builder().taggingInterface(recording).build(), files);
+
+        // ASSERT //
+        assertEquals(List.of("", "=a\n"), outputAtEachPresentation);
+    }
+
+    record PropagatedFailureParameters(String name, RuntimeException failure) {}
+
+    static Stream<PropagatedFailureParameters> run__interfaceFailurePropagates() {
+        return Stream.of(
+                new PropagatedFailureParameters("defect", new IllegalStateException("broken screen")),
+                new PropagatedFailureParameters("input", new ComponentInputException("bad input"))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__interfaceFailurePropagates(PropagatedFailureParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "b"));
+        taggingInterface.results.add(accept("NN"));
+        taggingInterface.throwAfterScriptedResults = parameters.failure();
+        AnnotationSession<String> session = builder().build();
+
+        // ACT //
+        RuntimeException exception = assertThrows(RuntimeException.class, () -> run(session, files));
+
+        // ASSERT //
+        assertEquals(parameters.failure(), exception);
+        assertEquals(List.of("tagged:a"), describe(outputFile()));
+    }
+
+    record LoggingParameters(String name, RuntimeException failure, boolean fromRule, boolean expectedLogged) {}
+
+    static Stream<LoggingParameters> run__logsStackTrace() {
+        return Stream.of(
+                new LoggingParameters("unexpected_from_rule", new IllegalStateException("bug"), true, true),
+                new LoggingParameters("unexpected_from_preparing", new IllegalStateException("bug"), false, true),
+                new LoggingParameters("input_from_rule", new ComponentInputException("bad"), true, false),
+                new LoggingParameters("input_from_preparing", new ComponentInputException("bad"), false, false)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__logsStackTrace(LoggingParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        AnnotationSession.Builder<String> builder = builder();
+        if (parameters.fromRule()) {
+            builder.filter(entry -> {
+                throw parameters.failure();
+            });
+        } else {
+            builder.tokenizer(input -> {
+                throw parameters.failure();
+            });
+        }
+
+        // ACT //
+        run(builder.build(), files);
+
+        // ASSERT //
+        assertEquals(1, failures.size());
+        assertEquals(parameters.expectedLogged() ? 1 : 0, logAppender.list.size());
+        if (parameters.expectedLogged()) {
+            ILoggingEvent event = logAppender.list.getFirst();
+            assertEquals(Level.WARN, event.getLevel());
+            assertEquals("Could not process sequence 1.", event.getFormattedMessage());
+            assertNotNull(event.getThrowableProxy());
+        }
+    }
+
+    @Test
+    void run__lossyTokenizerFailsTheSequence() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a "));
+        Tokenizer lossy = input -> new Tokenization(List.of(Segments.token(input.strip())));
+
+        // ACT //
+        SessionSummary summary = run(builder().tokenizer(lossy).build(), files);
+
+        // ASSERT //
+        assertEquals(new SessionSummary(0, 0, 1, 0, 0, 0, 1, 1), summary);
+        assertEquals(
+                List.of(
+                        "1: The input sequence `a ` is invalid with the following reason: `the tokenizer does not"
+                                + " keep this text unchanged`."
+                ),
+                failures
+        );
+        assertEquals(List.of(), presentedSurfaces());
+        assertEquals(List.of(), logAppender.list);
+    }
+
+    @Test
+    void run__numbersSequencesByTheirPlaceInTheInput() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("pass", "a", "pass"));
+        taggingInterface.results.add(skip());
+
+        // ACT //
+        run(builder().build(), files);
+
+        // ASSERT //
+        AnnotatorSequence<String> presented = taggingInterface.presented.getFirst();
+        assertEquals(2, presented.sequenceNumber());
+        assertEquals(3, presented.totalSequences());
+    }
+
+    @Test
+    void run__passedOverEntriesAreWrittenAsReadAndAcceptedTextKeepsItsSpacing() throws IOException {
+        // ARRANGE //
+        TrainingEntry<String> passedTagged = tagged(
+                TrainingSequence.ofSegments(List.of(token("VB", "pass,"), excluded("  ")))
+        );
+        SessionFiles<String> files = files(List.of(passedTagged, untagged("pass  x "), untagged("  a,  b ")));
+        taggingInterface.results.add(accept("DT", "NN", "VB"));
+
+        // ACT //
+        run(builder().build(), files);
+
+        // ASSERT //
+        List<String> written = Files.readAllLines(outputFile());
+        assertEquals(Files.readAllLines(directory.resolve("input.lines")).subList(0, 2), written.subList(0, 2));
+        assertEquals("=++\tDT=a\tNN=%2C\t=++\tVB=b\t=+", written.get(2));
+    }
+
+    @Test
+    void run__readerFailurePropagates() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        InvalidTrainingDataException failure = new InvalidTrainingDataException("The file is damaged.");
+        int[] reads = new int[1];
+        // The count succeeds and the selection fails.
+        TrainingDataReader<String> failing = input -> {
+            if (reads[0]++ > 0) {
+                throw failure;
+            }
+            return new LineTrainingData().readEntries(input);
+        };
+        SessionFiles<String> failingFiles = new SessionFiles<>(
+                directory.resolve("input.lines"),
+                failing,
+                outputFile(),
+                new LineTrainingData()
+        );
+        AnnotationSession<String> session = builder().build();
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> run(session, failingFiles)
+        );
+
+        // ASSERT //
+        assertEquals(failure, exception);
+        assertFalse(Files.exists(outputFile()));
+        assertEquals(1, files.check().total());
+    }
+
+    @Test
+    void run__repeatedSequencesAreEachPresented() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "a"));
+        taggingInterface.results.addAll(List.of(accept("NN"), accept("VB")));
+
+        // ACT //
+        run(builder().build(), files);
+
+        // ASSERT //
+        assertEquals(List.of("a", "a"), presentedSurfaces());
+        assertEquals(List.of("NN=a", "VB=a"), Files.readAllLines(outputFile()));
+    }
+
+    @Test
+    void run__ruleSeesEveryEntryBeforeTheFirstPresentation() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "b", "c"));
+        Files.writeString(outputFile(), "=a\n");
+        List<String> seen = new ArrayList<>();
+        List<List<String>> seenAtEachPresentation = new ArrayList<>();
+        AnnotationSession<String> session = builder().filter(entry -> {
+            seen.add(entry.surface());
+            return true;
+        }).taggingInterface(sequence -> {
+            seenAtEachPresentation.add(List.copyOf(seen));
+            return TaggingAction.exit();
+        }).build();
+
+        // ACT //
+        run(session, files);
+
+        // ASSERT //
+        assertEquals(List.of(List.of("a", "b", "c")), seenAtEachPresentation);
+    }
+
+    record StartingTagsParameters(
+            String name,
+            TrainingEntry<String> entry,
+            boolean withTagger,
+            List<String> expectedTags
+    ) {}
+
+    static Stream<StartingTagsParameters> run__startingTags() {
+        TrainingEntry<String> unchanged = tagged(words(List.of("x", "y"), List.of("VB", "DT")));
+        // The tokenizer splits "x," in two, so the stored token no longer matches.
+        TrainingEntry<String> retokenized = tagged(words(List.of("x,"), List.of("VB")));
+        TrainingEntry<String> untaggedEntry = untagged("x y");
+        return Stream.of(
+                new StartingTagsParameters("stored_unchanged_without_model", unchanged, false, List.of("VB", "DT")),
+                new StartingTagsParameters("stored_unchanged_with_model", unchanged, true, List.of("VB", "DT")),
+                new StartingTagsParameters("stored_retokenized_without_model", retokenized, false, List.of("NN", "NN")),
+                new StartingTagsParameters("stored_retokenized_with_model", retokenized, true, List.of("DT", "DT")),
+                new StartingTagsParameters("untagged_without_model", untaggedEntry, false, List.of("NN", "NN")),
+                new StartingTagsParameters("untagged_with_model", untaggedEntry, true, List.of("DT", "DT"))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__startingTags(StartingTagsParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(List.of(parameters.entry()));
+        AnnotationSession.Builder<String> builder = builder();
+        if (parameters.withTagger()) {
+            List<Map<String, Double>> scores = List.of(scoreMap("DT", 0.9, "NN", 0.1), scoreMap("DT", 0.9, "NN", 0.1));
+            builder.tagger(new FixedTagger(Map.of(parameters.entry().surface(), scores)));
+        }
+        taggingInterface.results.add(skip());
+
+        // ACT //
+        run(builder.build(), files);
+
+        // ASSERT //
+        assertEquals(parameters.expectedTags(), initialTagsOf(taggingInterface.presented.getFirst()));
+    }
+
+    @Test
+    void run__tokenizerMismatchKeepsTheEntriesAlreadyWritten() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "b?", "x,"));
+        WhitespaceTokenizer whitespace = new WhitespaceTokenizer();
+        Function<String, TaggedTokenization<String>> tag = input -> new FixedTagger(
+                Map.of(input, List.of(scoreMap("DT", 0.9, "NN", 0.1))),
+                whitespace
+        ).tag(input);
+        CrfTagger<String> tagger = taggerOf(tag);
+        taggingInterface.results.add(accept("DT"));
+        AnnotationSession<String> session = builder().tagger(tagger).build();
+
+        // ACT //
+        TokenizerMismatchException exception = assertThrows(
+                TokenizerMismatchException.class,
+                () -> run(session, files)
+        );
+
+        // ASSERT //
+        assertEquals(
+                "The tokenizer and the model split sequence 3 differently. Tokenizer: [x, ,]. Model: [x,]."
+                        + " Use the tokenizer that the model was trained with.",
+                exception.getMessage()
+        );
+        // The failure held for "b?" is not written, so the next run retries it.
+        assertEquals(List.of("tagged:a"), describe(outputFile()));
+    }
+
+    record UndefinedStoredTagParameters(
+            String name,
+            String badSurface,
+            @Nullable String existingOutput,
+            int badSequenceNumber
+    ) {}
+
+    static Stream<UndefinedStoredTagParameters> run__undefinedStoredTag() {
+        return Stream.of(
+                new UndefinedStoredTagParameters("selected_with_absent_output", "b c", null, 2),
+                new UndefinedStoredTagParameters("selected_with_existing_output", "b c", "=a\n", 2),
+                new UndefinedStoredTagParameters("passed_over_with_absent_output", "pass c", null, 2),
+                new UndefinedStoredTagParameters("passed_over_with_existing_output", "pass c", "=a\n", 2),
+                new UndefinedStoredTagParameters("already_settled", "b c", "=a\n=b\n", 2)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__undefinedStoredTag(UndefinedStoredTagParameters parameters) throws IOException {
+        // ARRANGE //
+        // The second tag of the bad entry is the undefined one, which LineTrainingData reads as it is.
+        List<String> badTokens = List.of(parameters.badSurface().split(" "));
+        SessionFiles<String> files = files(
+                List.of(untagged("a"), tagged(words(badTokens, List.of("NN", "XX"))), untagged("d"))
+        );
+        String existingOutput = parameters.existingOutput();
+        if (existingOutput != null) {
+            Files.writeString(outputFile(), existingOutput);
+        }
+        List<String> seen = new ArrayList<>();
+        AnnotationSession<String> session = builder().filter(entry -> {
+            seen.add(entry.surface());
+            return rule(entry);
+        }).build();
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> run(session, files)
+        );
+
+        // ASSERT //
+        assertEquals(
+                "Sequence " + parameters.badSequenceNumber() + " in " + directory.resolve("input.lines")
+                        + " has the tag XX, which the tag provider does not define.",
+                exception.getMessage()
+        );
+        assertEquals(List.of("a"), seen);
+        assertEquals(List.of(), presentedSurfaces());
+        assertEquals(List.of(), failures);
+        if (existingOutput == null) {
+            assertFalse(Files.exists(outputFile()));
+        } else {
+            assertEquals(existingOutput, Files.readString(outputFile()));
+        }
+    }
+
+    @Test
+    void run__writesTheTokenizersSegments() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a b"));
+        // The same tokens as the tokenizer's, with a tokenization that lost the space between them.
+        CrfTagger<String> tagger = taggerOf(
+                input -> TaggedTokenizations.of(
+                        new TaggedSequence<>(
+                                List.of("a", "b"),
+                                List.of(Set.<Feature>of(), Set.<Feature>of()),
+                                List.of(scoreMap("DT", 0.9, "NN", 0.1), scoreMap("DT", 0.9, "NN", 0.1))
+                        ),
+                        new Tokenization(List.of(Segments.token("a"), Segments.token("b"))),
+                        tags -> 0.0
+                )
+        );
+        taggingInterface.results.add(accept("DT", "DT"));
+
+        // ACT //
+        run(builder().tagger(tagger).build(), files);
+
+        // ASSERT //
+        assertEquals(List.of("DT=a\t=+\tDT=b"), Files.readAllLines(outputFile()));
+        assertEquals(List.of("a", "b"), tokens(taggingInterface.presented.getFirst()));
+    }
+
+    @BeforeEach
+    void setUp() {
+        Logger logger = (Logger) LoggerFactory.getLogger(AnnotationSession.class);
+        logger.setAdditive(false);
+        logAppender.start();
+        logger.addAppender(logAppender);
+    }
+
+    private List<Integer> takeFailedSequenceNumbers() {
+        List<Integer> numbers = failures.stream()
+                .map(failure -> Integer.valueOf(failure.substring(0, failure.indexOf(':'))))
+                .toList();
+        failures.clear();
+        return numbers;
+    }
+
+    @AfterEach
+    void tearDown() {
+        Logger logger = (Logger) LoggerFactory.getLogger(AnnotationSession.class);
+        logger.detachAppender(logAppender);
+        logger.setAdditive(true);
+    }
+
+    private static List<String> tokens(AnnotatorSequence<String> sequence) {
+        return sequence.tokens().stream().map(AnnotatorToken::token).toList();
+    }
+}

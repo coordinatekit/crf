@@ -43,10 +43,11 @@ import java.util.SortedSet;
  * currently has.
  *
  * <p>
- * {@link #builder(TaggedTokenization)} starts from a tagger's output and
- * {@link #builder(Tokenization, TagProvider)} starts from untagged tokens. Either can begin from
- * tags chosen earlier through {@link Builder#initialTags(List) initialTags}, for example to review
- * stored training data.
+ * {@link #builder(TaggedTokenization)} and {@link #builder(TaggedTokenization, TagProvider)} start
+ * from a tagger's output, and {@link #builder(Tokenization, TagProvider)} starts from untagged
+ * tokens. The first offers each token the tags the tagger scored, and the other two offer every tag
+ * of the tag provider. Any of them can begin from tags chosen earlier through
+ * {@link Builder#initialTags(List) initialTags}, for example to review stored training data.
  *
  * <pre>
  * <code>
@@ -83,9 +84,10 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                 Tokenization tokenization,
                 @Nullable TaggedTokenization<T> taggedTokenization,
                 List<Map<T, @Nullable Double>> scoreMaps,
-                List<T> defaultInitialTags
+                List<T> defaultInitialTags,
+                @Nullable Double addedTagScore
         ) {
-            this.addedTagScore = taggedTokenization != null ? 0.0 : null;
+            this.addedTagScore = addedTagScore;
             this.defaultInitialTags = defaultInitialTags;
             this.scoreMaps = scoreMaps;
             this.taggedTokenization = taggedTokenization;
@@ -159,8 +161,8 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
          *
          * <p>
          * When unset, tokens start from the tagger's top tags or from {@link TagProvider#startingTag()}. A
-         * tag that is not among a token's choices is added to them, with a score of {@code 0.0} for a
-         * tagged sequence and no score otherwise.
+         * tag that is not among a token's choices is added to them. It has a score of {@code 0.0} for a
+         * builder from {@link AnnotatorSequence#builder(TaggedTokenization)}, and no score otherwise.
          *
          * @param initialTags the starting tag for each token
          * @return this builder
@@ -270,7 +272,53 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             scoreMaps.add(scoreMap);
             topTags.add(token.tag());
         }
-        return new Builder<>(taggedTokenization.tokenization(), taggedTokenization, scoreMaps, topTags);
+        return new Builder<>(taggedTokenization.tokenization(), taggedTokenization, scoreMaps, topTags, 0.0);
+    }
+
+    /**
+     * Returns a builder that starts from a tagger's output and offers every tag of the tag provider.
+     *
+     * <p>
+     * Each token starts from its {@link TaggedPositionedToken#tag() top tag}, and its choices are
+     * {@link TagProvider#tags()}. A choice has the tagger's score where the tagger gave one and no
+     * score where it did not, and scores for other tags are dropped. The tagging also supplies the
+     * {@link #surface() surface} and backs {@link #probabilityOf(List)}.
+     *
+     * @param taggedTokenization the tagger's output for the sequence
+     * @param tagProvider the tag provider that defines the tag space
+     * @param <T> the tag type
+     * @return a new builder
+     * @throws IllegalArgumentException if {@code tagProvider.tags()} is empty, or does not hold the top
+     *         tag of a token
+     * @throws NullPointerException if {@code taggedTokenization} or {@code tagProvider} is {@code null}
+     */
+    public static <T extends Comparable<T>> Builder<T> builder(
+            TaggedTokenization<T> taggedTokenization,
+            TagProvider<T> tagProvider
+    ) {
+        Objects.requireNonNull(taggedTokenization, "taggedTokenization must not be null");
+        Objects.requireNonNull(tagProvider, "tagProvider must not be null");
+        SortedSet<T> availableTags = requireAvailableTags(tagProvider);
+        List<Map<T, @Nullable Double>> scoreMaps = new ArrayList<>();
+        List<T> topTags = new ArrayList<>();
+        for (TaggedPositionedToken<T> token : taggedTokenization.taggedSequence()) {
+            T topTag = token.tag();
+            if (!availableTags.contains(topTag)) {
+                throw new IllegalArgumentException(
+                        "the tagger's top tag is not one of tagProvider.tags(), token: " + token.token() + ", tag: "
+                                + topTag
+                );
+            }
+            Map<T, @Nullable Double> scoreMap = unscored(availableTags);
+            for (TagScore<T> tagScore : token.tagScores()) {
+                if (availableTags.contains(tagScore.tag())) {
+                    scoreMap.put(tagScore.tag(), tagScore.score());
+                }
+            }
+            scoreMaps.add(scoreMap);
+            topTags.add(topTag);
+        }
+        return new Builder<>(taggedTokenization.tokenization(), taggedTokenization, scoreMaps, topTags, null);
     }
 
     /**
@@ -290,20 +338,14 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
     public static <T extends Comparable<T>> Builder<T> builder(Tokenization tokenization, TagProvider<T> tagProvider) {
         Objects.requireNonNull(tokenization, "tokenization must not be null");
         Objects.requireNonNull(tagProvider, "tagProvider must not be null");
-        SortedSet<T> availableTags = tagProvider.tags();
-        if (availableTags.isEmpty()) {
-            throw new IllegalArgumentException("tagProvider.tags() must not be empty");
-        }
-        Map<T, @Nullable Double> unscored = new LinkedHashMap<>();
-        for (T tag : availableTags) {
-            unscored.put(tag, null);
-        }
+        Map<T, @Nullable Double> unscored = unscored(requireAvailableTags(tagProvider));
         int tokenCount = tokenization.sequence().size();
         return new Builder<>(
                 tokenization,
                 null,
                 Collections.nCopies(tokenCount, unscored),
-                Collections.nCopies(tokenCount, tagProvider.startingTag())
+                Collections.nCopies(tokenCount, tagProvider.startingTag()),
+                null
         );
     }
 
@@ -374,6 +416,14 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         return taggedTokenization == null ? null : taggedTokenization.probabilityOf(tags);
     }
 
+    private static <T extends Comparable<T>> SortedSet<T> requireAvailableTags(TagProvider<T> tagProvider) {
+        SortedSet<T> availableTags = tagProvider.tags();
+        if (availableTags.isEmpty()) {
+            throw new IllegalArgumentException("tagProvider.tags() must not be empty");
+        }
+        return availableTags;
+    }
+
     /**
      * Returns the 1-based position of this sequence within the overall annotation batch.
      *
@@ -416,6 +466,14 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
      */
     public int totalSequences() {
         return totalSequences;
+    }
+
+    private static <T> Map<T, @Nullable Double> unscored(SortedSet<T> tags) {
+        Map<T, @Nullable Double> scoreMap = new LinkedHashMap<>();
+        for (T tag : tags) {
+            scoreMap.put(tag, null);
+        }
+        return scoreMap;
     }
 
     /**
