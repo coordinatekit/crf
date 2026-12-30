@@ -36,12 +36,14 @@ import java.util.stream.Stream;
  *
  * <p>
  * An entry holds its line without the line end and otherwise unchanged. A line that repeats gives
- * an entry each time.
+ * an entry each time. A byte order mark at the start of the text is not part of the first line.
  *
  * @param <T> the tag type of the entries
  */
 @NullMarked
 final class PlainTextReader<T extends Comparable<T>> implements TrainingDataReader<T> {
+    private static final String BYTE_ORDER_MARK = "\uFEFF";
+
     /**
      * {@inheritDoc}
      *
@@ -54,7 +56,7 @@ final class PlainTextReader<T extends Comparable<T>> implements TrainingDataRead
     public Stream<TrainingEntry<T>> readEntries(InputStream input) {
         // A new decoder reports malformed bytes, while a reader given the charset replaces them.
         BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()));
-        return Stream.iterate(readLine(reader), Objects::nonNull, previous -> readLine(reader))
+        return Stream.iterate(withoutByteOrderMark(readLine(reader)), Objects::nonNull, previous -> readLine(reader))
                 // The predicate above drops the null that ends the input, which the element type does not show.
                 .map(Objects::requireNonNull)
                 .filter(line -> !line.isBlank())
@@ -69,5 +71,9 @@ final class PlainTextReader<T extends Comparable<T>> implements TrainingDataRead
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    private static @Nullable String withoutByteOrderMark(@Nullable String line) {
+        return line != null && line.startsWith(BYTE_ORDER_MARK) ? line.substring(BYTE_ORDER_MARK.length()) : line;
     }
 }

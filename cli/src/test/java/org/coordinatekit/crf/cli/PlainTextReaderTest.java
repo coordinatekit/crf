@@ -55,7 +55,14 @@ class PlainTextReaderTest {
                 new ReadEntriesParameters("empty_and_whitespace_only_lines", "\n \na\n\t \n\nb\n\n", List.of("a", "b")),
                 new ReadEntriesParameters("spaces_kept_at_both_ends", "  a  b \t\n", List.of("  a  b \t")),
                 new ReadEntriesParameters("repeated_lines", "a\na\n", List.of("a", "a")),
-                new ReadEntriesParameters("non_ascii_text", "Žižkova 5\n東京\n😀\n", List.of("Žižkova 5", "東京", "😀"))
+                new ReadEntriesParameters("non_ascii_text", "Žižkova 5\n東京\n😀\n", List.of("Žižkova 5", "東京", "😀")),
+                new ReadEntriesParameters(
+                        "byte_order_mark_before_text",
+                        "\uFEFF123 Main\nb\n",
+                        List.of("123 Main", "b")
+                ),
+                new ReadEntriesParameters("byte_order_mark_on_blank_first_line", "\uFEFF\na\n", List.of("a")),
+                new ReadEntriesParameters("byte_order_mark_later_kept", "a\n\uFEFFb\n", List.of("a", "\uFEFFb"))
         );
     }
 
