@@ -26,6 +26,7 @@ import java.util.Optional;
 import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
+import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.Spec;
 
 /**
@@ -42,6 +43,9 @@ final class SubcommandOptions {
     interface FactoryAssembler<F> {
         F assemble(ResolvedServices.Builder servicesBuilder) throws IOException;
     }
+
+    /** The highlighting threshold of a session command when {@code --threshold} is not given. */
+    static final String DEFAULT_THRESHOLD_TEXT = "0.80";
 
     @Option(names = "--feature-configuration", description = "Feature-configuration file (for example features.xml) "
             + "that declares the extractors to use. Optional; overrides any registered feature extractor.")
@@ -78,10 +82,7 @@ final class SubcommandOptions {
             throws IOException {
         try {
             ResolvedServicesFactory.requireReadableFile("input file", input);
-            ResolvedServicesFactory.requireReadableFile("feature configuration file", featureConfiguration);
-            ResolvedServicesFactory.requireReadableFile("model file", model);
-            ResolvedServicesFactory.applyFeatureConfiguration(servicesBuilder, featureConfiguration);
-            servicesBuilder.taggerLoaderName(taggerLoader);
+            configureServices(model);
             return Optional.of(assembler.assemble(servicesBuilder));
         } catch (CrfStartupException exception) {
             commandLine().getErr().println(exception.getMessage());
@@ -96,5 +97,57 @@ final class SubcommandOptions {
      */
     CommandLine commandLine() {
         return Objects.requireNonNull(spec, "spec must be injected by picocli").commandLine();
+    }
+
+    /**
+     * Returns the name of the command as it was typed, such as {@code crf revisit}.
+     *
+     * @return the qualified name of the command that mixes in these options
+     */
+    String commandName() {
+        return commandLine().getCommandSpec().qualifiedName();
+    }
+
+    /** Checks the files that configure the services and applies the shared options to the builder. */
+    private void configureServices(@Nullable Path model) {
+        ResolvedServicesFactory.requireReadableFile("feature configuration file", featureConfiguration);
+        ResolvedServicesFactory.requireReadableFile("model file", model);
+        ResolvedServicesFactory.applyFeatureConfiguration(servicesBuilder, featureConfiguration);
+        servicesBuilder.taggerLoaderName(taggerLoader);
+    }
+
+    /**
+     * Rejects a highlighting threshold that is outside {@code [0.0, 1.0]}.
+     *
+     * @param threshold the parsed value of {@code --threshold}
+     * @return {@code threshold}
+     * @throws ParameterException if {@code threshold} is outside {@code [0.0, 1.0]} or is {@code NaN}
+     */
+    double requireThreshold(double threshold) {
+        if (Double.isNaN(threshold) || threshold < 0.0 || threshold > 1.0) {
+            throw new ParameterException(commandLine(), "threshold must be in [0.0, 1.0], got: " + threshold);
+        }
+        return threshold;
+    }
+
+    /**
+     * Checks the named feature-configuration and model files, applies the shared options to the
+     * services builder, and resolves the services. A startup failure is printed to the command's error
+     * stream, after the command name.
+     *
+     * <p>
+     * The input is not checked here, because the session runner checks it after the services resolve.
+     *
+     * @param model the model file named on the command line, or {@code null} if none was given
+     * @return the services, or an empty result if startup failed
+     */
+    Optional<ResolvedServices> resolveServices(@Nullable Path model) {
+        try {
+            configureServices(model);
+            return Optional.of(servicesBuilder.resolve());
+        } catch (CrfStartupException exception) {
+            commandLine().getErr().println(commandName() + ": " + exception.getMessage());
+            return Optional.empty();
+        }
     }
 }

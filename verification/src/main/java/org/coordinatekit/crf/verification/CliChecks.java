@@ -42,7 +42,8 @@ final class CliChecks {
                 new String[] {"--version"},
                 new String[] {"annotate", "--help"},
                 new String[] {"retokenize", "--help"},
-                new String[] {"review", "--help"}
+                new String[] {"review", "--help"},
+                new String[] {"revisit", "--help"}
         );
         for (String[] arguments : invocations) {
             int exitCode = CrfLauncher.run(arguments);

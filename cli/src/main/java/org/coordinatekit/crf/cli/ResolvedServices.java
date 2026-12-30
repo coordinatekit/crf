@@ -313,6 +313,24 @@ final class ResolvedServices {
      */
     @Nullable
     CrfTagger<?> loadTagger(@Nullable Path modelPath) throws IOException {
+        return loadTagger(tagProvider, modelPath);
+    }
+
+    /**
+     * Loads the tagger for {@code modelPath} with its tag type captured, or returns {@code null} when
+     * no model was supplied. It is otherwise {@link #loadTagger(Path)}.
+     *
+     * @param tagProvider this object's own {@link #tagProvider()}, passed to capture its type
+     * @param modelPath the serialized model to load, or {@code null} to run without tag suggestions
+     * @param <T> the tag type
+     * @return the loaded tagger, or {@code null} if {@code modelPath} is {@code null}
+     * @throws CrfStartupException if a model was supplied but no {@link CrfTaggerLoader} is available,
+     *         or loading fails with a {@link CrfException}
+     * @throws IOException if reading the model fails
+     */
+    @Nullable
+    <T extends Comparable<T>> CrfTagger<T> loadTagger(TagProvider<T> tagProvider, @Nullable Path modelPath)
+            throws IOException {
         if (modelPath == null) {
             return null;
         }

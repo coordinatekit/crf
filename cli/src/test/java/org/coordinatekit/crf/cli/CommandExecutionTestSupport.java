@@ -20,7 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.coordinatekit.crf.core.StringTagProvider;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -32,25 +34,32 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import picocli.CommandLine;
 
 /**
- * Shared execution contract for the {@code annotate}, {@code retokenize}, and {@code review}
- * subcommands: the exit codes picocli produces for help, a startup failure, a rejected argument
- * list, and the version flag. These cases never touch the concrete configuration type, so they live
- * here once; each command's configuration parsing is tested in its own subclass. Subclasses supply
- * the command under test via {@link #newCommand}, and override {@link #requiresModel} when the
- * command cannot be parsed without {@code --model}. The input and model contents are irrelevant to
- * every case here, so an empty file stands in where a case must pass the file checks, and a neutral
+ * Shared execution contract for the {@code annotate}, {@code retokenize}, {@code review}, and
+ * {@code revisit} subcommands: the exit codes picocli produces for help, a startup failure, a
+ * rejected argument list, and the version flag. These cases never touch the concrete configuration
+ * type, so they live here once; each command's parsing is tested in its own subclass. Subclasses
+ * supply the command under test via {@link #newCommand}, and override {@link #requiresModel} when
+ * the command cannot be parsed without {@code --model}. A command that runs a session words its
+ * startup failures differently, which {@link #startupFailurePrefix} and
+ * {@link #unreadableInputMessage} express. The input and model contents are irrelevant to every
+ * case here, so an empty file stands in where a case must pass the file checks, and a neutral
  * literal where the arguments are rejected first.
  */
 abstract class CommandExecutionTestSupport {
     private record Execution(int exitCode, String out, String err) {}
 
     record ExitTwoParameters(String name, List<String> arguments, List<String> expectedErrorSubstrings) {}
+
+    @RegisterExtension
+    final CapturedStandardStreams streams = new CapturedStandardStreams();
 
     /** Asserts that {@code arguments} exit {@code 2} with every expected substring on stderr. */
     void assertExitsTwo(List<String> expectedErrorSubstrings, String... arguments) {
@@ -74,13 +83,23 @@ abstract class CommandExecutionTestSupport {
     }
 
     private Execution execute(String... arguments) {
-        CommandLine commandLine = new CommandLine(newCommand(ResolvedServices.builder()));
+        return execute(ResolvedServices.builder(), arguments);
+    }
+
+    private Execution execute(ResolvedServices.Builder servicesBuilder, String... arguments) {
+        CommandLine commandLine = new CommandLine(newCommand(servicesBuilder));
         StringWriter out = new StringWriter();
         StringWriter err = new StringWriter();
         commandLine.setOut(new PrintWriter(out));
         commandLine.setErr(new PrintWriter(err));
         int exitCode = commandLine.execute(arguments);
-        return new Execution(exitCode, out.toString(), err.toString());
+        // A session runner reports to the standard error stream rather than to picocli's writer.
+        String standardError = streams.err()
+                .lines()
+                .filter(line -> !line.startsWith("SLF4J("))
+                .map(line -> line + System.lineSeparator())
+                .collect(Collectors.joining());
+        return new Execution(exitCode, out.toString(), err + standardError);
     }
 
     @Test
@@ -214,8 +233,6 @@ abstract class CommandExecutionTestSupport {
 
     static Stream<UnreadableFileParameters> execute__unreadableFileReturnsExitCodeOne() {
         return Stream.of(
-                new UnreadableFileParameters("input_directory", "--input", "directory", "input file"),
-                new UnreadableFileParameters("input_missing", "--input", "missing", "input file"),
                 new UnreadableFileParameters(
                         "feature_configuration_missing",
                         "--feature-configuration",
@@ -231,14 +248,10 @@ abstract class CommandExecutionTestSupport {
     void execute__unreadableFileReturnsExitCodeOne(UnreadableFileParameters parameters, @TempDir Path tempDirectory)
             throws IOException {
         // ARRANGE //
-        Files.createDirectory(tempDirectory.resolve("directory"));
         Path input = Files.createFile(tempDirectory.resolve("input"));
         Path model = Files.createFile(tempDirectory.resolve("model"));
         Path unreadable = tempDirectory.resolve(parameters.fileName());
-        List<String> arguments = new ArrayList<>(List.of("--output", "output.xml"));
-        if (!parameters.option().equals("--input")) {
-            arguments.addAll(List.of("--input", input.toString()));
-        }
+        List<String> arguments = new ArrayList<>(List.of("--input", input.toString(), "--output", "output.xml"));
         arguments.addAll(List.of(parameters.option(), unreadable.toString()));
 
         // picocli rejects a repeated option, so the case that names a model supplies the only one.
@@ -251,10 +264,48 @@ abstract class CommandExecutionTestSupport {
         // ASSERT //
         assertEquals(1, execution.exitCode());
         assertEquals(
-                parameters.expectedDescription() + " does not exist or is not readable: " + unreadable
-                        + System.lineSeparator(),
+                startupFailurePrefix() + parameters.expectedDescription() + " does not exist or is not readable: "
+                        + unreadable + System.lineSeparator(),
                 execution.err()
         );
+    }
+
+    record UnreadableInputParameters(String name, String fileName) {}
+
+    static Stream<UnreadableInputParameters> execute__unreadableInputReturnsExitCodeOne() {
+        return Stream.of(
+                new UnreadableInputParameters("input_directory", "directory"),
+                new UnreadableInputParameters("input_missing", "missing")
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void execute__unreadableInputReturnsExitCodeOne(UnreadableInputParameters parameters, @TempDir Path tempDirectory)
+            throws IOException {
+        // ARRANGE //
+        Files.createDirectory(tempDirectory.resolve("directory"));
+        Path model = Files.createFile(tempDirectory.resolve("model"));
+        Path input = tempDirectory.resolve(parameters.fileName());
+        // A session command resolves its services before it checks the input, so they have to resolve.
+        ResolvedServices.Builder servicesBuilder = ResolvedServices.builder()
+                .tagProvider(new StringTagProvider(Set.of("NN"), "NN"));
+
+        // ACT //
+        Execution execution = execute(
+                servicesBuilder,
+                withRequiredModel(
+                        model.toString(),
+                        "--input",
+                        input.toString(),
+                        "--output",
+                        tempDirectory.resolve("output.xml").toString()
+                )
+        );
+
+        // ASSERT //
+        assertEquals(1, execution.exitCode());
+        assertEquals(unreadableInputMessage(input) + System.lineSeparator(), execution.err());
     }
 
     @Test
@@ -276,6 +327,16 @@ abstract class CommandExecutionTestSupport {
     /** Whether the command under test requires {@code --model}. */
     boolean requiresModel() {
         return false;
+    }
+
+    /** Returns what the command under test puts in front of the message of a startup failure. */
+    String startupFailurePrefix() {
+        return "";
+    }
+
+    /** Returns the message that the command under test prints for an input it cannot read. */
+    String unreadableInputMessage(Path input) {
+        return "input file does not exist or is not readable: " + input;
     }
 
     /** Returns {@code arguments}, followed by {@code --model model} when the command requires one. */
