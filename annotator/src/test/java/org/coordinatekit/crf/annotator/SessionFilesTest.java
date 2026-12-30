@@ -96,6 +96,18 @@ class SessionFilesTest {
     }
 
     @Test
+    void check__malformedInputLeavesOutputUnrecovered(@TempDir Path directory) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = lineFiles(directory, "bad\n", "=a\nNN=b");
+
+        // ACT //
+        assertThrows(InvalidTrainingDataException.class, files::check);
+
+        // ASSERT //
+        assertEquals("=a\nNN=b", Files.readString(directory.resolve("output.lines")));
+    }
+
+    @Test
     void check__recoversOutputBeforeCounting(@TempDir Path directory) throws IOException {
         // ARRANGE //
         // The last line is cut short and still parses, so counting it first would count two entries.
@@ -107,6 +119,22 @@ class SessionFilesTest {
         // ASSERT //
         assertEquals(new SessionFiles.Counts(1, 2), actual);
         assertEquals("=a\n", Files.readString(directory.resolve("output.lines")));
+    }
+
+    @Test
+    void check__rejectsCutOffFileUsedAsBothInputAndOutput(@TempDir Path directory) throws IOException {
+        // ARRANGE //
+        Path file = writeEntries(directory.resolve("data.xml"), List.of(untagged("a"), untagged("b")));
+        String complete = Files.readString(file);
+        String cutOff = complete.substring(0, complete.lastIndexOf("</"));
+        Files.writeString(file, cutOff);
+        SessionFiles<String> files = new SessionFiles<>(file, XML, file, XML);
+
+        // ACT //
+        assertThrows(InvalidTrainingDataException.class, files::check);
+
+        // ASSERT //
+        assertEquals(cutOff, Files.readString(file));
     }
 
     @Test

@@ -107,7 +107,8 @@ final class SessionFiles<T extends Comparable<T>> {
     }
 
     /**
-     * Counts the entries of both files, after recovering an output that a killed run left unfinished.
+     * Counts the entries of the input and then of the output, first recovering an output that a killed
+     * run left unfinished. An input that cannot be counted leaves the output untouched.
      *
      * @return the counts
      * @throws SessionFileException if the output holds more entries than the input
@@ -118,13 +119,14 @@ final class SessionFiles<T extends Comparable<T>> {
      * @throws java.io.UncheckedIOException if reading a file fails after it is opened
      */
     Counts check() throws IOException {
+        // The input comes first, so that an input that cannot be read leaves the output as it was.
+        int total = countEntries(inputReader, input);
         int settled = 0;
         if (!isOutputAbsentOrEmpty()) {
             // Before counting, or a partly written entry that still parses would count as settled.
             outputAppender.recover(output);
             settled = countEntries(outputReader, output);
         }
-        int total = countEntries(inputReader, input);
         if (settled > total) {
             throw new SessionFileException(
                     String.format(
