@@ -90,7 +90,7 @@ class TaggingViewModelsTest {
 
         // ASSERT //
         EditViewModel viewModel = editScreen.viewModel();
-        assertEquals("Sequence 1 of 1: the fox", viewModel.headerLine());
+        assertEquals("Sequence 1 of 1", viewModel.headerLine());
         assertEquals("Token 1 of 2: the", viewModel.tokenLine());
         assertEquals(
                 List.of(
@@ -184,7 +184,7 @@ class TaggingViewModelsTest {
             int totalSequences,
             @Nullable SessionProgress progress,
             String expectedHeaderLine,
-            @Nullable String expectedSurfaceLine
+            String expectedSurfaceLine
     ) {}
 
     static Stream<HeaderAndSurfaceLineParameters> headerAndSurfaceLines() {
@@ -193,13 +193,13 @@ class TaggingViewModelsTest {
         List<Segment> dollars = List.of(token("$"), token("5"));
         return Stream.of(
                 new HeaderAndSurfaceLineParameters(
-                        "without_progress_joins_the_tokens",
+                        "without_progress_shows_the_position_alone",
                         dollars,
                         1,
                         60,
                         null,
-                        "Sequence 1 of 60: $ 5",
-                        null
+                        "Sequence 1 of 60",
+                        "$5"
                 ),
                 new HeaderAndSurfaceLineParameters(
                         "with_progress_keeps_the_spacing",
@@ -334,7 +334,7 @@ class TaggingViewModelsTest {
         );
 
         // ASSERT //
-        assertEquals("Sequence 1 of 1: The fox", viewModel.headerLine());
+        assertEquals("Sequence 1 of 1", viewModel.headerLine());
         assertEquals(
                 List.of(
                         new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
@@ -444,6 +444,65 @@ class TaggingViewModelsTest {
         );
     }
 
+    record ScorelessTagParameters(
+            String name,
+            AnnotatorSequence<String> sequence,
+            double threshold,
+            TaggingViewModel.TokenRow expectedRow
+    ) {}
+
+    static Stream<ScorelessTagParameters> sequenceViewModel__scorelessTag() {
+        AnnotatorSequence<String> storedDeterminer = storedTagSequence(scoreMap("DT", 0.9, "NN", 0.1), "DT");
+        AnnotatorSequence<String> withoutModel = AnnotatorSequence.builder(tokenization(List.of("jumps")), TAG_PROVIDER)
+                .position(1, 1)
+                .build();
+        return Stream.of(
+                new ScorelessTagParameters(
+                        "changed_to_a_tag_without_a_score",
+                        withCurrentTags(storedDeterminer, List.of("VB")),
+                        0.80,
+                        new TaggingViewModel.TokenRow("1", "jumps", "VB", "— (was 0.9000)", true, null)
+                ),
+                new ScorelessTagParameters(
+                        "threshold_of_zero_highlights_nothing",
+                        storedTagSequence(scoreMap("DT", 0.9, "NN", 0.1), "VB"),
+                        0.0,
+                        new TaggingViewModel.TokenRow(
+                                "1",
+                                "jumps",
+                                "VB",
+                                "—",
+                                false,
+                                new TaggingViewModel.Suggestion("DT", "0.9000")
+                        )
+                ),
+                new ScorelessTagParameters(
+                        "without_a_model",
+                        withoutModel,
+                        0.80,
+                        new TaggingViewModel.TokenRow("1", "jumps", "NN", "—", false, null)
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void sequenceViewModel__scorelessTag(ScorelessTagParameters parameters) {
+        // ACT //
+        TaggingViewModel viewModel = sequenceViewModel(
+                parameters.sequence(),
+                FeatureView.NONE,
+                TAG_PROVIDER,
+                new DefaultFeatureFormat(),
+                parameters.threshold(),
+                null,
+                null
+        );
+
+        // ASSERT //
+        assertEquals(List.of(parameters.expectedRow()), viewModel.tokenRows());
+    }
+
     @Test
     void sequenceViewModel__showsChosenTagConfidenceWithOriginalOnlyAfterEdit() {
         // ARRANGE //
@@ -472,6 +531,7 @@ class TaggingViewModelsTest {
             String name,
             Map<String, Double> scores,
             String storedTag,
+            String expectedConfidenceText,
             TaggingViewModel.@Nullable Suggestion expectedSuggestion,
             boolean expectedLowConfidence
     ) {}
@@ -482,6 +542,7 @@ class TaggingViewModelsTest {
                         "model_disagrees",
                         scoreMap("VB", 0.97, "NN", 0.02),
                         "NN",
+                        "0.0200",
                         new TaggingViewModel.Suggestion("VB", "0.9700"),
                         true
                 ),
@@ -489,11 +550,19 @@ class TaggingViewModelsTest {
                         "unknown_stored_tag",
                         scoreMap("DT", 0.9, "NN", 0.1),
                         "VB",
+                        "—",
                         new TaggingViewModel.Suggestion("DT", "0.9000"),
                         true
                 ),
-                new SuggestionParameters("tie_with_the_top_score", scoreMap("NN", 0.5, "VB", 0.5), "VB", null, true),
-                new SuggestionParameters("no_disagreement", scoreMap("DT", 0.9, "NN", 0.1), "DT", null, false)
+                new SuggestionParameters(
+                        "tie_with_the_top_score",
+                        scoreMap("NN", 0.5, "VB", 0.5),
+                        "VB",
+                        "0.5000",
+                        null,
+                        true
+                ),
+                new SuggestionParameters("no_disagreement", scoreMap("DT", 0.9, "NN", 0.1), "DT", "0.9000", null, false)
         );
     }
 
@@ -516,6 +585,7 @@ class TaggingViewModelsTest {
 
         // ASSERT //
         TaggingViewModel.TokenRow row = viewModel.tokenRows().getFirst();
+        assertEquals(parameters.expectedConfidenceText(), row.confidenceText());
         assertEquals(parameters.expectedSuggestion(), row.suggestion());
         assertEquals(parameters.expectedLowConfidence(), row.lowConfidence());
     }
@@ -563,7 +633,10 @@ class TaggingViewModelsTest {
 
     private static AnnotatorSequence<String> storedTagSequence(Map<String, Double> scores, String storedTag) {
         TaggedSequence<String> tagged = new TaggedSequence<>(List.of("jumps"), List.of(Set.of()), List.of(scores));
-        return AnnotatorSequence.builder(tagging(tagged)).position(1, 1).initialTags(List.of(storedTag)).build();
+        return AnnotatorSequence.builder(tagging(tagged), TAG_PROVIDER)
+                .position(1, 1)
+                .initialTags(List.of(storedTag))
+                .build();
     }
 
     private static AnnotatorSequence<String> taggedSequence(
@@ -577,7 +650,11 @@ class TaggingViewModelsTest {
                 List.of(Set.of(), Set.of()),
                 List.of(firstScores, secondScores)
         );
-        return AnnotatorSequence.builder(tagging(tagged)).position(1, 1).features(key).verboseFeatures(verbose).build();
+        return AnnotatorSequence.builder(tagging(tagged), TAG_PROVIDER)
+                .position(1, 1)
+                .features(key)
+                .verboseFeatures(verbose)
+                .build();
     }
 
     private static TaggedTokenization<String> tagging(TaggedSequence<String> tagged) {

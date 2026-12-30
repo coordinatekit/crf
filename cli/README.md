@@ -191,24 +191,36 @@ The interactive prompt is the same one `annotate` uses; run `crf retokenize
 
 Walks an existing XML training-data file, scores each stored tag with a model,
 and presents the sequences in which any tag scores below the threshold. The
-output is a complete copy of the input with your corrections, and it must be
-absent or empty. A `crf:Provenance` header is carried over as it is for
-`retokenize`. A review that ends with an error can leave a well-formed output that
-holds only the sequences written so far, so discard it, or compare its sequence
-count with the input's before relying on it.
+output holds every entry of the input in its original position: sequences that
+are not presented, and skipped ones, pass through as read. A `crf:Provenance`
+header is carried over as it is for `retokenize`.
+
+On each sequence, `A` writes it with the tags on screen. `S` writes it as
+skipped, so its stored tags are dropped from the output and remain only in the
+input. A sequence that the model throws an error on is reported with a warning.
+It is written as skipped once the run goes on to a sequence that it can present
+or pass through, and otherwise the next run tries it again. The model must split
+every stored sequence into its stored tokens, and one that it splits differently
+stops the run before anything is written.
+
+Running the same command again continues a run that you stopped with `X` or that
+was killed. The command continues by counting the entries in the output, so keep
+each output with the input it came from, and do not add or remove sequences in
+that input between runs. A finished output does not change, so reviewing again
+with another threshold needs a new output file. Pass the finished output as the
+input to keep its corrections.
 
 ```bash
 crf review --input labeled.xml --output reviewed.xml --model pos.crf
-crf review --input reviewed.xml --output reviewed-2.xml --model pos.crf --start-at 1001
+crf review --input reviewed.xml --output rereviewed.xml --model pos.crf --threshold 0.9
 ```
 
 | Flag                      | Required | Default  | Notes                                                                                   |
 | ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
 | `--input`, `-i`           | yes      | —        | XML training-data file to review.                                                       |
-| `--output`, `-o`          | yes      | —        | XML output; must be absent or empty.                                                    |
+| `--output`, `-o`          | yes      | —        | XML output, a different file from the input. An existing output is continued.           |
 | `--model`, `-m`           | yes      | —        | Path to the serialized model that scores the stored tags.                               |
-| `--threshold`, `-t`       | no       | `0.80`   | Score below which a stored tag flags its sequence. Must be in `[0.0, 1.0]`.             |
-| `--start-at`              | no       | `1`      | Number of the first sequence to present, counting from 1. Skipped sequences count.      |
+| `--threshold`, `-t`       | no       | `0.80`   | Score below which a tag is highlighted and flags its sequence. In `[0.0, 1.0]`.         |
 | `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
 | `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
 | `--help`, `-h`            | —        | —        | Print the usage banner and exit.                                                        |
@@ -261,8 +273,8 @@ for the authoritative flag list.
 All four subcommands share one contract. The root `crf` command with no
 subcommand prints usage and exits `2`.
 
-| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The run completed, including a run you stopped and an `annotate`, `retokenize`, or `revisit` run with nothing left to do (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                                                           |
-| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `review` output file that is not absent or empty, a `--start-at` beyond the last sequence, counting skipped ones, or an `annotate`, `retokenize`, or `revisit` output that cannot be continued), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
-| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold or start position, or an unknown option.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The run completed, including a run you stopped and a run with nothing left to do (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                          |
+| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, an output that cannot be continued, or a `review` model that splits a stored sequence into other tokens), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
+| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold, or an unknown option.                                                                                                                                                                                                                                                                                                                               |

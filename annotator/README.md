@@ -36,17 +36,12 @@ the flow directly if the `crf` command doesn't fit.
 
 ## Supplying a format from Java
 
-`TrainingDataReviewer.builder()` and `AnnotationSessionConfiguration.builder()`
-have no default format, so an embedding application supplies one. The reviewer
-takes one object that handles both reading and writing, as `XmlTrainingData`
-does, through `trainingData`, as shown under
-[Reviewing labels](#reviewing-labels).
-
-A session configuration takes a format beside each file instead, so an
-annotation session can read one format and write another. To tag raw text, the
-input format is a reader that returns each line as an untagged entry. The library
-has no public reader for raw text, so the application supplies one, such as
-`rawText` below, which reads UTF-8 and leaves out blank lines. The output is XML:
+A session configuration takes a format beside each file and has no default one,
+so an embedding application supplies both, and a session can read one format and
+write another. To tag raw text, the input format is a reader that returns each
+line as an untagged entry. The library has no public reader for raw text, so the
+application supplies one, such as `rawText` below, which reads UTF-8 and leaves
+out blank lines. The output is XML:
 
 ```java
 TrainingDataReader<String> rawText = input -> new BufferedReader(
@@ -88,42 +83,63 @@ implements `CrfInputException`.
 
 ## Reviewing labels
 
-A `TrainingDataReviewer` looks for stored tags that a model disagrees with and
-writes a corrected copy of the training data. The `crf review` command in the
-`cli` module runs this flow. From Java, build the reviewer yourself:
+A session with the `EntryFilters.doubtful` rule looks for stored tags that a
+model disagrees with and writes a corrected copy of the training data. The
+`crf review` command in the `cli` module runs this flow. From Java, give the rule
+and the session the same tagger:
 
 ```java
-TrainingDataReviewer<String> reviewer = TrainingDataReviewer.<String>builder()
-        .tagProvider(tagProvider)
-        .tagger(tagger)
-        .taggingInterface(taggingInterface)
-        .terminal(terminal)
-        .trainingData(new XmlTrainingData<>(tagProvider))
+XmlTrainingData<String> xml = new XmlTrainingData<>(tagProvider);
+AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfiguration.<String>builder()
+        .commandName("review")
+        .input(inputFile, xml)
+        .output(outputFile, xml)
         .build();
-reviewer.review(inputFile, outputFile, 1);
+int exitCode = AnnotationSessionRunner.run(
+        configuration,
+        terminal -> {
+            CrfTagger<String> tagger = loader.load(
+                    modelFile,
+                    featureExtractor,
+                    featureFormat,
+                    tagProvider,
+                    tokenizer
+            );
+            return AnnotationSession.<String>builder()
+                    .tagProvider(tagProvider)
+                    .tokenizer(tokenizer)
+                    .tagger(tagger)
+                    .filter(EntryFilters.doubtful(tagger, 0.80))
+                    .taggingInterface(
+                            TerminalTaggingInterface.<String>builder()
+                                    .tagProvider(tagProvider)
+                                    .terminal(terminal)
+                                    .threshold(0.80)
+                                    .build()
+                    )
+                    .build();
+        }
+);
 ```
 
+The `loader` is a `CrfTaggerLoader`, such as `MalletCrfTaggerLoader`, and
+`featureExtractor` and `featureFormat` match those the model was trained with.
+Load the tagger inside the factory, which the runner calls only after the files
+pass their checks and only when there is work to do. A tagger loaded before
+`run` delays the report of a wrong path, and is loaded even when the output is
+already complete.
+
 A sequence is presented when the model gives any of its stored tags a probability
-strictly below the threshold. The default is `0.80`, so a tag scoring `0.79`
-flags its sequence and one scoring `0.80` does not. Set another value with
-`threshold`.
+strictly below the threshold, so at `0.80` a tag scoring `0.79` flags its
+sequence and one scoring `0.80` does not. A tag that the model does not hold
+scores `0.0`. Untagged entries are passed over.
 
-The last argument of `review` is the 1-based number of the first sequence to
-review. Skipped sequences count toward that number. Earlier sequences are written
-as stored. After an exit, the closing message gives the number to start at when
-reviewing the output file.
-
-The tagger must accept the text of every stored sequence and split it into the
-stored tokens. Every sequence is checked, including those before the start, and
-nothing is presented or written if one fails. The review throws
-`RejectedSequenceException` if the tagger rejects any sequence, and otherwise
-`TokenMismatchException` if it splits any differently. Retokenizing repairs a
-different split, but neither a rejected sequence nor spacing that was never
-stored.
-
-A completed review writes one sequence for each input sequence, in order. A
-review that throws partway can leave a well-formed output holding only the
-sequences written so far, which looks complete.
+The tagger must split the text of every stored sequence into the stored tokens.
+Every sequence is checked before anything is written, and the first that splits
+differently ends the run with a `TokenMismatchException`. Retokenizing repairs a
+different split, but not spacing that was never stored. A sequence that the
+tagger rejects with an exception is reported with a warning and written as
+skipped.
 
 ## Per-sequence actions
 
@@ -136,11 +152,8 @@ The sequence screen accepts a single key plus `<enter>`:
 - `U` — undo the last per-token edit.
 - `X` — exit; previously accepted sequences are preserved.
 
-In a label review, `S` writes the sequence as stored, and `X` writes it and every
-later sequence as stored.
-
-When the text arrived with stored tags, as in a `retokenize` run, skipping drops
-them from the output. They remain only in the input.
+When the text arrived with stored tags, as in a `retokenize` or `review` run,
+skipping drops them from the output. They remain only in the input.
 
 The edit screen accepts:
 
@@ -149,11 +162,11 @@ The edit screen accepts:
 
 ## Resume behavior
 
-An annotation session, which the `annotate`, `retokenize`, and `revisit`
-commands run, continues by position. The output holds one entry for each settled
-entry of the input, accepted or skipped, in the same order, so a later run counts
-those entries, prints `Continuing at sequence N of M.`, and starts after them.
-Nothing is compared by content, so keep each output with the input it came from,
-and leave that input's sequences as they are between runs. Changing the
-tokenizer does not move the position, but entries already written keep their
-tokens.
+An annotation session, which the `annotate`, `retokenize`, `review`, and
+`revisit` commands run, continues by position. The output holds one entry for
+each settled entry of the input, accepted or skipped, in the same order, so a
+later run counts those entries, prints `Continuing at sequence N of M.`, and
+starts after them. Nothing is compared by content, so keep each output with the
+input it came from, and leave that input's sequences as they are between runs.
+Changing the tokenizer does not move the position, but entries already written
+keep their tokens.

@@ -29,6 +29,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -215,8 +216,8 @@ final class TaggingViewModels {
 
     /**
      * Builds the header line shown above both screens: the sequence's position within the batch,
-     * followed by the {@link AnnotatorSequence#progress() progress} counts, or by the tokens joined
-     * with spaces when the sequence carries no progress.
+     * followed by the {@link AnnotatorSequence#progress() progress} counts when the sequence carries
+     * them.
      *
      * @param sequence the sequence to describe
      * @param <T> the tag type
@@ -231,16 +232,13 @@ final class TaggingViewModels {
                                 + formatCount(progress.skipped()) + " skipped, " + formatCount(progress.left())
                                 + " left)"
                 )
-                .orElseGet(
-                        () -> position + ": "
-                                + sequence.tokens().stream().map(AnnotatorToken::token).collect(Collectors.joining(" "))
-                );
+                .orElse(position);
     }
 
     /**
-     * Builds the sequence-screen description: the header, the surface line when the sequence carries
-     * progress, one row per token, an optional feature section when {@code effectiveView} is not
-     * {@link FeatureView#NONE}, an optional total-likelihood line, and the footer prompt.
+     * Builds the sequence-screen description: the header, the surface line, one row per token, an
+     * optional feature section when {@code effectiveView} is not {@link FeatureView#NONE}, an optional
+     * total-likelihood line, and the footer prompt.
      *
      * <p>
      * Each token's confidence reflects its {@link AnnotatorSequence#currentTags() current tag}, looked
@@ -248,6 +246,11 @@ final class TaggingViewModels {
      * than its initial tag. Once a token's current tag diverges from its
      * {@link AnnotatorToken#initialTag() initial tag}, the cell also shows the original value as
      * {@code current (was original)}, and the low-confidence highlight follows the current value.
+     *
+     * <p>
+     * A row is low-confidence when its value is below {@code threshold}. On a token that has model
+     * scores, a current tag without one counts as {@code 0.0} for the highlight, and its confidence
+     * still shows as absent. A token without model scores is never highlighted.
      *
      * <p>
      * The total-likelihood line is {@code null} (omitted) when {@code currentTotal} is {@code null},
@@ -284,7 +287,8 @@ final class TaggingViewModels {
             boolean changed = !currentTag.equals(token.initialTag());
             tagsChanged |= changed;
             Double current = token.alternativeTagScores().get(currentTag);
-            boolean lowConfidence = current != null && current < threshold;
+            boolean scored = token.alternativeTagScores().values().stream().anyMatch(Objects::nonNull);
+            boolean lowConfidence = scored && (current == null ? 0.0 : current) < threshold;
             tokenRows.add(
                     new TaggingViewModel.TokenRow(
                             String.valueOf(index + 1),
@@ -330,9 +334,10 @@ final class TaggingViewModels {
      *
      * <p>
      * A token has a suggestion when its top-scoring tag scores strictly higher than the
-     * {@link AnnotatorToken#initialConfidence() initial confidence}, and neither score is {@code null}.
-     * The comparison is against the initial tag and not the current one, so edits neither add, remove,
-     * nor change a suggestion.
+     * {@link AnnotatorToken#initialConfidence() initial confidence}. An initial tag that the model gave
+     * no score counts as {@code 0.0}, and a token without model scores has no suggestion. The
+     * comparison is against the initial tag and not the current one, so edits neither add, remove, nor
+     * change a suggestion.
      *
      * @param token the token to compare
      * @param tagProvider the tag provider used to render the suggested tag
@@ -350,7 +355,7 @@ final class TaggingViewModels {
         Map.Entry<T, @Nullable Double> top = scores.next();
         Double topScore = top.getValue();
         Double initialConfidence = token.initialConfidence();
-        if (topScore == null || initialConfidence == null || topScore <= initialConfidence) {
+        if (topScore == null || topScore <= (initialConfidence == null ? 0.0 : initialConfidence)) {
             return null;
         }
         return new TaggingViewModel.Suggestion(tagToString(tagProvider, top.getKey()), formatConfidence(topScore));
@@ -363,11 +368,10 @@ final class TaggingViewModels {
      *
      * @param sequence the sequence to describe
      * @param <T> the tag type
-     * @return the surface line, or {@code null} when the sequence carries no
-     *         {@link AnnotatorSequence#progress() progress} and the header holds its tokens
+     * @return the surface line
      */
-    private static <T extends Comparable<T>> @Nullable String surfaceLine(AnnotatorSequence<T> sequence) {
-        return sequence.progress().isPresent() ? sequence.surface().replaceAll("\\R|\\p{Cc}", " ") : null;
+    private static <T extends Comparable<T>> String surfaceLine(AnnotatorSequence<T> sequence) {
+        return sequence.surface().replaceAll("\\R|\\p{Cc}", " ");
     }
 
     /**

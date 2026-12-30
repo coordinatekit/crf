@@ -17,7 +17,7 @@ package org.coordinatekit.crf.annotator.terminal;
 
 import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStringBuilder;
-import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -49,8 +49,8 @@ class EditScreenRendererTest {
     void appendTo(AppendToParameters parameters) {
         // ARRANGE //
         EditViewModel viewModel = new EditViewModel(
-                "Sequence 1 of 1: the fox",
-                null,
+                "Sequence 1 of 1",
+                "the fox",
                 "Token 1 of 2: the",
                 parameters.tagRows(),
                 "Enter the number to select the correct tag or C to cancel."
@@ -60,7 +60,7 @@ class EditScreenRendererTest {
         String output = render(viewModel);
 
         // ASSERT //
-        assertTrue(output.contains("Sequence 1 of 1: the fox"), "expected the header line");
+        assertTrue(output.contains("Sequence 1 of 1"), "expected the header line");
         assertTrue(output.contains("Token 1 of 2: the"), "expected the token line");
         assertTrue(
                 output.lines()
@@ -79,37 +79,17 @@ class EditScreenRendererTest {
         );
     }
 
-    record SurfaceLineParameters(String name, @Nullable String surfaceLine, List<String> expectedLinesBelowHeader) {}
-
-    static Stream<SurfaceLineParameters> appendTo__surfaceLine() {
-        return Stream.of(
-                new SurfaceLineParameters("omitted_when_null", null, List.of("TOKEN LINE")),
-                new SurfaceLineParameters("printed_below_the_header", "$5", List.of("$5", "TOKEN LINE"))
-        );
-    }
-
-    @MethodSource
-    @ParameterizedTest
-    void appendTo__surfaceLine(SurfaceLineParameters parameters) {
+    @Test
+    void appendTo__surfaceLine() {
         // ARRANGE //
-        EditViewModel viewModel = new EditViewModel(
-                "HEADER",
-                parameters.surfaceLine(),
-                "TOKEN LINE",
-                List.of(),
-                "PROMPT"
-        );
+        EditViewModel viewModel = new EditViewModel("HEADER", "$5", "TOKEN LINE", List.of(), "PROMPT");
 
         // ACT //
         String output = render(viewModel);
 
         // ASSERT //
         List<String> lines = AttributedString.stripAnsi(output).lines().toList();
-        assertEquals("HEADER", lines.getFirst());
-        assertEquals(
-                parameters.expectedLinesBelowHeader(),
-                lines.subList(1, 1 + parameters.expectedLinesBelowHeader().size())
-        );
+        assertEquals(List.of("HEADER", "$5", "TOKEN LINE"), lines.subList(0, 3));
     }
 
     private static String render(EditViewModel viewModel) {

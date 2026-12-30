@@ -15,9 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
-import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
-import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -37,8 +35,7 @@ import java.util.Set;
  * set, the starting tag and confidence to show, and the full set of alternative tags with their
  * scores. The {@link #initialConfidence() initialConfidence} and the values of
  * {@link #alternativeTagScores() alternativeTagScores} are {@code null} when no model gave the tag
- * one. The exception is a starting tag that {@link AnnotatorSequence#builder(TaggedTokenization)}
- * adds because the model does not know it, which scores {@code 0.0}.
+ * one.
  *
  * @param <T> the tag type
  */
@@ -108,8 +105,8 @@ public final class AnnotatorToken<T extends Comparable<T>> {
 
     /**
      * Returns the key display features for this token, produced by the display feature extractor
-     * configured on the annotator. Empty when no display feature extractor is configured. These
-     * features are presentational only — they have no effect on tagging or training output.
+     * configured on the session. Empty when no display feature extractor is configured. These features
+     * are presentational only: they have no effect on tagging or training output.
      *
      * @return the key display features, empty when unconfigured
      */

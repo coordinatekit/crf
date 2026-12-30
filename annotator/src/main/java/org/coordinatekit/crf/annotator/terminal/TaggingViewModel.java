@@ -20,14 +20,13 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 
 /**
- * An immutable, terminal-free description of one sequence screen: the header line, an optional
- * surface line, one row per token, an optional feature section, an optional total-likelihood line,
- * and the footer prompt. Cell contents are pre-formatted strings, so a renderer only has to lay
- * them out and a test can assert on them without scraping a terminal.
+ * An immutable, terminal-free description of one sequence screen: the header line, the surface
+ * line, one row per token, an optional feature section, an optional total-likelihood line, and the
+ * footer prompt. Cell contents are pre-formatted strings, so a renderer only has to lay them out
+ * and a test can assert on them without scraping a terminal.
  *
  * @param headerLine the sequence header shown above the table
- * @param surfaceLine the sequence's text shown below the header, or {@code null} when the header
- *        already holds the tokens
+ * @param surfaceLine the sequence's text shown below the header
  * @param tokenRows the per-token rows, in token order
  * @param featureRows the per-token feature rows, or {@code null} when no feature view is active
  * @param totalLikelihoodText the formatted total-likelihood line shown between the table and the
@@ -36,7 +35,7 @@ import java.util.List;
  */
 record TaggingViewModel(
         String headerLine,
-        @Nullable String surfaceLine,
+        String surfaceLine,
         List<TokenRow> tokenRows,
         @Nullable List<FeatureRow> featureRows,
         @Nullable String totalLikelihoodText,

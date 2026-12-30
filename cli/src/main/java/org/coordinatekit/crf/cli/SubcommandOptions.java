@@ -18,7 +18,6 @@ package org.coordinatekit.crf.cli;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
@@ -39,12 +38,7 @@ import picocli.CommandLine.Spec;
  */
 @NullMarked
 final class SubcommandOptions {
-    /** Assembles a runner factory from a services builder that the shared options have configured. */
-    interface FactoryAssembler<F> {
-        F assemble(ResolvedServices.Builder servicesBuilder) throws IOException;
-    }
-
-    /** The highlighting threshold of a session command when {@code --threshold} is not given. */
+    /** The {@code --threshold} of a command that is given none. */
     static final String DEFAULT_THRESHOLD_TEXT = "0.80";
 
     @Option(names = "--feature-configuration", description = "Feature-configuration file (for example features.xml) "
@@ -69,28 +63,6 @@ final class SubcommandOptions {
     }
 
     /**
-     * Checks the named files, applies the shared options to the services builder, and assembles the
-     * command's runner factory. A startup failure is printed to the command's error stream.
-     *
-     * @param input the input file named on the command line, or {@code null} if none was given
-     * @param model the model file named on the command line, or {@code null} if none was given
-     * @param assembler assembles the factory from the configured services builder
-     * @return the factory, or an empty result if startup failed
-     * @throws IOException if the assembler fails to read a file
-     */
-    <F> Optional<F> assembleFactory(@Nullable Path input, @Nullable Path model, FactoryAssembler<F> assembler)
-            throws IOException {
-        try {
-            ResolvedServicesFactory.requireReadableFile("input file", input);
-            configureServices(model);
-            return Optional.of(assembler.assemble(servicesBuilder));
-        } catch (CrfStartupException exception) {
-            commandLine().getErr().println(exception.getMessage());
-            return Optional.empty();
-        }
-    }
-
-    /**
      * Returns the command line of the command that mixes in these options.
      *
      * @return the command line
@@ -108,16 +80,8 @@ final class SubcommandOptions {
         return commandLine().getCommandSpec().qualifiedName();
     }
 
-    /** Checks the files that configure the services and applies the shared options to the builder. */
-    private void configureServices(@Nullable Path model) {
-        ResolvedServicesFactory.requireReadableFile("feature configuration file", featureConfiguration);
-        ResolvedServicesFactory.requireReadableFile("model file", model);
-        ResolvedServicesFactory.applyFeatureConfiguration(servicesBuilder, featureConfiguration);
-        servicesBuilder.taggerLoaderName(taggerLoader);
-    }
-
     /**
-     * Rejects a highlighting threshold that is outside {@code [0.0, 1.0]}.
+     * Rejects a threshold that is outside {@code [0.0, 1.0]}.
      *
      * @param threshold the parsed value of {@code --threshold}
      * @throws ParameterException if {@code threshold} is outside {@code [0.0, 1.0]} or is {@code NaN}
@@ -141,7 +105,10 @@ final class SubcommandOptions {
      */
     Optional<ResolvedServices> resolveServices(@Nullable Path model) {
         try {
-            configureServices(model);
+            ResolvedServicesFactory.requireReadableFile("feature configuration file", featureConfiguration);
+            ResolvedServicesFactory.requireReadableFile("model file", model);
+            ResolvedServicesFactory.applyFeatureConfiguration(servicesBuilder, featureConfiguration);
+            servicesBuilder.taggerLoaderName(taggerLoader);
             ResolvedServices services = servicesBuilder.resolve();
             if (model != null) {
                 services.requireTaggerLoader(model);

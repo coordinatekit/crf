@@ -15,7 +15,6 @@
  */
 package org.coordinatekit.crf.annotator;
 
-import org.coordinatekit.crf.core.CrfException;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
 
@@ -23,40 +22,16 @@ import java.io.IOException;
 import java.io.PrintWriter;
 
 /**
- * Parser-free terminal glue for {@link ReviewRunner}.
+ * The terminal that {@link AnnotationSessionRunner} runs against, and the check that it is
+ * interactive.
  *
  * <p>
- * The runner opens an interactive terminal, rejects JLine "dumb" terminal types (which signal a
- * non-TTY context such as CI scripts, piped input, or {@code nohup}-style backgrounding), runs its
- * work inside the terminal, and maps a {@link CrfException} from that work to exit code {@code 1}.
- * A failure to open or close the terminal propagates as an {@link IOException}. That skeleton lives
- * here, and the runner only supplies its command-specific labels and the action to run.
- *
- * <p>
- * {@link AnnotationSessionRunner} maps its own failures, because it checks its files before it
- * opens a terminal. It shares {@link TerminalSupplier} and {@link #rejectDumbTerminal}.
- *
- * <p>
- * This class imports no command-line parser; the picocli commands in the {@code cli} module own all
- * parsing. {@link #runInteractive} owns the terminal lifecycle for the common case, while
- * {@link #runInTerminal} runs the precondition and the action against a terminal the caller already
- * owns.
+ * A JLine "dumb" terminal type signals a context without a TTY, such as a CI script, piped input,
+ * or a {@code nohup} background job, where no screen can be shown. This class imports no
+ * command-line parser.
  */
 @NullMarked
 final class TerminalSupport {
-    /** The command-specific work run inside an opened, interactive terminal. */
-    @FunctionalInterface
-    interface InteractiveAction {
-        /**
-         * Runs the command's work against the opened terminal.
-         *
-         * @param terminal the opened, interactive terminal
-         * @return the process exit code
-         * @throws IOException if the work fails
-         */
-        int run(Terminal terminal) throws IOException;
-    }
-
     /** Supplies the JLine {@link Terminal} an interactive command runs against. */
     @FunctionalInterface
     interface TerminalSupplier {
@@ -88,77 +63,5 @@ final class TerminalSupport {
             return true;
         }
         return false;
-    }
-
-    /**
-     * Opens a terminal via {@code supplier}, runs {@code action} inside it through
-     * {@link #runInTerminal}, and closes the terminal it opened.
-     *
-     * <p>
-     * The interactive-terminal precondition and the action's failure mapping are delegated to
-     * {@link #runInTerminal}. The terminal is closed even when the action's exception propagates.
-     *
-     * @param commandLabel the command name used in the interactive-terminal precondition message
-     * @param failureLabel the label prefixing a run-failure message
-     * @param supplier supplies the JLine terminal to run against
-     * @param err the writer for diagnostic output
-     * @param action the work to run inside the opened terminal
-     * @return {@code 0} on success, {@code 1} on a rejected terminal or a failure that
-     *         {@link #runInTerminal} recognizes
-     * @throws IOException if the terminal cannot be opened or closed, or {@code action} throws one
-     */
-    static int runInteractive(
-            String commandLabel,
-            String failureLabel,
-            TerminalSupplier supplier,
-            PrintWriter err,
-            InteractiveAction action
-    ) throws IOException {
-        try (Terminal terminal = supplier.get()) {
-            return runInTerminal(commandLabel, failureLabel, terminal, err, action);
-        }
-    }
-
-    /**
-     * Enforces the interactive-terminal precondition on the already-open {@code terminal}, then runs
-     * {@code action} inside it. The terminal is neither opened nor closed here; the caller owns its
-     * lifecycle.
-     *
-     * <p>
-     * JLine "dumb" terminal types are rejected with
-     * {@code commandLabel + " requires an interactive terminal; got terminal type: …"} and exit
-     * {@code 1}.
-     *
-     * <p>
-     * A {@link CrfException} thrown by {@code action} maps to exit {@code 1} with
-     * {@code failureLabel + " failed: …"}. Any other exception propagates to the caller unchanged.
-     *
-     * @param commandLabel the command name used in the interactive-terminal precondition message
-     * @param failureLabel the label prefixing a run-failure message
-     * @param terminal the already-open JLine terminal to run against
-     * @param err the writer for diagnostic output
-     * @param action the work to run inside the terminal
-     * @return {@code 0} on success, {@code 1} on a rejected terminal or a {@link CrfException}
-     * @throws IOException if {@code action} throws one
-     */
-    static int runInTerminal(
-            String commandLabel,
-            String failureLabel,
-            Terminal terminal,
-            PrintWriter err,
-            InteractiveAction action
-    ) throws IOException {
-        if (rejectDumbTerminal(commandLabel, terminal, err)) {
-            return 1;
-        }
-        try {
-            return action.run(terminal);
-        } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException)) {
-                throw exception;
-            }
-            err.println(failureLabel + " failed: " + exception.getMessage());
-            return 1;
-        }
     }
 }

@@ -558,6 +558,94 @@ class AnnotationSessionTest {
         assertEquals(parameters.expectedChanged(), summary.changed());
     }
 
+    @Test
+    void run__doubtfulRuleMismatchInALateSequenceLeavesNoOutput() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(
+                List.of(
+                        tagged(words(List.of("a", "fox"), List.of("DT", "VB"))),
+                        tagged(words(List.of("Smith,"), List.of("NN")))
+                )
+        );
+        CrfTagger<String> tagger = new FixedTagger(
+                Map.of(
+                        "a fox",
+                        List.of(scoreMap("DT", 0.9, "NN", 0.1), scoreMap("NN", 0.9, "VB", 0.1)),
+                        "Smith,",
+                        List.of(Map.of("NN", 1.0), Map.of("NN", 1.0))
+                )
+        );
+        AnnotationSession<String> session = builder().tagger(tagger)
+                .filter(EntryFilters.doubtful(tagger, 0.80))
+                .build();
+
+        // ACT //
+        TokenMismatchException exception = assertThrows(TokenMismatchException.class, () -> run(session, files));
+
+        // ASSERT //
+        assertEquals(
+                "The model splits the stored sequence `Smith,` into other tokens, first at token 1."
+                        + " Stored: `Smith,`. Model: `Smith`. Retokenize the file first.",
+                exception.getMessage()
+        );
+        assertEquals(List.of(), taggingInterface.presented);
+        assertFalse(Files.exists(outputFile()));
+    }
+
+    @Test
+    void run__doubtfulRulePresentsStoredTagsThatTheModelFindsUnlikely() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> lineFiles = files(
+                List.of(
+                        tagged(words(List.of("the", "dog"), List.of("DT", "NN"))),
+                        tagged(words(List.of("what?"), List.of("VB"))),
+                        untagged("Brown, Lee"),
+                        tagged(words(List.of("a", "fox"), List.of("DT", "VB")))
+                )
+        );
+        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
+        Path output = directory.resolve("output.xml");
+        SessionFiles<String> files = new SessionFiles<>(lineFiles.input(), new LineTrainingData(), output, xml);
+        // The tokenizer rejects "what?" before its scores are used, and the skipped entry has none.
+        CrfTagger<String> tagger = new FixedTagger(
+                Map.of(
+                        "the dog",
+                        List.of(scoreMap("DT", 0.9, "NN", 0.1), scoreMap("NN", 0.9, "VB", 0.1)),
+                        "what?",
+                        List.of(),
+                        "a fox",
+                        List.of(scoreMap("DT", 0.9, "NN", 0.1), scoreMap("NN", 0.9, "VB", 0.1))
+                )
+        );
+        taggingInterface.results.add(accept("DT", "NN"));
+        AnnotationSession<String> session = builder().tagger(tagger)
+                .filter(EntryFilters.doubtful(tagger, 0.80))
+                .build();
+
+        // ACT //
+        SessionSummary summary = run(session, files);
+
+        // ASSERT //
+        assertEquals(new SessionSummary(1, 1, 1, 2, 4, 0, 4, 0), summary);
+        assertEquals(List.of(4), taggingInterface.presented.stream().map(AnnotatorSequence::sequenceNumber).toList());
+        assertEquals(List.of("DT", "VB"), initialTagsOf(taggingInterface.presented.getFirst()));
+        assertEquals(
+                List.of(
+                        "2: The input sequence `what?` is invalid with the following reason: `The input string contains"
+                                + " an unsupported '?' character`."
+                ),
+                failures
+        );
+        assertEquals(
+                List.of("tagged:the dog", "untagged:what?", "untagged:Brown, Lee", "tagged:a fox"),
+                describe(output)
+        );
+        assertEquals(
+                List.of(List.of("DT", "NN"), List.of("DT", "NN")),
+                readOutput(output).stream().map(AnnotatorTestSupport::tagsOf).toList()
+        );
+    }
+
     record ExtractsDisplayFeaturesParameters(
             String name,
             UnaryOperator<AnnotationSession.Builder<String>> configure,
@@ -825,7 +913,7 @@ class AnnotationSessionTest {
     @Test
     void run__flushesEachEntryBeforeTheNextPresentation() throws IOException {
         // ARRANGE //
-        SessionFiles<String> files = files(lines("a", "b"));
+        SessionFiles<String> files = files(lines("a", "b", "c"));
         List<String> outputAtEachPresentation = new ArrayList<>();
         TaggingInterface<String> recording = sequence -> {
             try {
@@ -836,11 +924,15 @@ class AnnotationSessionTest {
             return TaggingAction.skip();
         };
 
+        AnnotationSession<String> session = builder().taggingInterface(recording)
+                .filter(entry -> !entry.surface().equals("b"))
+                .build();
+
         // ACT //
-        run(builder().taggingInterface(recording).build(), files);
+        run(session, files);
 
         // ASSERT //
-        assertEquals(List.of("", "=a\n"), outputAtEachPresentation);
+        assertEquals(List.of("", "=a\n=b\n"), outputAtEachPresentation);
     }
 
     record PropagatedFailureParameters(String name, RuntimeException failure) {}

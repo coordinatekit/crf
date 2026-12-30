@@ -303,11 +303,14 @@ Enter A to accept, the number to edit the token, FA to show all features, S to s
 
 Every token carries the model's tag and its confidence, so the `Confidence`
 column is no longer `—`. Rows whose confidence falls below the threshold are shown
-in bold yellow, here `quick`, `brown`, `fox`, and `lazy`, to draw your eye to the
-tags the model was least sure of. The threshold defaults to `0.80`; set
+in bold yellow, here `quick`, `brown`, `fox`, and `lazy`, to draw your eye to
+the tags the model was least sure of. The threshold defaults to `0.80`; set
 `--threshold` to raise or lower it. It only changes which rows are highlighted,
-not the tags the model assigns. `Total likelihood` is the probability the model
-gives the whole sequence of tags, and `FA` shows the features behind each token.
+not the tags the model assigns. A tag that the model holds no score for, such as
+one added to the tag set after the model was trained, reads `—` and counts as
+`0.0`, so its row is highlighted too. `Total likelihood` is the probability the
+model gives the whole sequence of tags, and `FA` shows the features behind each
+token.
 
 Read the whole sequence before accepting, because a high-confidence tag can still
 be wrong. The highlights flag the model's shakiest guesses, so give those four
@@ -337,8 +340,8 @@ file. Here `pos-batch.xml` holds a batch the model was not trained on:
 crf review --input pos-batch.xml --output reviewed.xml --model pos-model.crf
 ```
 
-The model is required, and the output file must be absent or empty. Supply the
-extractor the model was trained with, either registered as a
+The model is required, and the output is a different file from the input. Supply
+the extractor the model was trained with, either registered as a
 `FullFeatureExtractor` service as in [Tagging with a model](#tagging-with-a-model)
 or declared in a file passed with `--feature-configuration`. A model loaded
 without its features scores stored tags poorly and flags nearly everything.
@@ -347,11 +350,13 @@ The model tags the text of each stored sequence and gives every stored tag a
 probability. A sequence is flagged when any of its stored tags scores strictly
 below the threshold, `0.80` unless `--threshold` sets another: a tag scoring
 `0.79` flags its sequence and one scoring `0.80` does not. A tag the model does
-not know scores `0.0`. Only flagged sequences are presented. The file in this
-example stores `quick` as `Noun`:
+not know scores `0.0`. Only flagged sequences are presented. In this example
+`pos-batch.xml` holds five sequences, two of them are flagged, and the first of
+those, the second in the file, stores `quick` as `Noun`:
 
 ```
-Sequence 1 of 1: The quick brown fox jumps over the lazy dog
+Sequence 2 of 5 (0 accepted, 0 skipped, 2 left)
+The quick brown fox jumps over the lazy dog
 ##  Token  Tag          Confidence  Model Tag  Model Confidence
 --  -----  -----------  ----------  ---------  ----------------
 1   The    Determiner   0.9823
@@ -368,55 +373,68 @@ Total likelihood: 0.0116
 Enter A to accept, the number to edit the token, FA to show all features, S to skip, U to undo, or X to exit.
 ```
 
-The `Tag` column holds the stored tag, and `Confidence` is the probability the
-model gives it. The `Model Tag` and `Model Confidence` columns show the model's
-own choice on rows where it scores a tag above the stored one. Rows below the
-threshold are in bold yellow, here `quick`. The `Sequence 1 of 1` header counts
-flagged sequences, not every sequence in the file.
+The header gives the sequence's position in the file, and its counts cover the
+flagged sequences only. The `Tag` column holds the stored tag, and `Confidence`
+is the probability the model gives it, or `—` for a tag the model does not know.
+The `Model Tag` and `Model Confidence` columns show the model's own choice on
+rows where it scores a tag above the stored one. Rows below the threshold are in
+bold yellow, here `quick`.
 
 Correct a tag with the same number-then-edit step as before, then accept. Each
-key writes the sequence differently:
+key writes something different:
 
-| Key | What is written                                                                                 |
-| --- | ----------------------------------------------------------------------------------------------- |
-| `A` | The sequence with the tags on screen and its stored spacing. Unchanged tags leave it as stored. |
-| `S` | The sequence as stored.                                                                         |
-| `X` | The sequence and every later one as stored.                                                     |
+| Key | What is written                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------- |
+| `A` | The sequence with the tags on screen and its stored spacing. Unchanged tags leave it as stored.   |
+| `S` | A `<crf:SkippedSequence>` entry that holds the text and no tags. The tags stay only in the input. |
+| `X` | Nothing more. The output holds the sequences before this one.                                     |
 
-Sequences that are not flagged are copied as stored, so a completed review holds
-one sequence for each input sequence, in order. The XML is written afresh, so its
-layout can differ from the input's.
+Sequences that are not flagged are copied as stored, as are skipped entries, so
+a completed review holds one entry for each entry of the input, in order. The
+XML is written afresh, so its layout can differ from the input's. A sequence
+that the model throws an error on is reported with a warning. It is written as
+skipped once the run goes on to a sequence that it can present or pass through,
+and otherwise the next run tries it again.
 
-A review that ends with an error can leave an output that is well-formed but
-holds only the sequences written so far. Discard it, or compare its sequence
-count with the input's before relying on it.
-
-After `X`, the closing message says where the review stopped:
+After accepting the sequence above and pressing `X` on the next flagged one, the
+closing message says how far the output has come:
 
 ```
-Reviewed 5 sequence(s): 2 not flagged, 0 confirmed, 0 changed, 0 skipped, 3 copied after exit.
-Stopped at sequence 3 of 5. To continue, review reviewed.xml and start at sequence 3.
+This run: 2 passed over, 1 accepted (1 changed).
+reviewed.xml is incomplete: it holds 3 of 5 sequences, and 2 are left.
+Run the same command again to continue.
 ```
 
-To continue, review that output file, pass the number as `--start-at`, and name
-another new output file:
+Running the same command again continues the review:
 
-```bash
-crf review --input reviewed.xml --output reviewed-2.xml --model pos-model.crf --start-at 3
+```
+Continuing at sequence 4 of 5.
 ```
 
-Sequences before the start are written as stored, which keeps the corrections
-from the first run. The number counts skipped sequences too, and a number beyond
-the last sequence is an error.
+As with `annotate`, the position is a count, so keep each output with the input
+it came from. A run that was killed continues the same way.
+
+A different model or threshold on a later run changes what is written only for
+the sequences that the output does not hold yet, but it still applies to the
+whole input. The header counts are worked out again, so with a higher threshold,
+sequences that an earlier run passed over can become flagged and count as
+accepted. Every stored sequence is also checked against the new model, and one
+that it splits differently stops the run, even if the output already holds it. A
+complete output does not change, so reviewing it again needs a new output file.
 
 The model's tokenizer must split each sequence into its stored tokens, or the
-stored tags cannot be scored. When any sequence splits differently, `crf review`
-stops before writing anything and asks you to retokenize the file. Run
-`crf retokenize` first, run it until it reports that the output is complete, and
-review that output. A stopped run leaves only part of the file, and a review of it
-covers only that part without saying so. Retokenizing cannot restore spacing
-the file never stored, so when the message says a sequence has no text between its
-tokens, check how the file was produced.
+stored tags cannot be scored. Every sequence is checked before anything is
+written, and the first one that splits differently stops the run:
+
+```
+crf review: The model splits the stored sequence `123 Main St` into other tokens, first at token 2. Stored: `Main St`. Model: `Main`. Retokenize the file first.
+```
+
+Run `crf retokenize` first, run it until it reports that the output is complete,
+and review that output. A stopped run leaves only part of the file, and a review
+of it covers only that part without saying so. Retokenizing cannot restore
+spacing the file never stored, so when the message says a sequence has no text
+between its tokens, check how the file was produced.
 
 The choice of model decides what the review finds. A model trained on the file
 under review has learned that file's mistakes, and can give a wrong tag a high
@@ -430,9 +448,8 @@ The header is for people reading the file, and training ignores it.
 `crf` does not write one, so add it by hand after a session. It goes directly
 after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`.
 The `retokenize`, `review`, and `revisit` commands stop with an error if they
-find a header anywhere else, or a second one. `retokenize` and `revisit` check the
-header when they create their output, so a run that continues an output does not
-check it again:
+find a header anywhere else, or a second one. They check the header when they
+create their output, so a run that continues an output does not check it again:
 
 ```xml
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">

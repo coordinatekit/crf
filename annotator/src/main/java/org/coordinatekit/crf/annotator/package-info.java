@@ -14,28 +14,31 @@
  * limitations under the License.
  */
 /**
- * Interactive annotation: the public tagging contract and the orchestrators that drive it.
+ * Interactive annotation: the public tagging contract and the session that drives it.
  *
  * <p>
  * The contract is {@link org.coordinatekit.crf.annotator.TaggingInterface}, which shows one state
  * of an {@link org.coordinatekit.crf.annotator.AnnotatorSequence} and returns one
- * {@link org.coordinatekit.crf.annotator.TaggingAction}. The orchestrators apply each action and
- * keep the tags and the undo history, so an implementation holds neither.
+ * {@link org.coordinatekit.crf.annotator.TaggingAction}. The session applies each action and keeps
+ * the tags and the undo history, so an implementation holds neither.
  *
  * <p>
- * Two orchestrators tie the I/O surface from {@code core} (tokenization, the training data format
- * interfaces) to the {@link org.coordinatekit.crf.annotator.TaggingInterface} presentation
- * contract. The {@link org.coordinatekit.crf.annotator.TrainingDataReviewer} rewrites training data
- * into a new file, correcting labels that a model disagrees with. The
- * {@link org.coordinatekit.crf.annotator.AnnotationSession} presents the entries of an input file
- * that a rule selects, and continues an unfinished output. It is run through
- * {@link org.coordinatekit.crf.annotator.AnnotationSessionRunner}, with an
+ * The {@link org.coordinatekit.crf.annotator.AnnotationSession} ties the I/O surface from
+ * {@code core} (tokenization, the training data format interfaces) to that contract. It presents
+ * the entries of an input file that a rule selects, and continues an unfinished output. It is run
+ * through {@link org.coordinatekit.crf.annotator.AnnotationSessionRunner}, with an
  * {@link org.coordinatekit.crf.annotator.AnnotationSessionConfiguration} that names the files and
- * their formats. With {@link org.coordinatekit.crf.annotator.EntryFilters#all EntryFilters.all} and
- * a reader that returns each line as an untagged entry, a session tags raw text. With the
- * {@link org.coordinatekit.crf.annotator.EntryFilters#misaligned EntryFilters.misaligned} rule, a
- * session brings stored sequences in line with a tokenizer. The default presentation implementation
- * is {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
+ * their formats.
+ *
+ * <p>
+ * The rule decides what a session is for. With
+ * {@link org.coordinatekit.crf.annotator.EntryFilters#all EntryFilters.all} and a reader that
+ * returns each line as an untagged entry, a session tags raw text. With the
+ * {@link org.coordinatekit.crf.annotator.EntryFilters#misaligned EntryFilters.misaligned} rule, it
+ * brings stored sequences in line with a tokenizer. With the
+ * {@link org.coordinatekit.crf.annotator.EntryFilters#doubtful EntryFilters.doubtful} rule, it
+ * corrects stored tags that a model finds unlikely. The default presentation implementation is
+ * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
  * JLine terminal and lives in the {@code terminal} subpackage.
  */
 @NullMarked

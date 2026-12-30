@@ -15,7 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
-import org.coordinatekit.crf.core.PositionedToken;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.tokensOf;
+
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
@@ -45,10 +46,9 @@ import java.util.SortedSet;
  * too.
  *
  * <p>
- * {@link #builder(TaggedTokenization)} and {@link #builder(TaggedTokenization, TagProvider)} start
- * from a tagger's output, and {@link #builder(Tokenization, TagProvider)} starts from untagged
- * tokens. The first offers each token the tags the tagger scored, and the other two offer every tag
- * of the tag provider. Any of them can begin from tags chosen earlier through
+ * {@link #builder(TaggedTokenization, TagProvider)} starts from a tagger's output, and
+ * {@link #builder(Tokenization, TagProvider)} starts from untagged tokens. Both offer every tag of
+ * the tag provider. Either can begin from tags chosen earlier through
  * {@link Builder#initialTags(List) initialTags}, for example to review stored training data.
  *
  * <pre>
@@ -70,7 +70,6 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
      * @param <T> the tag type
      */
     public static final class Builder<T extends Comparable<T>> {
-        private final @Nullable Double addedTagScore;
         private final List<T> defaultInitialTags;
         private @Nullable List<Set<Feature>> features;
         private @Nullable List<T> initialTags;
@@ -87,15 +86,13 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                 Tokenization tokenization,
                 @Nullable TaggedTokenization<T> taggedTokenization,
                 List<Map<T, @Nullable Double>> scoreMaps,
-                List<T> defaultInitialTags,
-                @Nullable Double addedTagScore
+                List<T> defaultInitialTags
         ) {
-            this.addedTagScore = addedTagScore;
             this.defaultInitialTags = defaultInitialTags;
             this.scoreMaps = scoreMaps;
             this.taggedTokenization = taggedTokenization;
             this.tokenization = tokenization;
-            this.tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
+            this.tokens = tokensOf(tokenization.sequence());
         }
 
         /**
@@ -120,7 +117,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                 T initialTag = defaultInitialTags.get(index);
                 if (initialTags != null) {
                     initialTag = initialTags.get(index);
-                    scoreMap.putIfAbsent(initialTag, addedTagScore);
+                    scoreMap.putIfAbsent(initialTag, null);
                 }
                 annotatorTokens.add(
                         new AnnotatorToken<>(
@@ -165,8 +162,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
          *
          * <p>
          * When unset, tokens start from the tagger's top tags or from {@link TagProvider#startingTag()}. A
-         * tag that is not among a token's choices is added to them. It has a score of {@code 0.0} for a
-         * builder from {@link AnnotatorSequence#builder(TaggedTokenization)}, and no score otherwise.
+         * tag that is not among a token's choices is added to them with no score.
          *
          * @param initialTags the starting tag for each token
          * @return this builder
@@ -267,34 +263,6 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
     }
 
     /**
-     * Returns a builder that starts from a tagger's output.
-     *
-     * <p>
-     * Each token starts from its {@link TaggedPositionedToken#tag() top tag}, and its
-     * {@link TaggedPositionedToken#tagScores() tag scores} become its choices. The tagging also
-     * supplies the {@link #surface() surface} and backs {@link #probabilityOf(List)}.
-     *
-     * @param taggedTokenization the tagger's output for the sequence
-     * @param <T> the tag type
-     * @return a new builder
-     * @throws NullPointerException if {@code taggedTokenization} is {@code null}
-     */
-    public static <T extends Comparable<T>> Builder<T> builder(TaggedTokenization<T> taggedTokenization) {
-        Objects.requireNonNull(taggedTokenization, "taggedTokenization must not be null");
-        List<Map<T, @Nullable Double>> scoreMaps = new ArrayList<>();
-        List<T> topTags = new ArrayList<>();
-        for (TaggedPositionedToken<T> token : taggedTokenization.taggedSequence()) {
-            Map<T, @Nullable Double> scoreMap = new LinkedHashMap<>();
-            for (TagScore<T> tagScore : token.tagScores()) {
-                scoreMap.put(tagScore.tag(), tagScore.score());
-            }
-            scoreMaps.add(scoreMap);
-            topTags.add(token.tag());
-        }
-        return new Builder<>(taggedTokenization.tokenization(), taggedTokenization, scoreMaps, topTags, 0.0);
-    }
-
-    /**
      * Returns a builder that starts from a tagger's output and offers every tag of the tag provider.
      *
      * <p>
@@ -337,7 +305,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             scoreMaps.add(scoreMap);
             topTags.add(topTag);
         }
-        return new Builder<>(taggedTokenization.tokenization(), taggedTokenization, scoreMaps, topTags, null);
+        return new Builder<>(taggedTokenization.tokenization(), taggedTokenization, scoreMaps, topTags);
     }
 
     /**
@@ -363,8 +331,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                 tokenization,
                 null,
                 Collections.nCopies(tokenCount, unscored),
-                Collections.nCopies(tokenCount, tagProvider.startingTag()),
-                null
+                Collections.nCopies(tokenCount, tagProvider.startingTag())
         );
     }
 

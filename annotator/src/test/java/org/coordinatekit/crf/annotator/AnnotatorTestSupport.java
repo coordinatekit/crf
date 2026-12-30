@@ -247,13 +247,6 @@ public final class AnnotatorTestSupport {
         }
     }
 
-    /**
-     * Malformed XML whose unterminated {@code xmlns:crf="unclosed} attribute makes parsing fail with an
-     * {@code XMLStreamException} regardless of the root element name, for exercising the parse-failure
-     * path.
-     */
-    public static final String MALFORMED_XML = "<crf:Collection xmlns:crf=\"unclosed";
-
     public static final TagProvider<String> TAG_PROVIDER = new StringTagProvider(Set.of("DT", "NN", "VB"), "NN");
 
     private AnnotatorTestSupport() {}
@@ -282,15 +275,6 @@ public final class AnnotatorTestSupport {
         return ansi.substring(0, ansi.indexOf('X'));
     }
 
-    /**
-     * Returns a {@link DumbTerminal} that writes to the caller-supplied {@code output}, so tests can
-     * read back what the reviewer rendered (summaries, warnings). Like {@link #interactiveTerminal} it
-     * carries the {@code "ansi"} type, so it passes the interactive-terminal precondition.
-     */
-    public static Terminal capturingTerminal(ByteArrayOutputStream output) throws IOException {
-        return new DumbTerminal("test", "ansi", new ByteArrayInputStream(new byte[0]), output, StandardCharsets.UTF_8);
-    }
-
     /** Renders each entry of an XML file as its kind and surface, in document order. */
     public static List<String> describe(Path file) throws IOException {
         return describe(file, new XmlTrainingData<>(TAG_PROVIDER));
@@ -317,8 +301,7 @@ public final class AnnotatorTestSupport {
     /**
      * Returns a {@link DumbTerminal} carrying the {@code "ansi"} type and the given scripted input.
      * Despite the {@code DumbTerminal} implementation class, the {@code "ansi"} type <em>passes</em>
-     * the interactive-terminal precondition, so this is the terminal the happy-path tests run against.
-     * Contrast {@link #nonInteractiveTerminal()}.
+     * the interactive-terminal precondition. Contrast {@link #nonInteractiveTerminal()}.
      */
     public static DumbTerminal interactiveTerminal(String scriptedInput) throws IOException {
         return new DumbTerminal(
@@ -332,8 +315,7 @@ public final class AnnotatorTestSupport {
 
     /**
      * Returns a {@link DumbTerminal} carrying the {@link Terminal#TYPE_DUMB} type, which <em>fails</em>
-     * the interactive-terminal precondition. This is the terminal the {@code run__dumbTerminalRejected}
-     * tests run against. Contrast {@link #interactiveTerminal(String)}.
+     * the interactive-terminal precondition. Contrast {@link #interactiveTerminal(String)}.
      */
     public static DumbTerminal nonInteractiveTerminal() throws IOException {
         return new DumbTerminal(
@@ -346,7 +328,7 @@ public final class AnnotatorTestSupport {
     }
 
     /**
-     * Presents {@code sequence} through {@code taggingInterface} as the orchestrators do, applying each
+     * Presents {@code sequence} through {@code taggingInterface} as a session does, applying each
      * action until the sequence is finished.
      */
     public static <T extends Comparable<T>> Answer<T> presentToDecision(
@@ -370,12 +352,6 @@ public final class AnnotatorTestSupport {
      */
     public static DumbTerminal quietTerminal() throws IOException {
         return interactiveTerminal("");
-    }
-
-    public static List<TrainingSequence<String>> readLines(Path file) throws IOException {
-        try (Stream<TrainingSequence<String>> stream = new LineTrainingData().readSequences(file)) {
-            return stream.toList();
-        }
     }
 
     public static List<TrainingSequence<String>> readOutput(Path outputFile) throws IOException {
@@ -518,36 +494,6 @@ public final class AnnotatorTestSupport {
         try (TrainingEntryWriter<String> writer = xml.appendingWriter(file)) {
             for (TrainingEntry<String> entry : entries) {
                 writer.write(entry);
-            }
-        }
-        return file;
-    }
-
-    @SafeVarargs
-    public static Path writeInput(Path directory, TrainingSequence<String>... sequences) throws IOException {
-        return writeSequences(directory.resolve("input.xml"), sequences);
-    }
-
-    @SafeVarargs
-    public static Path writeLines(Path file, TrainingSequence<String>... sequences) throws IOException {
-        try (TrainingEntryWriter<String> writer = new LineTrainingData().appendingWriter(file)) {
-            for (TrainingSequence<String> sequence : sequences) {
-                writer.write(tagged(sequence));
-            }
-        }
-        return file;
-    }
-
-    @SafeVarargs
-    public static Path writeSequences(Path file, TrainingSequence<String>... sequences) throws IOException {
-        return writeSequences(file, List.of(sequences));
-    }
-
-    public static Path writeSequences(Path file, List<TrainingSequence<String>> sequences) throws IOException {
-        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
-        try (TrainingEntryWriter<String> writer = xml.appendingWriter(file)) {
-            for (TrainingSequence<String> sequence : sequences) {
-                writer.write(tagged(sequence));
             }
         }
         return file;
