@@ -70,7 +70,8 @@ public final class EntryFilters {
      * <p>
      * An untagged entry has no stored tokens, so the rule passes over it without calling the tokenizer.
      * The rule catches nothing: an exception from the tokenizer or the strategy propagates, and the
-     * session decides by its type whether to skip the sequence or to end.
+     * session decides by its type whether to skip the sequence or to end. The session also fails a
+     * selected sequence whose text the tokenizer does not keep.
      *
      * @param tokenizer splits each tagged entry's text
      * @param strategy compares the stored tokens with the new ones

@@ -297,8 +297,8 @@ public final class AnnotatorTestSupport {
 
     /**
      * Asserts that {@code output} carries exactly one untokenizable warning for {@code sequenceNumber},
-     * with the flow-specific {@code verbPhrase} ("was skipped" for annotate, "was copied through
-     * unchanged" for review) and the tokenizer's {@code reasonFragment}.
+     * with the {@code verbPhrase} that says what happened to it, such as "was skipped", and the
+     * tokenizer's {@code reasonFragment}.
      */
     public static void assertUntokenizableWarning(
             String output,

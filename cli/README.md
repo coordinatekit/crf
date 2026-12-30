@@ -144,15 +144,17 @@ On each sequence, `A` writes the new tokens with the tags on screen. `S` writes
 it as skipped, a `<crf:SkippedSequence>` element that holds its text and no
 tags, so the stored tags are dropped from the output and remain only in the
 input. A sequence that cannot be prepared, such as one that the tokenizer
-rejects, is reported with a warning. It is written as skipped once the run goes
-on to a sequence that it can present or pass through. If there is none, the
-output stays incomplete and the next run tries the sequence again.
+rejects or whose text it does not keep unchanged, is reported with a warning. It
+is written as skipped once the run goes on to a sequence that it can present or
+pass through. If there is none, the output stays incomplete and the next run
+tries the sequence again.
 
 Running the same command again continues a run that you stopped with `X` or that
 was killed. The command continues by counting the entries in the output, so keep
 each output with the input it came from, and do not add or remove sequences in
 that input or change the tokenizer between runs. The output is incomplete until
-the closing message says otherwise.
+the closing message says otherwise. If you change the tokenizer again after a run
+has finished, pass the finished output as the input and name a new output file.
 
 ```bash
 crf retokenize --input labeled.xml --output retokenized.xml

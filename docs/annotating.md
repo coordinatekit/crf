@@ -386,7 +386,9 @@ the last sequence is an error.
 The model's tokenizer must split each sequence into its stored tokens, or the
 stored tags cannot be scored. When any sequence splits differently, `crf review`
 stops before writing anything and asks you to retokenize the file. Run
-`crf retokenize` first and review its output. Retokenizing cannot restore spacing
+`crf retokenize` first, run it until it reports that the output is complete, and
+review that output. A stopped run leaves only part of the file, and a review of it
+covers only that part without saying so. Retokenizing cannot restore spacing
 the file never stored, so when the message says a sequence has no text between its
 tokens, check how the file was produced.
 

@@ -39,8 +39,8 @@ directly if the `crf` command doesn't fit.
 
 `Annotator.builder()`, `TrainingDataReviewer.builder()`, and
 `AnnotationSessionConfiguration.builder()` have no default format, so an
-embedding application supplies one. When one object handles both reading and
-writing, as `XmlTrainingData` does, pass it to `trainingData`:
+embedding application supplies one. The first two take one object that handles
+both reading and writing, as `XmlTrainingData` does, through `trainingData`:
 
 ```java
 Annotator<String> annotator = Annotator.<String>builder()
@@ -52,10 +52,11 @@ Annotator<String> annotator = Annotator.<String>builder()
         .build();
 ```
 
-An annotation session names a format for each of its files, so it can read one
-format and write another. The `crf retokenize` command runs such a session over
-the sequences that the tokenizer now splits differently. Here `lineFormat` stands
-for an application's own `TrainingDataReader`, and the output is XML:
+A session configuration takes a format beside each file instead, so an
+annotation session can read one format and write another. The `crf retokenize`
+command runs such a session over the sequences that the tokenizer now splits
+differently. Here `lineFormat` stands for an application's own
+`TrainingDataReader`, and the output is XML:
 
 ```java
 AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfiguration.<String>builder()
@@ -140,6 +141,10 @@ The sequence screen accepts a single key plus `<enter>`:
 In a label review, `S` writes the sequence as stored, and `X` writes it and every
 later sequence as stored.
 
+In an annotation session, such as `retokenize`, `S` writes the text as a skipped
+entry without its tags, and the next run does not present it again. The stored
+tags remain only in the input.
+
 The edit screen accepts:
 
 - `<number>` — select that tag.
@@ -152,6 +157,10 @@ tokenization already appears in the output, compared by content fingerprint of
 the token list. A `Resumed: skipped K of N input lines already present in output.`
 message is printed at session start (or after the input is exhausted if no
 sequence remained to present).
+
+An annotation session does not match by content. It continues by position,
+counting the entries already in the output, so keep each output with the input it
+came from and leave that input's sequences as they are between runs.
 
 **Pick a tokenizer up front and keep it stable for the lifetime of an output
 file.** If you change tokenizers between sessions, previously-tagged sequences
