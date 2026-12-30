@@ -566,6 +566,44 @@ class TaggingViewModelsTest {
         assertEquals(parameters.expectedText(), viewModel.totalLikelihoodText());
     }
 
+    @Test
+    void showsControlCharactersInTokensAsSpaces() {
+        // ARRANGE //
+        List<String> tokens = List.of("a\nb", "c\u001b[31md");
+        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(tokenization(tokens), TAG_PROVIDER)
+                .features(tokens.stream().map(token -> Set.of(createFeature("WORD_" + token))).toList())
+                .build();
+
+        // ACT //
+        TaggingViewModel viewModel = sequenceViewModel(
+                sequence,
+                ONE_SEQUENCE_PROGRESS,
+                FeatureView.KEY,
+                TAG_PROVIDER,
+                new DefaultFeatureFormat(),
+                0.80,
+                null,
+                null
+        );
+        List<String> tokenLines = Stream.of(0, 1)
+                .map(
+                        position -> tagScreen(sequence, ONE_SEQUENCE_PROGRESS, position, TAG_PROVIDER, null).viewModel()
+                                .tokenLine()
+                )
+                .toList();
+
+        // ASSERT //
+        List<String> expectedTokens = List.of("a b", "c [31md");
+        assertEquals(expectedTokens, viewModel.tokenRows().stream().map(TaggingViewModel.TokenRow::token).toList());
+        assertNotNull(viewModel.featureRows());
+        assertEquals(expectedTokens, viewModel.featureRows().stream().map(TaggingViewModel.FeatureRow::token).toList());
+        assertEquals(
+                List.of("WORD_a b", "WORD_c [31md"),
+                viewModel.featureRows().stream().map(TaggingViewModel.FeatureRow::featuresText).toList()
+        );
+        assertEquals(List.of("Token 1 of 2: a b", "Token 2 of 2: c [31md"), tokenLines);
+    }
+
     private static AnnotatorSequence<String> storedTagSequence(Map<String, Double> scores, String storedTag) {
         TaggedSequence<String> tagged = new TaggedSequence<>(List.of("jumps"), List.of(Set.of()), List.of(scores));
         return AnnotatorSequence.builder(tagging(tagged), TAG_PROVIDER).initialTags(List.of(storedTag)).build();

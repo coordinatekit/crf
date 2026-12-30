@@ -101,7 +101,8 @@ final class TaggingViewModels {
      * {@value TerminalDisplay#NULL_VALUE_PLACEHOLDER} placeholder when the set is empty. Each feature
      * is rendered through {@code featureFormat} first, then the rendered strings are sorted — sorting
      * the rendered text rather than the features preserves the historical lexicographic display order,
-     * which {@link Feature#compareTo(Feature)} would not (it orders by offset first).
+     * which {@link Feature#compareTo(Feature)} would not (it orders by offset first). A feature can
+     * contain its token, so the result passes through {@link #replaceControlCharacters(String)}.
      *
      * @param features the features to format
      * @param featureFormat the format rendering each feature to its displayed string
@@ -111,7 +112,9 @@ final class TaggingViewModels {
         if (features.isEmpty()) {
             return NULL_VALUE_PLACEHOLDER;
         }
-        return features.stream().map(featureFormat::render).sorted().collect(Collectors.joining(FEATURE_SEPARATOR));
+        return replaceControlCharacters(
+                features.stream().map(featureFormat::render).sorted().collect(Collectors.joining(FEATURE_SEPARATOR))
+        );
     }
 
     /**
@@ -155,6 +158,17 @@ final class TaggingViewModels {
         }
         return featureKeys.isEmpty() ? List.of(ACTION_KEY_LINE)
                 : List.of(ACTION_KEY_LINE, String.join(KEY_SEPARATOR, featureKeys));
+    }
+
+    /**
+     * Returns {@code text} with each line break, tab, or other control character shown as one space.
+     * The pair {@code \r\n} is one line break.
+     *
+     * @param text the text to display
+     * @return the text, safe to print on one line
+     */
+    private static String replaceControlCharacters(String text) {
+        return text.replaceAll("\\R|\\p{Cc}", " ");
     }
 
     /**
@@ -229,7 +243,7 @@ final class TaggingViewModels {
             tokenRows.add(
                     new TaggingViewModel.TokenRow(
                             String.valueOf(index + 1),
-                            token.token(),
+                            replaceControlCharacters(token.token()),
                             tagToString(tagProvider, currentTag),
                             formatWithOriginal(current, token.initialConfidence(), changed),
                             lowConfidence,
@@ -246,7 +260,7 @@ final class TaggingViewModels {
                 featureRows.add(
                         new TaggingViewModel.FeatureRow(
                                 String.valueOf(index + 1),
-                                token.token(),
+                                replaceControlCharacters(token.token()),
                                 formatFeatures(displayedFeatures(token, effectiveView), featureFormat)
                         )
                 );
@@ -301,15 +315,14 @@ final class TaggingViewModels {
 
     /**
      * Returns the line shown below the header: the sequence's {@link AnnotatorSequence#surface()
-     * surface}, with each line break, tab, or other control character shown as one space. The pair
-     * {@code \r\n} is one line break.
+     * surface}, passed through {@link #replaceControlCharacters(String)}.
      *
      * @param sequence the sequence to describe
      * @param <T> the tag type
      * @return the surface line
      */
     private static <T extends Comparable<T>> String surfaceLine(AnnotatorSequence<T> sequence) {
-        return sequence.surface().replaceAll("\\R|\\p{Cc}", " ");
+        return replaceControlCharacters(sequence.surface());
     }
 
     /**
@@ -350,7 +363,7 @@ final class TaggingViewModels {
     ) {
         AnnotatorToken<T> token = sequence.tokens().get(position);
         String tokenLine = "Token " + formatCount(position + 1) + " of " + formatCount(sequence.tokens().size()) + ": "
-                + token.token();
+                + replaceControlCharacters(token.token());
         List<T> matches = search == null ? List.of() : search.matches();
         boolean filtered = !matches.isEmpty();
         String noticeLine = null;
