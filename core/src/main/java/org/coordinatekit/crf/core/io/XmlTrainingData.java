@@ -44,18 +44,14 @@ import javax.xml.transform.stream.StreamSource;
 import javax.xml.validation.Schema;
 import javax.xml.validation.SchemaFactory;
 import javax.xml.validation.Validator;
-import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.CharConversionException;
-import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.SequenceInputStream;
 import java.io.UncheckedIOException;
 import java.io.UnsupportedEncodingException;
-import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -245,14 +241,6 @@ public class XmlTrainingData<T extends Comparable<T>>
             // Warnings do not render a document invalid and are intentionally ignored.
         }
     }
-
-    /**
-     * What reading a document from start to end found.
-     *
-     * @param wholeEntries the number of entries whose end tag was reached
-     * @param damage the failure that stopped the reading, or {@code null} if the document is complete
-     */
-    private record DocumentScan(int wholeEntries, @Nullable XMLStreamException damage) {}
 
     /**
      * An iterator that lazily parses training entries from an XML stream.
@@ -498,47 +486,6 @@ public class XmlTrainingData<T extends Comparable<T>>
     }
 
     /**
-     * The first bytes of a stream, up to a fixed length.
-     */
-    private static final class LengthLimitedInputStream extends FilterInputStream {
-        private long remaining;
-
-        LengthLimitedInputStream(InputStream input, long length) {
-            super(input);
-            this.remaining = length;
-        }
-
-        @Override
-        public int available() throws IOException {
-            return (int) Math.min(super.available(), remaining);
-        }
-
-        @Override
-        public int read() throws IOException {
-            if (remaining <= 0) {
-                return -1;
-            }
-            int next = super.read();
-            if (next >= 0) {
-                remaining--;
-            }
-            return next;
-        }
-
-        @Override
-        public int read(byte[] buffer, int offset, int length) throws IOException {
-            if (remaining <= 0) {
-                return -1;
-            }
-            int count = super.read(buffer, offset, (int) Math.min(length, remaining));
-            if (count > 0) {
-                remaining -= count;
-            }
-            return count;
-        }
-    }
-
-    /**
      * A {@link TrainingEntryWriter} that writes training entries to an {@link OutputStream}.
      *
      * <p>
@@ -770,9 +717,9 @@ public class XmlTrainingData<T extends Comparable<T>>
     private static final String XML_SCHEMA_NAMESPACE_URI = "http://www.w3.org/2001/XMLSchema";
 
     private final byte[] closeTagBytes;
-    private final byte[] closeTagNeedle;
     private final XmlTrainingDataConfiguration configuration;
     private final byte[] openDocumentBytes;
+    private final XmlRecovery recovery;
     private final TagProvider<T> tagProvider;
     private volatile @Nullable Schema validationSchema;
 
@@ -807,7 +754,7 @@ public class XmlTrainingData<T extends Comparable<T>>
                 + " xmlns:crf=\"" + CRF_SCHEMA_NAMESPACE_URI + "\"" + defaultNamespaceDeclaration + ">\n")
                         .getBytes(StandardCharsets.UTF_8);
         this.closeTagBytes = ("</crf:" + rootElementName + ">\n").getBytes(StandardCharsets.UTF_8);
-        this.closeTagNeedle = ("</crf:" + rootElementName + ">").getBytes(StandardCharsets.UTF_8);
+        this.recovery = new XmlRecovery(rootElementName, openDocumentBytes, closeTagBytes);
     }
 
     /**
@@ -823,29 +770,6 @@ public class XmlTrainingData<T extends Comparable<T>>
     @Deprecated(since = "0.2.0")
     public XmlTrainingData(TagProvider<T> tagProvider, @Nullable String targetNamespace) {
         this(tagProvider, XmlTrainingDataConfiguration.builder().targetNamespace(targetNamespace).build());
-    }
-
-    /**
-     * Translates a reader's failure while checking a file for appending.
-     *
-     * @param path the file being checked, used in the error message
-     * @param exception the reader's failure
-     * @return the exception to throw when the file is malformed
-     * @throws IOException if the file could not be read
-     */
-    private static InvalidTrainingDataException appendFailure(Path path, XMLStreamException exception)
-            throws IOException {
-        IOException inputFailure = nestedInputFailure(exception);
-        if (inputFailure != null) {
-            throw inputFailure;
-        }
-        Location location = exception.getLocation();
-        String linePart = location == null || location.getLineNumber() <= 0 ? ""
-                : " on line " + location.getLineNumber();
-        return new InvalidTrainingDataException(
-                "Cannot append to '" + path + "': malformed XML" + linePart + ".",
-                exception
-        );
     }
 
     /**
@@ -883,7 +807,7 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
 
         try (FileChannel channel = FileChannel.open(output, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            long closeTagOffset = findLastOffset(channel, closeTagNeedle, channel.size());
+            long closeTagOffset = recovery.findRootCloseTag(channel);
             if (closeTagOffset < 0) {
                 throw new InvalidTrainingDataException(
                         "Cannot append to '" + output + "': expected it to end with </crf:"
@@ -901,7 +825,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * @param reader the reader to close
      */
-    private static void closeReader(XMLStreamReader reader) {
+    static void closeReader(XMLStreamReader reader) {
         try {
             reader.close();
         } catch (XMLStreamException e) {
@@ -910,145 +834,6 @@ public class XmlTrainingData<T extends Comparable<T>>
                     new IOException(e)
             );
         }
-    }
-
-    private static byte[] crfCloseTag(String localName) {
-        return ("</crf:" + localName + ">").getBytes(StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Locates where the last close tag of a CRF element ends.
-     *
-     * @param channel the readable file channel to scan
-     * @param localName the local name of the element
-     * @return the byte offset just past the close tag, or {@code -1} if no close tag is found
-     * @throws IOException if reading from the channel fails
-     */
-    private static long findEndOfLast(FileChannel channel, String localName) throws IOException {
-        byte[] closeTag = crfCloseTag(localName);
-        long offset = findLastOffset(channel, closeTag, channel.size());
-        return offset < 0 ? -1 : offset + closeTag.length;
-    }
-
-    /**
-     * Locates where the root's opening tag ends in a file that holds no whole entry or header.
-     *
-     * <p>
-     * The tag is found only as this instance writes it. Cutting a file there must not drop a header, so
-     * a file whose next content could be the start of one is treated as having no such tag.
-     *
-     * @param path the file to read
-     * @return the byte offset just past the root's opening tag, or {@code -1} if the file cannot be cut
-     *         there
-     * @throws IOException if the file cannot be read
-     */
-    private long findEndOfRootTag(Path path) throws IOException {
-        // openDocumentBytes ends with a newline, which a killed run may not have written.
-        byte[] rootTag = Arrays.copyOf(openDocumentBytes, openDocumentBytes.length - 1);
-        byte[] header = ("<crf:" + PROVENANCE_ELEMENT_NAME).getBytes(StandardCharsets.UTF_8);
-        try (InputStream input = new BufferedInputStream(Files.newInputStream(path))) {
-            if (!Arrays.equals(input.readNBytes(rootTag.length), rootTag)) {
-                return -1;
-            }
-            int next = input.read();
-            while (next == ' ' || next == '\t' || next == '\r' || next == '\n') {
-                next = input.read();
-            }
-            int matched = 0;
-            while (matched < header.length && next == header[matched]) {
-                matched++;
-                next = input.read();
-            }
-            boolean startsHeader = matched > 0 && (matched == header.length || next < 0);
-            return startsHeader ? -1 : rootTag.length;
-        }
-    }
-
-    /**
-     * Locates where the last entry, tagged or untagged, starts before an offset.
-     *
-     * @param channel the readable file channel to scan
-     * @param end the byte offset to search up to
-     * @return the byte offset where the entry's opening tag begins, or {@code -1} if there is none
-     * @throws IOException if reading from the channel fails
-     */
-    private static long findLastEntryStart(FileChannel channel, long end) throws IOException {
-        byte[] sequence = ("<crf:" + SEQUENCE_ELEMENT_NAME).getBytes(StandardCharsets.UTF_8);
-        byte[] skippedSequence = ("<crf:" + SKIPPED_SEQUENCE_ELEMENT_NAME).getBytes(StandardCharsets.UTF_8);
-        return Math.max(findLastOffset(channel, sequence, end), findLastOffset(channel, skippedSequence, end));
-    }
-
-    /**
-     * Locates the byte offset of the last occurrence of a byte sequence that ends before an offset.
-     *
-     * <p>
-     * Scans backward from {@code end} in fixed-size chunks so memory usage is bounded regardless of
-     * file size. Chunks overlap by {@code needle.length - 1} bytes so an occurrence straddling a chunk
-     * boundary is still detected.
-     *
-     * @param channel the readable file channel to scan
-     * @param needle the UTF-8 bytes to search for
-     * @param end the byte offset to search up to
-     * @return the byte offset where the occurrence begins, or {@code -1} if there is none
-     * @throws IOException if reading from the channel fails
-     */
-    private static long findLastOffset(FileChannel channel, byte[] needle, long end) throws IOException {
-        final int chunkSize = 8192;
-        final int overlap = needle.length - 1;
-        long chunkEnd = end;
-
-        while (chunkEnd >= needle.length) {
-            long chunkStart = Math.max(0L, chunkEnd - chunkSize);
-            int length = (int) (chunkEnd - chunkStart);
-            ByteBuffer buffer = ByteBuffer.allocate(length);
-            long readPosition = chunkStart;
-            while (buffer.hasRemaining()) {
-                int read = channel.read(buffer, readPosition);
-                if (read < 0) {
-                    break;
-                }
-                readPosition += read;
-            }
-            byte[] bytes = buffer.array();
-            for (int i = length - needle.length; i >= 0; i--) {
-                boolean matched = true;
-                for (int j = 0; j < needle.length; j++) {
-                    if (bytes[i + j] != needle[j]) {
-                        matched = false;
-                        break;
-                    }
-                }
-                if (matched) {
-                    return chunkStart + i;
-                }
-            }
-            if (chunkStart == 0) {
-                break;
-            }
-            chunkEnd = chunkStart + overlap;
-        }
-        return -1;
-    }
-
-    /**
-     * Chooses where to cut an unfinished file: after the last whole entry, else after the header, else
-     * after the root's opening tag.
-     *
-     * @param path the file being recovered
-     * @param channel a readable channel on the same file
-     * @return the number of bytes to keep, or {@code -1} if there is nowhere to cut
-     * @throws IOException if the file cannot be read
-     */
-    private long findRecoveryOffset(Path path, FileChannel channel) throws IOException {
-        long entryEnd = Math.max(
-                findEndOfLast(channel, SEQUENCE_ELEMENT_NAME),
-                findEndOfLast(channel, SKIPPED_SEQUENCE_ELEMENT_NAME)
-        );
-        if (entryEnd >= 0) {
-            return entryEnd;
-        }
-        long headerEnd = findEndOfLast(channel, PROVENANCE_ELEMENT_NAME);
-        return headerEnd >= 0 ? headerEnd : findEndOfRootTag(path);
     }
 
     /**
@@ -1210,12 +995,7 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
     }
 
-    private static boolean holdsSecondEntryStart(FileChannel channel, long from) throws IOException {
-        long last = findLastEntryStart(channel, channel.size());
-        return last >= from && findLastEntryStart(channel, last) >= from;
-    }
-
-    private static boolean isAbsentOrEmpty(Path path) throws IOException {
+    static boolean isAbsentOrEmpty(Path path) throws IOException {
         return !Files.exists(path) || Files.size(path) == 0;
     }
 
@@ -1283,7 +1063,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      * @param exception the reader's failure
      * @return the I/O failure, or {@code null} if the document itself is at fault
      */
-    private static @Nullable IOException nestedInputFailure(XMLStreamException exception) {
+    static @Nullable IOException nestedInputFailure(XMLStreamException exception) {
         Throwable nested = exception.getNestedException();
         if (nested instanceof IOException failure && !(failure instanceof CharConversionException)
                 && !(failure instanceof UnsupportedEncodingException)) {
@@ -1313,7 +1093,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * @return a hardened StAX input factory
      */
-    private static XMLInputFactory newHardenedInputFactory() {
+    static XMLInputFactory newHardenedInputFactory() {
         XMLInputFactory factory = XMLInputFactory.newInstance();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
@@ -1579,87 +1359,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      */
     @Override
     public void recover(Path output) throws IOException {
-        if (isAbsentOrEmpty(output)) {
-            return;
-        }
-        validateAppendable(output, configuration.rootElementName());
-
-        DocumentScan found;
-        try (InputStream input = Files.newInputStream(output)) {
-            found = scanDocument(input);
-        }
-        XMLStreamException damage = found.damage();
-        if (damage == null) {
-            return;
-        }
-
-        ByteArrayOutputStream ending = new ByteArrayOutputStream();
-        ending.write('\n');
-        ending.write(closeTagBytes);
-        try (FileChannel channel = FileChannel.open(output, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            long length = findRecoveryOffset(output, channel);
-            // A killed run leaves no root close tag past the cut, and at most one partly written entry.
-            if (length < 0 || findLastOffset(channel, closeTagNeedle, channel.size()) >= length
-                    || holdsSecondEntryStart(channel, length)) {
-                throw appendFailure(output, damage);
-            }
-            // Read what the file would become before changing it. The count catches a whole entry past
-            // the cut that is written in a form the search does not know, such as <crf:SkippedSequence/>.
-            try (InputStream completed = new SequenceInputStream(
-                    new LengthLimitedInputStream(Files.newInputStream(output), length),
-                    new ByteArrayInputStream(ending.toByteArray())
-            )) {
-                DocumentScan recovered = scanDocument(completed);
-                if (recovered.damage() != null || recovered.wholeEntries() < found.wholeEntries()) {
-                    throw appendFailure(output, damage);
-                }
-            }
-            // A kill between these two steps leaves a file that can be recovered again.
-            channel.truncate(length);
-            ByteBuffer buffer = ByteBuffer.wrap(ending.toByteArray());
-            while (buffer.hasRemaining()) {
-                channel.write(buffer, length + buffer.position());
-            }
-        }
-    }
-
-    /**
-     * Reads a whole document, counting its entries, to find out whether it is complete.
-     *
-     * @param input the document
-     * @return the whole entries read, and the failure that stopped the reading if there was one
-     * @throws IOException if the document cannot be read
-     */
-    private static DocumentScan scanDocument(InputStream input) throws IOException {
-        int depth = 0;
-        int wholeEntries = 0;
-        try {
-            XMLStreamReader reader = newHardenedInputFactory().createXMLStreamReader(input);
-            try {
-                while (reader.hasNext()) {
-                    int event = reader.next();
-                    if (event == XMLStreamConstants.START_ELEMENT) {
-                        depth++;
-                    } else if (event == XMLStreamConstants.END_ELEMENT) {
-                        String localName = reader.getLocalName();
-                        if (depth == 2 && (SEQUENCE_ELEMENT_NAME.equals(localName)
-                                || SKIPPED_SEQUENCE_ELEMENT_NAME.equals(localName))) {
-                            wholeEntries++;
-                        }
-                        depth--;
-                    }
-                }
-            } finally {
-                closeReader(reader);
-            }
-        } catch (XMLStreamException e) {
-            IOException inputFailure = nestedInputFailure(e);
-            if (inputFailure != null) {
-                throw inputFailure;
-            }
-            return new DocumentScan(wholeEntries, e);
-        }
-        return new DocumentScan(wholeEntries, null);
+        recovery.recover(output);
     }
 
     private TrainingEntryWriter<T> startDocument(OutputStream output, byte[] prolog) throws IOException {
@@ -1716,70 +1416,6 @@ public class XmlTrainingData<T extends Comparable<T>>
             throw new UncheckedIOException("Could not read the training data: " + e.getMessage(), e);
         }
         errorHandler.throwIfInvalid();
-    }
-
-    /**
-     * Validates that the file's first start element matches the configured root local name in the CRF
-     * schema namespace.
-     *
-     * <p>
-     * Content past the first start element is not inspected, so a file whose tail is missing or
-     * truncated passes. {@link #recover(Path)} checks the rest.
-     *
-     * <p>
-     * The file is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>} declaration
-     * is rejected before any DTD-based XXE or entity-expansion ("billion laughs") attack can resolve.
-     *
-     * @param path the file path to validate, also used in error messages
-     * @param rootElementName the expected root element local name
-     * @throws IOException if the file cannot be read
-     * @throws InvalidTrainingDataException if the file is malformed before reaching a start element,
-     *         carries a DOCTYPE declaration, contains no start element, or has an unexpected root
-     *         element
-     */
-    private static void validateAppendable(Path path, String rootElementName) throws IOException {
-        XMLInputFactory factory = newHardenedInputFactory();
-        try (InputStream input = Files.newInputStream(path)) {
-            XMLStreamReader reader;
-            try {
-                reader = factory.createXMLStreamReader(input);
-            } catch (XMLStreamException e) {
-                throw appendFailure(path, e);
-            }
-            try {
-                while (reader.hasNext()) {
-                    int event = reader.next();
-                    if (event == XMLStreamConstants.DTD) {
-                        throw new InvalidTrainingDataException(
-                                "Cannot append to '" + path + "': DOCTYPE declarations are not allowed."
-                        );
-                    }
-                    if (event == XMLStreamConstants.START_ELEMENT) {
-                        String namespace = reader.getNamespaceURI();
-                        String localName = reader.getLocalName();
-                        if (!CRF_SCHEMA_NAMESPACE_URI.equals(namespace) || !rootElementName.equals(localName)) {
-                            String namespacePart = (namespace == null || namespace.isEmpty()) ? ""
-                                    : "{" + namespace + "}";
-                            throw new InvalidTrainingDataException(
-                                    "Cannot append to '" + path + "': expected root <crf:" + rootElementName
-                                            + "> in namespace '" + CRF_SCHEMA_NAMESPACE_URI + "' but found <"
-                                            + namespacePart + localName + ">."
-                            );
-                        }
-                        return;
-                    }
-                }
-                throw new InvalidTrainingDataException("Cannot append to '" + path + "': no root element found.");
-            } catch (XMLStreamException e) {
-                throw appendFailure(path, e);
-            } finally {
-                try {
-                    reader.close();
-                } catch (XMLStreamException ignored) {
-                    // Close failures during validation are not actionable.
-                }
-            }
-        }
     }
 
     /**
