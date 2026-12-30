@@ -26,12 +26,12 @@ import static org.coordinatekit.crf.annotator.TaggingAction.accept;
 import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
 import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.annotator.TaggingAction.undo;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.ACTION_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.BOTH_ALL_VIEW_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.BOTH_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.BOTH_KEY_VIEW_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_ONLY_VIEW_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.VERBOSE_ONLY_VIEW_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.ACTION_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_ALL_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -571,25 +571,25 @@ class TerminalTaggingInterfaceTest {
                         "F_with_key_and_verbose_features",
                         () -> featureAnnotatorSequence(true, true),
                         "F\nA\n",
-                        BOTH_KEY_VIEW_KEY_LINE
+                        BOTH_KEY_VIEW
                 ),
                 new KeyLineParameters(
                         "FA_with_key_and_verbose_features",
                         () -> featureAnnotatorSequence(true, true),
                         "FA\nA\n",
-                        BOTH_ALL_VIEW_KEY_LINE
+                        BOTH_ALL_VIEW
                 ),
                 new KeyLineParameters(
                         "F_with_key_features_only",
                         () -> featureAnnotatorSequence(true, false),
                         "F\nA\n",
-                        KEY_ONLY_VIEW_KEY_LINE
+                        KEY_ONLY_KEY_VIEW
                 ),
                 new KeyLineParameters(
                         "FA_with_verbose_features_only",
                         () -> featureAnnotatorSequence(false, true),
                         "FA\nA\n",
-                        VERBOSE_ONLY_VIEW_KEY_LINE
+                        VERBOSE_ONLY_ALL_VIEW
                 )
         );
     }
@@ -647,7 +647,7 @@ class TerminalTaggingInterfaceTest {
         // ASSERT //
         String output = AttributedString.stripAnsi(interaction.output()).replace("\r", "");
         assertTrue(
-                output.contains(BOTH_KEY_LINE + "\n> "),
+                output.contains(BOTH_NONE_VIEW + "\n> "),
                 "expected the prompt directly below the sequence screen's keys"
         );
         assertTrue(output.contains(EDIT_PROMPT + "\n> "), "expected the prompt directly below the edit screen");

@@ -45,14 +45,14 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.sequenceWith;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.withCurrentTags;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.ACTION_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.BOTH_ALL_VIEW_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.BOTH_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.BOTH_KEY_VIEW_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_ONLY_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_ONLY_VIEW_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.VERBOSE_ONLY_KEY_LINE;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.VERBOSE_ONLY_VIEW_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.ACTION_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_ALL_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_NONE_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.editScreen;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenceViewModel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -222,43 +222,43 @@ class TaggingViewModelsTest {
                         "key_only",
                         FeatureAvailability.KEY_ONLY,
                         FeatureView.NONE,
-                        List.of(ACTION_KEY_LINE, KEY_ONLY_KEY_LINE)
+                        List.of(ACTION_KEY_LINE, KEY_ONLY_NONE_VIEW)
                 ),
                 new KeyLinesParameters(
                         "key_only_in_key_view",
                         FeatureAvailability.KEY_ONLY,
                         FeatureView.KEY,
-                        List.of(ACTION_KEY_LINE, KEY_ONLY_VIEW_KEY_LINE)
+                        List.of(ACTION_KEY_LINE, KEY_ONLY_KEY_VIEW)
                 ),
                 new KeyLinesParameters(
                         "verbose_only",
                         FeatureAvailability.VERBOSE_ONLY,
                         FeatureView.NONE,
-                        List.of(ACTION_KEY_LINE, VERBOSE_ONLY_KEY_LINE)
+                        List.of(ACTION_KEY_LINE, VERBOSE_ONLY_NONE_VIEW)
                 ),
                 new KeyLinesParameters(
                         "verbose_only_in_all_view",
                         FeatureAvailability.VERBOSE_ONLY,
                         FeatureView.ALL,
-                        List.of(ACTION_KEY_LINE, VERBOSE_ONLY_VIEW_KEY_LINE)
+                        List.of(ACTION_KEY_LINE, VERBOSE_ONLY_ALL_VIEW)
                 ),
                 new KeyLinesParameters(
                         "key_and_verbose",
                         FeatureAvailability.BOTH,
                         FeatureView.NONE,
-                        List.of(ACTION_KEY_LINE, BOTH_KEY_LINE)
+                        List.of(ACTION_KEY_LINE, BOTH_NONE_VIEW)
                 ),
                 new KeyLinesParameters(
                         "key_and_verbose_in_key_view",
                         FeatureAvailability.BOTH,
                         FeatureView.KEY,
-                        List.of(ACTION_KEY_LINE, BOTH_KEY_VIEW_KEY_LINE)
+                        List.of(ACTION_KEY_LINE, BOTH_KEY_VIEW)
                 ),
                 new KeyLinesParameters(
                         "key_and_verbose_in_all_view",
                         FeatureAvailability.BOTH,
                         FeatureView.ALL,
-                        List.of(ACTION_KEY_LINE, BOTH_ALL_VIEW_KEY_LINE)
+                        List.of(ACTION_KEY_LINE, BOTH_ALL_VIEW)
                 )
         );
     }

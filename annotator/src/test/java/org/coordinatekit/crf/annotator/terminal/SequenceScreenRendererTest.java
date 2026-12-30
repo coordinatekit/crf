@@ -108,6 +108,39 @@ class SequenceScreenRendererTest {
                                 FA hide features"""
                 ),
                 new AppendToParameters(
+                        "feature_table_without_total_likelihood",
+                        new TaggingViewModel(
+                                "Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)",
+                                "A cat",
+                                List.of(
+                                        new TaggingViewModel.TokenRow("1", "A", "Unknown", "—", false, null),
+                                        new TaggingViewModel.TokenRow("2", "cat", "Unknown", "—", false, null)
+                                ),
+                                List.of(
+                                        new TaggingViewModel.FeatureRow("1", "A", "—"),
+                                        new TaggingViewModel.FeatureRow("2", "cat", "—")
+                                ),
+                                null,
+                                List.of(actionKeys, "F hide features")
+                        ),
+                        """
+                                Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+                                A cat
+
+                                ##  Token  Tag      Confidence
+                                --  -----  -------  ----------
+                                1   A      Unknown  —
+                                2   cat    Unknown  —
+
+                                ##  Token  Features
+                                --  -----  --------
+                                1   A      —
+                                2   cat    —
+
+                                A accept   # change tag   S skip   U undo   X exit
+                                F hide features"""
+                ),
+                new AppendToParameters(
                         "no_model_suggestions_or_features",
                         new TaggingViewModel(
                                 "Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)",
