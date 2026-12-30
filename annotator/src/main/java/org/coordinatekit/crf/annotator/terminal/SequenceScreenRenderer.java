@@ -26,9 +26,9 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.TOTAL_LIK
 
 /**
  * Lays out a {@link TaggingViewModel} into a JLine {@link AttributedStringBuilder}: the header, the
- * surface line when there is one, the token table (low-confidence rows highlighted, with model tag
- * and model confidence columns when any row has a suggestion), an optional wrapping feature table,
- * an optional total-likelihood line, and the footer prompt. This is the only place the sequence
+ * surface line, the token table (low-confidence rows highlighted, with model tag and model
+ * confidence columns when any row has a suggestion), an optional wrapping feature table, an
+ * optional total-likelihood line, and the footer prompt. This is the only place the sequence
  * screen's styling and {@link TerminalTable} assembly live; all the content it lays out is
  * pre-derived on the view model.
  */
@@ -60,11 +60,8 @@ final class SequenceScreenRenderer {
     void appendTo(AttributedStringBuilder builder, TaggingViewModel viewModel, int terminalWidth) {
         builder.append(viewModel.headerLine());
         builder.append(System.lineSeparator());
-        String surfaceLine = viewModel.surfaceLine();
-        if (surfaceLine != null) {
-            builder.append(surfaceLine);
-            builder.append(System.lineSeparator());
-        }
+        builder.append(viewModel.surfaceLine());
+        builder.append(System.lineSeparator());
 
         TerminalTable.Builder tokenTable = TerminalTable.builder()
                 .column(NUMBER_COLUMN)

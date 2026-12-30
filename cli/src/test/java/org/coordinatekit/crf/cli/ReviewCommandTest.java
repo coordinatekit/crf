@@ -15,108 +15,93 @@
  */
 package org.coordinatekit.crf.cli;
 
+import static org.coordinatekit.crf.cli.TestCrfTagger.scoring;
+import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
+import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import org.coordinatekit.crf.annotator.ReviewConfiguration;
+import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.stream.Stream;
 
-import picocli.CommandLine;
-
 /**
- * Tests the {@code review} subcommand's argument handling: the standard flags are parsed into a
- * {@link ReviewConfiguration} via the {@link ReviewCommand#configuration()} seam, and the arguments
- * only {@code review} rejects exit {@code 2}. The exit codes shared with the other subcommands are
- * covered by {@link CommandExecutionTestSupport}; the terminal wiring and the fresh-pass
- * precondition are covered by {@code ReviewRunnerTest} in the annotator module.
+ * Runs the {@link SessionCommandTestSupport} contract for the {@code review} subcommand, whose
+ * sessions present the sequences whose stored tags the model finds unlikely. Each presented entry
+ * of the input is stored with the tag {@code NN}, which the default tagger scores {@code 0.5}. The
+ * passed-over entry has no tags, so it is passed over whatever a tagger scores.
  */
-class ReviewCommandTest extends CommandExecutionTestSupport {
-    private static List<String> append(List<String> arguments, String... more) {
-        return Stream.concat(arguments.stream(), Stream.of(more)).toList();
+class ReviewCommandTest extends SessionCommandTestSupport {
+    private static final TrainingEntry<String> PASSED_OVER = untagged("Side entrance");
+
+    @Override
+    String commandName() {
+        return "review";
     }
 
     @Test
-    void configuration__defaults(@TempDir Path tempDirectory) {
-        // ACT //
-        ReviewConfiguration configuration = parse(requiredArguments(tempDirectory));
-
-        // ASSERT //
-        assertEquals(tempDirectory.resolve("in.xml"), configuration.input());
-        assertEquals(tempDirectory.resolve("model.bin"), configuration.model());
-        assertEquals(tempDirectory.resolve("out.xml"), configuration.output());
-        assertEquals(ReviewConfiguration.DEFAULT_START_AT, configuration.startAt());
-        assertEquals(ReviewConfiguration.DEFAULT_THRESHOLD, configuration.threshold());
-    }
-
-    @Test
-    void configuration__longAndShortFlagsParseIdentically(@TempDir Path tempDirectory) {
+    void execute__mismatchReportsOneLine(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
-        String input = tempDirectory.resolve("in.xml").toString();
-        String output = tempDirectory.resolve("out.xml").toString();
-        String model = tempDirectory.resolve("model.bin").toString();
+        // The model splits on whitespace, so it splits the one stored token in two.
+        Path input = tempDirectory.resolve("in.xml");
+        Files.writeString(
+                input,
+                document(tempDirectory, List.of(tagged(TrainingSequence.ofSegments(List.of(token("NN", "123 Main"))))))
+        );
+        Path output = tempDirectory.resolve("out.xml");
+        terminal.script("");
 
         // ACT //
-        ReviewConfiguration longConfiguration = parse(
-                "--input",
-                input,
-                "--output",
-                output,
-                "--model",
-                model,
-                "--threshold",
-                "0.5"
-        );
-        ReviewConfiguration shortConfiguration = parse("-i", input, "-o", output, "-m", model, "-t", "0.5");
+        int exitCode = runCommand(servicesBuilder(), "-i", input.toString(), "-o", output.toString());
 
         // ASSERT //
-        assertEquals(longConfiguration.input(), shortConfiguration.input());
-        assertEquals(longConfiguration.model(), shortConfiguration.model());
-        assertEquals(longConfiguration.output(), shortConfiguration.output());
-        assertEquals(longConfiguration.threshold(), shortConfiguration.threshold());
+        assertEquals(1, exitCode);
+        assertEquals(
+                List.of(
+                        "crf review: The model splits the stored sequence `123 Main` into other tokens, first at"
+                                + " token 1. Stored: `123 Main`. Model: `123`. Retokenize the file first."
+                ),
+                standardErrorLines()
+        );
+        assertFalse(Files.exists(output), "a mismatch leaves no output");
     }
 
     @Test
-    void configuration__startAt(@TempDir Path tempDirectory) {
+    void execute__passesOverSequencesThatTheModelIsConfidentOf(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path input = tempDirectory.resolve("in.xml");
+        Files.writeString(input, document(tempDirectory, List.of(stored("123", "Main"))));
+        Path output = tempDirectory.resolve("out.xml");
+        terminal.script("");
+
         // ACT //
-        ReviewConfiguration configuration = parse(requiredArguments(tempDirectory, "--start-at", "1001"));
-
-        // ASSERT //
-        assertEquals(1001, configuration.startAt());
-    }
-
-    record ThresholdAcceptedParameters(String name, String threshold, double expected) {}
-
-    static Stream<ThresholdAcceptedParameters> configuration__thresholdBoundariesAccepted() {
-        return Stream.of(
-                new ThresholdAcceptedParameters("lower_bound", "0.0", 0.0),
-                new ThresholdAcceptedParameters("upper_bound", "1.0", 1.0)
-        );
-    }
-
-    @MethodSource
-    @ParameterizedTest
-    void configuration__thresholdBoundariesAccepted(
-            ThresholdAcceptedParameters parameters,
-            @TempDir Path tempDirectory
-    ) {
-        // ACT //
-        ReviewConfiguration configuration = parse(
-                requiredArguments(tempDirectory, "--threshold", parameters.threshold())
+        int exitCode = runCommand(
+                servicesBuilder().taggerLoader(TestCrfTaggerLoader.returning(scoring(0.95))),
+                "-i",
+                input.toString(),
+                "-o",
+                output.toString()
         );
 
         // ASSERT //
-        assertEquals(parameters.expected(), configuration.threshold(), "inclusive boundary must be accepted");
+        assertEquals(0, exitCode);
+        assertEquals(Files.readString(input), Files.readString(output));
+        assertFalse(terminal.output().contains("Sequence 1 of 1"), "a confident sequence is not presented");
     }
 
     static Stream<ExitTwoParameters> execute__rejectsBadReviewArguments() {
-        List<String> required = List.of("--input", "input", "--output", "output.xml", "--model", "model");
         return Stream.of(
                 new ExitTwoParameters(
                         "missing_model",
@@ -124,24 +109,9 @@ class ReviewCommandTest extends CommandExecutionTestSupport {
                         List.of("Missing required option: '--model=<model>'")
                 ),
                 new ExitTwoParameters(
-                        "start_at_zero",
-                        append(required, "--start-at", "0"),
-                        List.of("--start-at must be at least 1, got: 0")
-                ),
-                new ExitTwoParameters(
-                        "start_at_negative",
-                        append(required, "--start-at", "-1"),
-                        List.of("--start-at must be at least 1, got: -1")
-                ),
-                new ExitTwoParameters(
-                        "start_at_with_group_separator",
-                        append(required, "--start-at", "1,001"),
-                        List.of("Invalid value for option '--start-at': '1,001' is not an int")
-                ),
-                new ExitTwoParameters(
-                        "start_at_not_a_number",
-                        append(required, "--start-at", "abc"),
-                        List.of("Invalid value for option '--start-at': 'abc' is not an int")
+                        "start_at",
+                        List.of("--input", "input", "--output", "output.xml", "--model", "model", "--start-at", "2"),
+                        List.of("Unknown options: '--start-at', '2'")
                 )
         );
     }
@@ -153,33 +123,66 @@ class ReviewCommandTest extends CommandExecutionTestSupport {
         assertExitsTwo(parameters.expectedErrorSubstrings(), parameters.arguments().toArray(String[]::new));
     }
 
+    record ThresholdSelectionParameters(String name, List<String> thresholdArguments, boolean expectPresented) {}
+
+    static Stream<ThresholdSelectionParameters> execute__thresholdDecidesWhatIsPresented() {
+        return Stream.of(
+                new ThresholdSelectionParameters("score_below_given_threshold", List.of("-t", "0.90"), true),
+                new ThresholdSelectionParameters("score_above_default_threshold", List.of(), false)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void execute__thresholdDecidesWhatIsPresented(ThresholdSelectionParameters parameters, @TempDir Path tempDirectory)
+            throws IOException {
+        // ARRANGE //
+        Path input = tempDirectory.resolve("in.xml");
+        Files.writeString(input, document(tempDirectory, List.of(stored("123", "Main"))));
+        List<String> arguments = Stream
+                .concat(
+                        Stream.of("-i", input.toString(), "-o", tempDirectory.resolve("out.xml").toString()),
+                        parameters.thresholdArguments().stream()
+                )
+                .toList();
+        terminal.script("X\n");
+
+        // ACT //
+        int exitCode = runCommand(
+                servicesBuilder().taggerLoader(TestCrfTaggerLoader.returning(scoring(0.85))),
+                arguments.toArray(String[]::new)
+        );
+
+        // ASSERT //
+        assertEquals(0, exitCode);
+        assertEquals(
+                parameters.expectPresented(),
+                terminal.output().contains("Sequence 1 of 1"),
+                "presentation mismatch; output was: " + terminal.output()
+        );
+    }
+
+    @Override
+    List<TrainingEntry<String>> inputEntries() {
+        return List.of(PASSED_OVER, stored("123", "Main"), stored("N/A", "unit"));
+    }
+
     @Override
     Callable<Integer> newCommand(ResolvedServices.Builder servicesBuilder) {
         return new ReviewCommand(servicesBuilder);
     }
 
-    private static ReviewConfiguration parse(String... arguments) {
-        ReviewCommand command = new ReviewCommand(ResolvedServices.builder());
-        new CommandLine(command).parseArgs(arguments);
-        return command.configuration();
-    }
-
-    private static String[] requiredArguments(Path directory, String... more) {
-        return append(
-                List.of(
-                        "--input",
-                        directory.resolve("in.xml").toString(),
-                        "--output",
-                        directory.resolve("out.xml").toString(),
-                        "--model",
-                        directory.resolve("model.bin").toString()
-                ),
-                more
-        ).toArray(String[]::new);
+    @Override
+    List<TrainingEntry<String>> passedOverEntries() {
+        return List.of(PASSED_OVER);
     }
 
     @Override
     boolean requiresModel() {
         return true;
+    }
+
+    private static TrainingEntry<String> stored(String first, String second) {
+        return tagged(TrainingSequence.ofSegments(List.of(token("NN", first), excluded(" "), token("NN", second))));
     }
 }

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
@@ -50,6 +51,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -76,6 +78,11 @@ import picocli.CommandLine.Model.CommandSpec;
  * command therefore writes the same entries for those two, for the same answers.
  *
  * <p>
+ * A command that {@link #requiresModel requires a model} is given one by {@link #runCommand} and
+ * {@code parse} when the arguments name none, and {@link #servicesBuilder} registers a loader whose
+ * tagger scores every token {@code NN} at {@code 0.5}.
+ *
+ * <p>
  * The input is an XML training-data file with a provenance header, and the output carries that
  * header over. A command whose input is in another format overrides {@link #writeInput} and
  * {@link #keepsProvenance}.
@@ -98,6 +105,9 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
 
     private final StringWriter commandError = new StringWriter();
 
+    @TempDir
+    Path modelDirectory;
+
     @RegisterExtension
     final ScriptedTerminal terminal = new ScriptedTerminal();
 
@@ -105,8 +115,18 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         return tagged(TrainingSequence.ofSegments(List.of(token(firstTag, "123"), excluded(" "), token("NN", "Main"))));
     }
 
-    /** Returns the name of the subcommand under test, such as {@code revisit}. */
-    abstract String commandName();
+    /** Returns a model file that exists, whose content no loader of these tests reads. */
+    private String defaultModel() {
+        Path model = modelDirectory.resolve("default-model.bin");
+        try {
+            if (Files.notExists(model)) {
+                Files.createFile(model);
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+        return model.toString();
+    }
 
     /**
      * Returns the text of a training-data file with {@code entries}, under the provenance header when
@@ -289,6 +309,8 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
             MissingFeatureExtractorParameters parameters,
             @TempDir Path tempDirectory
     ) throws IOException {
+        assumeTrue(parameters.withModel() || !requiresModel(), "this command cannot run without a model");
+
         // ARRANGE //
         Path input = writeInput(tempDirectory);
         ResolvedServices.Builder servicesBuilder = servicesBuilder()
@@ -315,6 +337,11 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
                 terminal.output().contains("no FullFeatureExtractor is registered"),
                 "warning mismatch; output was: " + terminal.output()
         );
+        assertEquals(
+                parameters.expectWarning(),
+                terminal.output().contains("--feature-configuration"),
+                "the warning should name the flag that fixes it; output was: " + terminal.output()
+        );
     }
 
     @Test
@@ -332,7 +359,7 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         // ACT //
         int exitCode = ResolvedServicesTest.withoutTaggerLoaderService(
                 () -> runCommand(
-                        servicesBuilder(),
+                        plainServicesBuilder(),
                         "-i",
                         input.toString(),
                         "-o",
@@ -459,7 +486,7 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
     void execute__startupFailureReportsOneLine() {
         // ACT //
         int exitCode = runCommand(
-                servicesBuilder(),
+                plainServicesBuilder(),
                 "-i",
                 "in.xml",
                 "-o",
@@ -515,12 +542,7 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         // ACT & ASSERT //
         assertExitsTwo(
                 List.of("threshold must be in [0.0, 1.0], got: NaN"),
-                "--input",
-                "input",
-                "--output",
-                "output.xml",
-                "--threshold",
-                "NaN"
+                withRequiredModel("model", "--input", "input", "--output", "output.xml", "--threshold", "NaN")
         );
     }
 
@@ -585,7 +607,7 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
 
     private CommandSpec parse(String... arguments) {
         CommandLine commandLine = new CommandLine(newCommand(ResolvedServices.builder()));
-        commandLine.parseArgs(arguments);
+        commandLine.parseArgs(withModelWhenNoneIsGiven("model", arguments));
         return commandLine.getCommandSpec();
     }
 
@@ -597,7 +619,7 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         // ASSERT //
         assertEquals(Path.of("in.xml"), value(command, "--input"));
         assertEquals(Path.of("out.xml"), value(command, "--output"));
-        assertNull(value(command, "--model"));
+        assertEquals(requiresModel() ? Path.of("model") : null, value(command, "--model"));
         assertEquals(0.80, value(command, "--threshold"));
     }
 
@@ -627,37 +649,39 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         return List.of(TAGGED);
     }
 
+    /** Returns a services builder with no tagger loader set, so that loader resolution runs. */
+    static ResolvedServices.Builder plainServicesBuilder() {
+        return ResolvedServices.builder().tagProvider(TAG_PROVIDER).tokenizer(new WhitespaceTokenizer());
+    }
+
     /** Runs the subcommand under test with {@code arguments} and returns the exit code. */
     int runCommand(ResolvedServices.Builder servicesBuilder, String... arguments) {
         CommandLine commandLine = CrfLauncher.commandLine(servicesBuilder);
         commandLine.setErr(new PrintWriter(commandError, true));
         List<String> allArguments = new ArrayList<>(List.of(commandName()));
-        allArguments.addAll(List.of(arguments));
+        allArguments.addAll(List.of(withModelWhenNoneIsGiven(defaultModel(), arguments)));
         return commandLine.execute(allArguments.toArray(String[]::new));
     }
 
-    static ResolvedServices.Builder servicesBuilder() {
-        return ResolvedServices.builder().tagProvider(TAG_PROVIDER).tokenizer(new WhitespaceTokenizer());
-    }
-
-    @Override
-    String startupFailurePrefix() {
-        // The command stands alone in the shared cases, so it has no "crf" in front of its name.
-        return commandName() + ": ";
+    ResolvedServices.Builder servicesBuilder() {
+        ResolvedServices.Builder servicesBuilder = plainServicesBuilder();
+        if (requiresModel()) {
+            servicesBuilder.taggerLoader(TestCrfTaggerLoader.returning(scoring(0.5)));
+        }
+        return servicesBuilder;
     }
 
     private int totalSequences() {
         return inputEntries().size();
     }
 
-    @Override
-    String unreadableInputMessage(Path input) {
-        return commandName() + ": The input " + input
-                + (Files.isDirectory(input) ? " is a directory." : " does not exist.");
-    }
-
     private static @Nullable Object value(CommandSpec command, String option) {
         return command.findOption(option).getValue();
+    }
+
+    private String[] withModelWhenNoneIsGiven(String model, String... arguments) {
+        List<String> given = List.of(arguments);
+        return given.contains("-m") || given.contains("--model") ? arguments : withRequiredModel(model, arguments);
     }
 
     private static void writeEntries(TrainingEntryWriter<String> writer, List<TrainingEntry<String>> entries)

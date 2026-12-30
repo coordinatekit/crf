@@ -38,7 +38,8 @@ bin/crf retokenize --input training.xml --output retokenized.xml
 ```
 
 `review` walks an existing XML training-data file, presents the sequences whose
-stored tags a model considers unlikely, and writes a corrected file:
+stored tags a model considers unlikely, and writes a corrected file. The same
+command continues a run that stopped partway:
 
 ```
 bin/crf review --input training.xml --output reviewed.xml --model model.crf

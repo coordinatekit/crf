@@ -75,11 +75,11 @@ Training data is read lazily. The `XmlTrainingData.readEntries` and `readSequenc
 
 ### Runners and application components
 
-The `AnnotationSessionRunner.run` and `ReviewRunner.run` methods print an expected failure to standard error and return `1`. Any other exception propagates.
+The `AnnotationSessionRunner.run` method prints an expected failure to standard error and returns `1`. Any other exception propagates.
 
 Components supplied by the application, such as a `Tokenizer` or a `FeatureExtractor`, can throw exceptions of their own. The library does not translate them, except for an `IllegalArgumentException` from a `FeatureExtractorFactory`, which becomes a `FeatureConfigurationException` that names the feature extractor's type. A component can implement `CrfInputException` or `CrfConfigurationException` on its own unchecked exceptions, and code that tests for the markers, including the runners, then reports them as expected failures.
 
-An input failure from a `Tokenizer` or a `CrfTagger` does not end an annotation session, such as an `annotate` or `retokenize` run. The session skips the sequence with a warning. It does the same for an unexpected exception from either component, and logs its stack trace. The same failure from a `CrfTagger` fails a `TrainingDataReviewer` review before anything is written, because a sequence the tagger rejects has no scores. The review throws `RejectedSequenceException`, which quotes the tagger's reason. An input failure from writing the output, such as a sequence that holds a character XML does not allow, does end a session. A configuration failure ends the run.
+An input failure from a `Tokenizer` or a `CrfTagger` does not end an annotation session, such as an `annotate` or `retokenize` run. The session skips the sequence with a warning. It does the same for an unexpected exception from either component, and logs its stack trace. An input failure from writing the output, such as a sequence that holds a character XML does not allow, does end a session. A configuration failure ends the run.
 
 The Javadoc for each method lists the exceptions it throws.
 

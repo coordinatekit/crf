@@ -61,7 +61,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                null,
+                "the surface",
                 List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 parameters.featureRows(),
                 null,
@@ -128,7 +128,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The jumps",
-                null,
+                "the surface",
                 parameters.tokenRows(),
                 null,
                 null,
@@ -139,10 +139,10 @@ class SequenceScreenRendererTest {
         String output = render(viewModel);
 
         // ASSERT //
-        // Lines 0 and 2 are the sequence header and the dash underline.
+        // Lines 0, 1, and 3 are the sequence header, the surface line, and the dash underline.
         List<String> lines = AttributedString.stripAnsi(output).lines().map(String::stripTrailing).toList();
-        assertEquals(parameters.expectedHeader(), lines.get(1));
-        assertEquals(parameters.expectedRows(), lines.subList(3, 5));
+        assertEquals(parameters.expectedHeader(), lines.get(2));
+        assertEquals(parameters.expectedRows(), lines.subList(4, 6));
     }
 
     @Test
@@ -150,7 +150,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                null,
+                "the surface",
                 List.of(
                         new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
                         new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
@@ -188,7 +188,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                null,
+                "the surface",
                 List.of(
                         new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
                         new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
@@ -209,13 +209,12 @@ class SequenceScreenRendererTest {
         );
     }
 
-    record SurfaceLineParameters(String name, @Nullable String surfaceLine, List<String> expectedLinesBelowHeader) {}
+    record SurfaceLineParameters(String name, String surfaceLine, List<String> expectedLinesBelowHeader) {}
 
     static Stream<SurfaceLineParameters> appendTo__surfaceLine() {
         String columns = "##  Token  Tag  Confidence";
         String longSurface = "123 Main Street, ".repeat(10).strip();
         return Stream.of(
-                new SurfaceLineParameters("omitted_when_null", null, List.of(columns)),
                 new SurfaceLineParameters("printed_below_the_header", "$5", List.of("$5", columns)),
                 new SurfaceLineParameters(
                         "printed_in_full_past_the_terminal_width",
@@ -267,7 +266,7 @@ class SequenceScreenRendererTest {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
                 "Sequence 1 of 1: The fox",
-                null,
+                "the surface",
                 List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 null,
                 parameters.totalLikelihoodText(),

@@ -16,55 +16,44 @@
 package org.coordinatekit.crf.cli;
 
 import org.coordinatekit.crf.annotator.AnnotationSession;
-import org.coordinatekit.crf.annotator.ReviewRunner;
 import org.coordinatekit.crf.annotator.TaggingInterface;
-import org.coordinatekit.crf.annotator.TrainingDataReviewer;
 import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
 import org.coordinatekit.crf.core.CrfException;
 import org.coordinatekit.crf.core.TagProvider;
-import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.feature.configuration.AssembledFeatureExtractors;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfiguration;
-import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.jline.terminal.Terminal;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * Turns a resolved {@link ResolvedServices} set into what a command runs: the
- * {@link AnnotationSession.Builder} of a command that runs a session, or the runner factory that
- * assembles a {@link TrainingDataReviewer}.
+ * Turns a resolved {@link ResolvedServices} set into the {@link AnnotationSession.Builder} of a
+ * command.
  *
  * <p>
- * A session command resolves its services itself and loads the model inside its session factory,
- * after the files pass their checks. The reviewer factory resolves the services and loads the model
- * eagerly, when the factory is requested, so a missing tag provider or an unreadable model fails
- * with a {@link CrfStartupException} before the runner opens a terminal. The returned factory only
- * assembles the terminal-bound objects when the runner invokes it.
+ * A command resolves its services itself and loads the model inside its session factory, after the
+ * files pass their checks.
  *
  * <p>
- * The resolved services are untyped (see {@link ResolvedServices}). The reviewer factory therefore
- * assembles with a raw builder and unchecked casts, while {@link #sessionBuilder sessionBuilder}
- * takes the tag provider as a typed argument and needs neither. There is no separate coherence
- * check because none is needed: the resolved full feature extractor and tag provider are shared
- * into both the tagger and the verbose view, so their feature and tag types agree by construction.
- * The key feature extractor feeds the key view only, where its feature type is display-only: a
- * mismatch could at worst render features wrongly, never throw. The only residual risk is a
- * non-conformant {@link org.coordinatekit.crf.core.tag.CrfTaggerLoader} that ignores those
- * arguments instead of building the tagger over them.
+ * The resolved services are untyped (see {@link ResolvedServices}), so {@link #sessionBuilder
+ * sessionBuilder} takes the tag provider as a typed argument and needs no raw types. There is no
+ * separate coherence check because none is needed: the resolved full feature extractor and tag
+ * provider are shared into both the tagger and the verbose view, so their feature and tag types
+ * agree by construction. The key feature extractor feeds the key view only, where its feature type
+ * is display-only: a mismatch could at worst render features wrongly, never throw. The only
+ * residual risk is a non-conformant {@link org.coordinatekit.crf.core.tag.CrfTaggerLoader} that
+ * ignores those arguments instead of building the tagger over them.
  *
  * <p>
- * The {@code crf} command stores training data as XML only, so the reviewer's builder and the
- * output of every session command are given an {@link XmlTrainingData}. The raw text that
- * {@code annotate} takes as input is read by {@link PlainTextReader}.
+ * The {@code crf} command stores training data as XML only, so the output of every command is given
+ * an {@link org.coordinatekit.crf.core.io.XmlTrainingData}. The raw text that {@code annotate}
+ * takes as input is read by {@link PlainTextReader}.
  */
 @NullMarked
 final class ResolvedServicesFactory {
@@ -129,7 +118,7 @@ final class ResolvedServicesFactory {
      * Rejects a file named on the command line that is missing, unreadable, or a directory, so a
      * mistyped path fails before anything is loaded.
      *
-     * @param description what the file is, such as {@code "input file"}
+     * @param description what the file is, such as {@code "model file"}
      * @param file the file to check, or {@code null} when the option was not given
      * @throws CrfStartupException if {@code file} cannot be read as a file
      */
@@ -141,8 +130,8 @@ final class ResolvedServicesFactory {
 
     /**
      * Returns a session builder with everything set but the rule, which is all that differs between
-     * session commands. When a model was loaded without its full feature extractor, a warning is
-     * written to {@code terminal} first.
+     * commands. When a model was loaded without its full feature extractor, a warning is written to
+     * {@code terminal} first.
      *
      * @param resolvedServices the resolved set of services
      * @param tagProvider the tag provider of {@code resolvedServices}, with its type captured
@@ -160,101 +149,19 @@ final class ResolvedServicesFactory {
             double threshold
     ) {
         warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
+        TaggingInterface<T> taggingInterface = TerminalTaggingInterface.<T>builder()
+                .tagProvider(tagProvider)
+                .terminal(terminal)
+                .threshold(threshold)
+                .featureFormat(resolvedServices.featureFormat())
+                .build();
         return AnnotationSession.<T>builder()
                 .tagProvider(tagProvider)
                 .tokenizer(resolvedServices.tokenizer())
                 .tagger(tagger)
-                .taggingInterface(taggingInterface(tagProvider, resolvedServices.featureFormat(), terminal, threshold))
+                .taggingInterface(taggingInterface)
                 .featureExtractor(resolvedServices.keyFeatureExtractor())
                 .verboseFeatureExtractor(resolvedServices.fullFeatureExtractor());
-    }
-
-    // Generic so that a caller's TagProvider<?> is captured, which needs no raw types.
-    private static <T extends Comparable<T>> TaggingInterface<T> taggingInterface(
-            TagProvider<T> tagProvider,
-            FeatureFormat featureFormat,
-            Terminal terminal,
-            double threshold
-    ) {
-        return TerminalTaggingInterface.<T>builder()
-                .tagProvider(tagProvider)
-                .terminal(terminal)
-                .threshold(threshold)
-                .featureFormat(featureFormat)
-                .build();
-    }
-
-    // The production path: builds the terminal-bound tagging interface, then delegates the extractor
-    // routing to the package-private seam below. The one threshold goes to both the interface and the
-    // training data reviewer, so a highlighted row is what explains why a sequence was flagged.
-    private static TrainingDataReviewer<?> trainingDataReviewer(
-            ResolvedServices resolvedServices,
-            CrfTagger<?> tagger,
-            Terminal terminal,
-            double threshold
-    ) {
-        warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        return trainingDataReviewer(
-                resolvedServices,
-                tagger,
-                terminal,
-                threshold,
-                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
-        );
-    }
-
-    /**
-     * Assembles a training data reviewer over a supplied tagging interface, routing the key feature
-     * extractor to the key view and the full feature extractor to the verbose view.
-     *
-     * <p>
-     * No tokenizer is set, because the reviewer uses the tagger's.
-     */
-    // The services are discovered independently, so their feature and tag types cannot be proven to
-    // agree at compile time; the builder is driven raw and the result is returned as
-    // TrainingDataReviewer<?>.
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    static TrainingDataReviewer<?> trainingDataReviewer(
-            ResolvedServices resolvedServices,
-            CrfTagger<?> tagger,
-            Terminal terminal,
-            double threshold,
-            TaggingInterface taggingInterface
-    ) {
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        return TrainingDataReviewer.builder()
-                .tagProvider(tagProvider)
-                .trainingData(new XmlTrainingData(tagProvider))
-                .taggingInterface(taggingInterface)
-                .terminal(terminal)
-                .threshold(threshold)
-                .featureExtractor(resolvedServices.keyFeatureExtractor())
-                .verboseFeatureExtractor(resolvedServices.fullFeatureExtractor())
-                .tagger(tagger)
-                .build();
-    }
-
-    /**
-     * Resolves the services, loads the model, and returns a factory that assembles a training data
-     * reviewer on the runner's terminal.
-     *
-     * @param servicesBuilder the builder whose {@link ResolvedServices.Builder#resolve() resolve}
-     *        supplies the services
-     * @param modelPath the model that scores the stored tags
-     * @return a factory for {@link ReviewRunner}
-     * @throws CrfStartupException if the services cannot be resolved or the model is not valid
-     * @throws IOException if reading the model fails
-     */
-    static ReviewRunner.ReviewerFactory trainingDataReviewerFactory(
-            ResolvedServices.Builder servicesBuilder,
-            Path modelPath
-    ) throws IOException {
-        ResolvedServices resolvedServices = servicesBuilder.resolve();
-        CrfTagger<?> tagger = Objects
-                .requireNonNull(resolvedServices.loadTagger(modelPath), "a model path must load a tagger");
-        return (
-                configuration,
-                terminal) -> trainingDataReviewer(resolvedServices, tagger, terminal, configuration.threshold());
     }
 
     /**

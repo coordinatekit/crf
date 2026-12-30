@@ -43,23 +43,25 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.ObjIntConsumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Helpers shared by the orchestrators in this package: {@link AnnotationSession} and
- * {@link TrainingDataReviewer}. The session's files and runner use some of them too.
+ * The stateless helpers of this package, used by {@link AnnotationSession}, its files and runner,
+ * and the exceptions that quote a token.
  *
  * <p>
- * Each method is stateless: it derives its result from its arguments and the files they name, with
- * no dependence on any orchestrator's configuration. Keeping them here lets the orchestrators
- * present, persist, and validate identically. The display-feature projection, the verbose-feature
- * source priority, the surface-preserving segment assembly, the entry count, and the shared builder
- * checks are each defined once.
+ * Each method derives its result from its arguments and the files they name, with no dependence on
+ * a session's configuration.
  */
 @NullMarked
 final class AnnotatorSupport {
+    private static final Pattern LINE_BREAK = Pattern.compile("[\\n\\x0B\\f\\r\\x85\\u2028\\u2029]");
+
     private AnnotatorSupport() {}
 
     /**
@@ -144,23 +146,31 @@ final class AnnotatorSupport {
     }
 
     /**
-     * Returns a copy of a stored sequence with its tags replaced. Its token text and excluded runs are
-     * kept as stored.
+     * Returns a token or a text in backticks, for a message.
      *
-     * @param sequence the stored sequence
-     * @param tags the new tags, one per token in order
-     * @param <T> the tag type
-     * @return the retagged sequence
-     * @throws IllegalArgumentException if {@code tags} does not have one tag per token segment
+     * @param text the text to quote
+     * @return the text in backticks, with each line break written as a {@code \}{@code uXXXX} escape
      */
-    static <T> TrainingSequence<T> replaceTags(TrainingSequence<T> sequence, List<T> tags) {
-        requireTagPerToken(tags.size(), sequence.size());
-        List<TrainingSegment<T>> segments = new ArrayList<>(sequence.segments().size());
-        int tokenIndex = 0;
-        for (TrainingSegment<T> segment : sequence.segments()) {
-            segments.add(segment.kind() == SegmentKind.TOKEN ? token(tags.get(tokenIndex++), segment.text()) : segment);
-        }
-        return TrainingSequence.ofSegments(segments);
+    static String quote(String text) {
+        // Line breaks are escaped, not removed, so that two different tokens never look the same.
+        String escaped = LINE_BREAK.matcher(text)
+                .replaceAll(
+                        match -> Matcher
+                                .quoteReplacement(String.format(Locale.ROOT, "\\u%04X", (int) match.group().charAt(0)))
+                );
+        return "`" + escaped + "`";
+    }
+
+    /**
+     * Returns the token at a position in backticks, as {@link #quote(String)} does, for a message that
+     * compares two tokenizations.
+     *
+     * @param tokens the tokens of one tokenization
+     * @param index the zero-based position of the token
+     * @return the quoted token, or {@code none} when the tokenization ends before {@code index}
+     */
+    static String quoteToken(List<String> tokens, int index) {
+        return index < tokens.size() ? quote(tokens.get(index)) : "none";
     }
 
     /**
@@ -183,18 +193,6 @@ final class AnnotatorSupport {
             throw new IllegalStateException(
                     readerName + " can read provenance, but " + writerName + " cannot write it; pass a method"
                             + " reference such as `format::readEntries` as the reader to drop provenance"
-            );
-        }
-    }
-
-    private static void requireTagPerToken(int tagCount, long tokenSegmentCount) {
-        if (tagCount != tokenSegmentCount) {
-            throw new IllegalArgumentException(
-                    String.format(
-                            "Expected one tag per token segment: got %d tags for %d token segments.",
-                            tagCount,
-                            tokenSegmentCount
-                    )
             );
         }
     }
@@ -262,7 +260,15 @@ final class AnnotatorSupport {
                 .stream()
                 .filter(segment -> segment.kind() == SegmentKind.TOKEN)
                 .count();
-        requireTagPerToken(tags.size(), tokenSegmentCount);
+        if (tags.size() != tokenSegmentCount) {
+            throw new IllegalArgumentException(
+                    String.format(
+                            "Expected one tag per token segment: got %d tags for %d token segments.",
+                            tags.size(),
+                            tokenSegmentCount
+                    )
+            );
+        }
         List<TrainingSegment<T>> segments = new ArrayList<>();
         int tokenIndex = 0;
         for (Segment segment : tokenized.segments()) {

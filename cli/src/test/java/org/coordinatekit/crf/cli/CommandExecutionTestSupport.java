@@ -44,14 +44,12 @@ import picocli.CommandLine;
 /**
  * Shared execution contract for the {@code annotate}, {@code retokenize}, {@code review}, and
  * {@code revisit} subcommands: the exit codes picocli produces for help, a startup failure, a
- * rejected argument list, and the version flag. These cases never touch the concrete configuration
- * type, so they live here once; each command's parsing is tested in its own subclass. Subclasses
- * supply the command under test via {@link #newCommand}, and override {@link #requiresModel} when
- * the command cannot be parsed without {@code --model}. A command that runs a session words its
- * startup failures differently, which {@link #startupFailurePrefix} and
- * {@link #unreadableInputMessage} express. The input and model contents are irrelevant to every
- * case here, so an empty file stands in where a case must pass the file checks, and a neutral
- * literal where the arguments are rejected first.
+ * rejected argument list, and the version flag. These cases never touch a session, so they live
+ * here once; each command's parsing is tested in its own subclass. Subclasses supply the command
+ * under test via {@link #commandName} and {@link #newCommand}, and override {@link #requiresModel}
+ * when the command cannot be parsed without {@code --model}. The input and model contents are
+ * irrelevant to every case here, so an empty file stands in where a case must pass the file checks,
+ * and a neutral literal where the arguments are rejected first.
  */
 abstract class CommandExecutionTestSupport {
     private record Execution(int exitCode, String out, String err) {}
@@ -81,6 +79,9 @@ abstract class CommandExecutionTestSupport {
             assertTrue(message.contains(fragment), "expected message to contain \"" + fragment + "\"; was: " + message);
         }
     }
+
+    /** Returns the name of the subcommand under test, such as {@code revisit}. */
+    abstract String commandName();
 
     private Execution execute(String... arguments) {
         return execute(ResolvedServices.builder(), arguments);
@@ -334,16 +335,18 @@ abstract class CommandExecutionTestSupport {
 
     /** Returns what the command under test puts in front of the message of a startup failure. */
     String startupFailurePrefix() {
-        return "";
+        // The command stands alone in the shared cases, so it has no "crf" in front of its name.
+        return commandName() + ": ";
     }
 
     /** Returns the message that the command under test prints for an input it cannot read. */
     String unreadableInputMessage(Path input) {
-        return "input file does not exist or is not readable: " + input;
+        return commandName() + ": The input " + input
+                + (Files.isDirectory(input) ? " is a directory." : " does not exist.");
     }
 
     /** Returns {@code arguments}, followed by {@code --model model} when the command requires one. */
-    private String[] withRequiredModel(String model, String... arguments) {
+    String[] withRequiredModel(String model, String... arguments) {
         List<String> allArguments = new ArrayList<>(List.of(arguments));
         if (requiresModel()) {
             allArguments.addAll(List.of("--model", model));

@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.quoteToken;
+
 import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 
@@ -22,8 +24,6 @@ import java.io.Serial;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Thrown when an {@link AnnotationSession} finds that its tokenizer and its tagger split the same
@@ -36,7 +36,6 @@ import java.util.regex.Pattern;
  */
 @NullMarked
 public final class TokenizerMismatchException extends RuntimeException implements CrfConfigurationException {
-    private static final Pattern LINE_BREAK = Pattern.compile("[\\n\\x0B\\f\\r\\x85\\u2028\\u2029]");
     @Serial
     private static final long serialVersionUID = 1L;
 
@@ -60,21 +59,8 @@ public final class TokenizerMismatchException extends RuntimeException implement
                         + " Model: %s. Use the tokenizer that the model was trained with.",
                 sequenceNumber,
                 index + 1,
-                quote(tokenizerTokens, index),
-                quote(taggerTokens, index)
+                quoteToken(tokenizerTokens, index),
+                quoteToken(taggerTokens, index)
         );
-    }
-
-    // Line breaks are escaped, not removed, so that two different tokens never look the same.
-    private static String quote(List<String> tokens, int index) {
-        if (index >= tokens.size()) {
-            return "none";
-        }
-        String token = LINE_BREAK.matcher(tokens.get(index))
-                .replaceAll(
-                        match -> Matcher
-                                .quoteReplacement(String.format(Locale.ROOT, "\\u%04X", (int) match.group().charAt(0)))
-                );
-        return "`" + token + "`";
     }
 }

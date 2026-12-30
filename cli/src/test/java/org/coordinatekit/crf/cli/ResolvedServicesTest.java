@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.cli;
 
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import static org.coordinatekit.crf.cli.CommandExecutionTestSupport.assertMessageContains;
 import static org.coordinatekit.crf.cli.TestCrfTagger.taggerOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.core.InputSequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
@@ -76,7 +76,7 @@ class ResolvedServicesTest {
         // ACT //
         CrfStartupException exception = assertThrows(
                 CrfStartupException.class,
-                () -> resolvedServices.loadTagger(model)
+                () -> resolvedServices.loadTagger(resolvedServices.tagProvider(), model)
         );
 
         // ASSERT //
@@ -92,7 +92,7 @@ class ResolvedServicesTest {
         return Stream.of(
                 new LoadFailureParameters(
                         "input_marker",
-                        new ReviewPreconditionException("bad model input"),
+                        new InvalidTrainingDataException("bad model input"),
                         "bad model input"
                 ),
                 new LoadFailureParameters(
@@ -117,7 +117,7 @@ class ResolvedServicesTest {
         // ACT //
         CrfStartupException exception = assertThrows(
                 CrfStartupException.class,
-                () -> resolvedServices.loadTagger(Path.of("model.bin"))
+                () -> resolvedServices.loadTagger(resolvedServices.tagProvider(), Path.of("model.bin"))
         );
 
         // ASSERT //
@@ -136,7 +136,7 @@ class ResolvedServicesTest {
                 .resolve();
 
         // ACT //
-        CrfTagger<?> loaded = resolvedServices.loadTagger(Path.of("model.bin"));
+        CrfTagger<?> loaded = resolvedServices.loadTagger(resolvedServices.tagProvider(), Path.of("model.bin"));
 
         // ASSERT //
         assertSame(UNUSED_TAGGER, loaded);
@@ -152,7 +152,7 @@ class ResolvedServicesTest {
         // ACT //
         CrfStartupException exception = assertThrows(
                 CrfStartupException.class,
-                () -> resolvedServices.loadTagger(Path.of("model.bin"))
+                () -> resolvedServices.loadTagger(resolvedServices.tagProvider(), Path.of("model.bin"))
         );
 
         // ASSERT //
@@ -171,7 +171,7 @@ class ResolvedServicesTest {
                 .resolve();
 
         // ACT //
-        resolvedServices.loadTagger(Path.of("model.bin"));
+        resolvedServices.loadTagger(resolvedServices.tagProvider(), Path.of("model.bin"));
 
         // ASSERT //
         assertSame(
@@ -192,7 +192,7 @@ class ResolvedServicesTest {
                 .resolve();
 
         // ACT //
-        CrfTagger<?> loaded = resolvedServices.loadTagger(Path.of("model.bin"));
+        CrfTagger<?> loaded = resolvedServices.loadTagger(resolvedServices.tagProvider(), Path.of("model.bin"));
 
         // ASSERT //
         assertSame(UNUSED_TAGGER, loaded);
@@ -211,7 +211,7 @@ class ResolvedServicesTest {
         ResolvedServices resolvedServices = ResolvedServices.builder().tagProvider(TAG_PROVIDER).resolve();
 
         // ACT & ASSERT //
-        assertNull(resolvedServices.loadTagger(null));
+        assertNull(resolvedServices.loadTagger(resolvedServices.tagProvider(), null));
     }
 
     record UnrecognizedFailureParameters(String name, Exception thrown) {}
@@ -238,7 +238,10 @@ class ResolvedServicesTest {
                 .resolve();
 
         // ACT //
-        Exception propagated = assertThrows(Exception.class, () -> resolvedServices.loadTagger(Path.of("model.bin")));
+        Exception propagated = assertThrows(
+                Exception.class,
+                () -> resolvedServices.loadTagger(resolvedServices.tagProvider(), Path.of("model.bin"))
+        );
 
         // ASSERT //
         assertSame(parameters.thrown(), propagated);

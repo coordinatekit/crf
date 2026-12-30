@@ -47,12 +47,12 @@ import java.util.Set;
  * built-in fallback). The set is internally untyped — the tag type is erased to a wildcard —
  * because the slots come from independent sources that cannot prove their agreement at compile
  * time. The companion {@link ResolvedServicesFactory} assembles them into a session by capturing
- * the tag type, and into a typed training data reviewer with the unchecked casts that gap requires.
- * The resolved {@link FeatureExtractor}, {@link FeatureFormat}, and {@link TagProvider} are
- * threaded into both the tagger (via {@link #loadTagger}) and the runner's verbose view, so they
- * are coherent by construction; the key extractor feeds the runner's key view only.
- * {@link CrfTaggerLoader#load} is generic in the tag type, so the tagger it returns is bound to the
- * services it is handed rather than to a type of its own (see {@link CrfTaggerLoader}).
+ * the tag type. The resolved {@link FeatureExtractor}, {@link FeatureFormat}, and
+ * {@link TagProvider} are threaded into both the tagger (via {@link #loadTagger}) and the session's
+ * verbose view, so they are coherent by construction; the key extractor feeds the session's key
+ * view only. {@link CrfTaggerLoader#load} is generic in the tag type, so the tagger it returns is
+ * bound to the services it is handed rather than to a type of its own (see
+ * {@link CrfTaggerLoader}).
  *
  * @see Builder
  * @see ResolvedServicesFactory
@@ -259,8 +259,8 @@ final class ResolvedServices {
      *
      * <p>
      * The format renders each structured feature to the flat string the model's alphabet stores and the
-     * terminal display shows. It is threaded into the tagger (via {@link #loadTagger}) and the runner's
-     * terminal interface so both render features the same way the model was trained against.
+     * terminal display shows. It is threaded into the tagger (via {@link #loadTagger}) and the
+     * session's terminal interface so both render features the same way the model was trained against.
      *
      * @return the feature format
      */
@@ -274,7 +274,7 @@ final class ResolvedServices {
      *
      * <p>
      * The full extractor is the model's extractor: it feeds the tagger (via {@link #loadTagger}) and
-     * the runner's verbose view. There is no built-in default; a {@code null} extractor means the
+     * the session's verbose view. There is no built-in default; a {@code null} extractor means the
      * tagger runs without features and callers should warn the user.
      *
      * @return the full feature extractor, or {@code null}
@@ -288,7 +288,7 @@ final class ResolvedServices {
      * Returns the resolved key feature extractor, or {@code null} when none was supplied or discovered.
      *
      * <p>
-     * The key extractor feeds the runner's key view; a {@code null} extractor means the runner offers
+     * The key extractor feeds the session's key view; a {@code null} extractor means the session offers
      * only the verbose view.
      *
      * @return the key feature extractor, or {@code null}
@@ -302,23 +302,8 @@ final class ResolvedServices {
      * Loads the tagger for {@code modelPath}, or returns {@code null} when no model was supplied.
      *
      * <p>
-     * The tagger is built over the full feature extractor — the model's extractor — so its feature type
+     * The tagger is built over the full feature extractor, the model's extractor, so its feature type
      * matches the verbose view's.
-     *
-     * @param modelPath the serialized model to load, or {@code null} to run without tag suggestions
-     * @return the loaded tagger, or {@code null} if {@code modelPath} is {@code null}
-     * @throws CrfStartupException if a model was supplied but no {@link CrfTaggerLoader} is available,
-     *         or loading fails with a {@link CrfException}
-     * @throws IOException if reading the model fails
-     */
-    @Nullable
-    CrfTagger<?> loadTagger(@Nullable Path modelPath) throws IOException {
-        return loadTagger(tagProvider, modelPath);
-    }
-
-    /**
-     * Loads the tagger for {@code modelPath} with its tag type captured, or returns {@code null} when
-     * no model was supplied. It is otherwise {@link #loadTagger(Path)}.
      *
      * @param tagProvider this object's own {@link #tagProvider()}, passed to capture its type
      * @param modelPath the serialized model to load, or {@code null} to run without tag suggestions

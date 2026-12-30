@@ -378,7 +378,7 @@ class TerminalTaggingInterfaceTest {
                 Set.of(createFeature("ANIMAL")),
                 Set.of(createFeature("PUNCT"))
         ) : null;
-        return AnnotatorSequence.builder(tagging(tagged))
+        return AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider())
                 .position(1, 1)
                 .features(features)
                 .verboseFeatures(verboseFeatures)
@@ -748,7 +748,7 @@ class TerminalTaggingInterfaceTest {
                         scoreMap(PartOfSpeech.Verb, 0.97, PartOfSpeech.Noun, 0.02)
                 )
         );
-        var sequence = AnnotatorSequence.builder(tagging(tagged))
+        var sequence = AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider())
                 .position(1, 1)
                 .initialTags(List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Noun))
                 .build();
@@ -796,7 +796,7 @@ class TerminalTaggingInterfaceTest {
     @Test
     void present__showsProgressAndSurfaceOnBothScreens() throws Exception {
         // ARRANGE //
-        var sequence = AnnotatorSequence.builder(tagging(withModelTaggedSequence()))
+        var sequence = AnnotatorSequence.builder(tagging(withModelTaggedSequence()), new PartOfSpeechTagProvider())
                 .position(812, 5_000)
                 .progress(SessionProgress.builder().accepted(43).left(14).skipped(3).build())
                 .build();
@@ -909,7 +909,7 @@ class TerminalTaggingInterfaceTest {
         Map<PartOfSpeech, Double> firstScores = scoreMap(PartOfSpeech.Determiner, 0.9, PartOfSpeech.Adjective, 0.1);
         Map<PartOfSpeech, Double> secondScores = scoreMap(PartOfSpeech.Noun, 0.95, PartOfSpeech.Verb, 0.05);
         var tagged = new TaggedSequence<>(tokens, features, List.of(firstScores, secondScores));
-        return AnnotatorSequence.builder(tagging(tagged)).position(1, 1).build();
+        return AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider()).position(1, 1).build();
     }
 
     private static TaggedTokenization<PartOfSpeech> tagging(TaggedSequence<PartOfSpeech> tagged) {
@@ -975,7 +975,7 @@ class TerminalTaggingInterfaceTest {
         scores.put(PartOfSpeech.Adverb, 0.003);
         scores.put(PartOfSpeech.Preposition, 0.002);
         var tagged = new TaggedSequence<>(tokens, features, List.of(scores, scores));
-        var sequence = AnnotatorSequence.builder(tagging(tagged)).position(1, 1).build();
+        var sequence = AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider()).position(1, 1).build();
 
         // ACT //
         var interaction = run("1\nC\nA\n", sequence, builder -> builder.maxTokenDisplayWidth(maxWidth));
@@ -994,7 +994,9 @@ class TerminalTaggingInterfaceTest {
     }
 
     private static AnnotatorSequence<PartOfSpeech> withModelAnnotatorSequence() {
-        return AnnotatorSequence.builder(tagging(withModelTaggedSequence())).position(1, 1).build();
+        return AnnotatorSequence.builder(tagging(withModelTaggedSequence()), new PartOfSpeechTagProvider())
+                .position(1, 1)
+                .build();
     }
 
     /**
@@ -1005,7 +1007,8 @@ class TerminalTaggingInterfaceTest {
     private static AnnotatorSequence<PartOfSpeech> withModelScorerSequence(
             ToDoubleFunction<List<PartOfSpeech>> probabilityFunction
     ) {
-        return AnnotatorSequence.builder(tagging(withModelTaggedSequence(), probabilityFunction))
+        return AnnotatorSequence
+                .builder(tagging(withModelTaggedSequence(), probabilityFunction), new PartOfSpeechTagProvider())
                 .position(1, 1)
                 .build();
     }

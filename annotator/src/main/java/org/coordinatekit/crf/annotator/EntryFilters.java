@@ -16,10 +16,15 @@
 package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.core.PositionedToken;
+import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.align.AlignmentStrategy;
 import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
+import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
+import org.coordinatekit.crf.core.tag.CrfTagger;
+import org.coordinatekit.crf.core.tag.TagScore;
+import org.coordinatekit.crf.core.tag.TaggedPositionedToken;
 import org.jspecify.annotations.NullMarked;
 
 import java.util.List;
@@ -54,6 +59,72 @@ public final class EntryFilters {
      */
     public static <T extends Comparable<T>> Predicate<TrainingEntry<T>> all() {
         return entry -> true;
+    }
+
+    /**
+     * Returns a rule that presents the tagged entries with a stored tag that the model finds unlikely.
+     *
+     * <p>
+     * The rule tags the entry's {@link TrainingEntry#surface() surface} with {@code tagger} and
+     * presents the entry when the score of any stored tag is strictly below {@code threshold}. A tag
+     * that the model gives no score counts as {@code 0.0}, so a threshold of {@code 0.0} presents
+     * nothing. Give the session the same tagger, so that it shows the scores that the rule judged.
+     *
+     * <p>
+     * An untagged entry has no stored tags, so the rule passes over it without calling the tagger. A
+     * tagged entry whose text the tagger splits into other tokens cannot be scored, and the rule throws
+     * {@link TokenMismatchException}, which ends the session. Any other exception from the tagger
+     * propagates, and the session decides by its type whether to skip the sequence or to end.
+     *
+     * <p>
+     * {@code misaligned(...).or(doubtful(...))} never scores a sequence that
+     * {@link #misaligned(Tokenizer, AlignmentStrategy) misaligned} presents, because
+     * {@link Predicate#or or} stops at the first rule that is true.
+     *
+     * @param tagger scores the tags of each tagged entry
+     * @param threshold the score below which a stored tag is doubtful, in {@code [0.0, 1.0]}
+     * @param <T> the tag type
+     * @return the rule
+     * @throws IllegalArgumentException if {@code tagger} is {@code null}, or {@code threshold} is
+     *         {@code NaN} or outside {@code [0.0, 1.0]}
+     */
+    public static <T extends Comparable<T>> Predicate<TrainingEntry<T>> doubtful(
+            CrfTagger<T> tagger,
+            double threshold
+    ) {
+        if (tagger == null) {
+            throw new IllegalArgumentException("tagger must not be null");
+        }
+        if (Double.isNaN(threshold) || threshold < 0.0 || threshold > 1.0) {
+            throw new IllegalArgumentException("threshold must be in [0.0, 1.0], got: " + threshold);
+        }
+        return entry -> entry.sequence().map(sequence -> isDoubtful(sequence, tagger, threshold)).orElse(false);
+    }
+
+    private static <T extends Comparable<T>> boolean isDoubtful(
+            TrainingSequence<T> sequence,
+            CrfTagger<T> tagger,
+            double threshold
+    ) {
+        Sequence<TaggedPositionedToken<T>> tagged = tagger.tag(sequence.surface()).taggedSequence();
+        List<String> taggerTokens = tagged.stream().map(PositionedToken::token).toList();
+        if (!taggerTokens.equals(sequence.stream().map(TrainingPositionedToken::token).toList())) {
+            throw new TokenMismatchException(sequence, taggerTokens);
+        }
+        for (int position = 0; position < sequence.size(); position++) {
+            T storedTag = sequence.get(position).tag();
+            double score = tagged.get(position)
+                    .tagScores()
+                    .stream()
+                    .filter(tagScore -> tagScore.tag().equals(storedTag))
+                    .mapToDouble(TagScore::score)
+                    .findFirst()
+                    .orElse(0.0);
+            if (score < threshold) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

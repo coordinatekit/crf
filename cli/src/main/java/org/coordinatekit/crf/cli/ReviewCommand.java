@@ -15,53 +15,56 @@
  */
 package org.coordinatekit.crf.cli;
 
-import org.coordinatekit.crf.annotator.ReviewConfiguration;
-import org.coordinatekit.crf.annotator.ReviewRunner;
+import org.coordinatekit.crf.annotator.AnnotationSessionConfiguration;
+import org.coordinatekit.crf.annotator.AnnotationSessionRunner;
+import org.coordinatekit.crf.annotator.EntryFilters;
+import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.io.XmlTrainingData;
+import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
-import picocli.CommandLine.ParameterException;
+
+import static org.coordinatekit.crf.cli.ResolvedServicesFactory.sessionBuilder;
 
 /**
- * The {@code review} subcommand: parses the standard flags into a {@link ReviewConfiguration} and
- * delegates to {@link ReviewRunner}.
+ * The {@code review} subcommand: presents the sequences of an XML training-data file whose stored
+ * tags a model considers unlikely, in an {@link org.coordinatekit.crf.annotator.AnnotationSession}.
  *
  * <p>
- * The command reads training data and writes a fresh copy of it. A model is required. The threshold
- * decides which sequences are presented as well as which rows are highlighted, and the
- * {@code --start-at} option sets the first sequence to present.
+ * The output holds one entry for each settled entry of the input. An entry that the model agrees
+ * with, or that has no tags, is written as read, and running the same command again continues where
+ * the last run stopped. A model is required, and the threshold decides which sequences are
+ * presented as well as which rows are highlighted.
  *
  * <p>
- * This class owns only argument parsing; picocli handles the {@code --help} / {@code --version}
- * short-circuit and maps a rejected argument list to exit {@code 2}, and a bad threshold or start
- * position is translated to the same exit {@code 2}. The domain services are resolved through
- * {@link ResolvedServicesFactory} before the runner opens a terminal; the interactive-terminal
- * precondition, the fresh-pass precondition, and the remaining exit codes live in
- * {@link ReviewRunner}.
+ * This class parses the arguments, checks the named feature-configuration and model files, and
+ * resolves the services. The {@link AnnotationSessionRunner} then checks the input, the output, and
+ * the terminal. The model loads last, inside the session factory.
  *
  * <p>
  * Exit codes:
  *
  * <ul>
- * <li>{@code 0}: the review completed or was stopped by the user (or {@code --help} was
- * requested);</li>
- * <li>{@code 1}: the services could not be resolved, the terminal could not be opened, a
- * precondition was violated, or the review failed;</li>
- * <li>{@code 2}: the arguments were rejected (missing required flag, invalid threshold or start
- * position, unknown option, …).</li>
+ * <li>{@code 0}: the session finished or was stopped by the user, there was nothing to do, or
+ * {@code --help} or {@code --version} was requested;</li>
+ * <li>{@code 1}: startup or the run failed;</li>
+ * <li>{@code 2}: the arguments were rejected (missing required flag, invalid threshold, unknown
+ * option, …).</li>
  * </ul>
  */
 @NullMarked
-@Command(name = "review", mixinStandardHelpOptions = true, versionProvider = CrfVersionProvider.class, description = "Find the sequences in an XML training-data file whose stored tags a model "
-        + "considers unlikely, re-tag them via an interactive prompt, and write a corrected XML file.")
+@Command(name = "review", mixinStandardHelpOptions = true, versionProvider = CrfVersionProvider.class, description = "Present the sequences of an XML training-data file whose stored tags a model "
+        + "considers unlikely, and write the result to another file.")
 final class ReviewCommand implements Callable<Integer> {
     @Option(names = {"-i", "--input"}, required = true, description = "XML training-data file to review.")
     @Nullable
@@ -75,17 +78,13 @@ final class ReviewCommand implements Callable<Integer> {
     @Mixin
     private final SubcommandOptions options;
 
-    @Option(names = {"-o", "--output"}, required = true, description = "XML output file; must be absent or empty.")
+    @Option(names = {"-o",
+                    "--output"}, required = true, description = "XML output file; an existing output is continued.")
     @Nullable
     Path output;
 
-    @Option(names = "--start-at", defaultValue = ReviewConfiguration.DEFAULT_START_AT_TEXT, description = "Position "
-            + "of the first sequence to present, counting from 1 and including skipped sequences. Earlier "
-            + "sequences are written as stored (default ${DEFAULT-VALUE}).")
-    int startAt;
-
     @Option(names = {"-t",
-                    "--threshold"}, defaultValue = ReviewConfiguration.DEFAULT_THRESHOLD_TEXT, description = "Score below which a stored tag flags its sequence (in [0.0, 1.0]; "
+                    "--threshold"}, defaultValue = SubcommandOptions.DEFAULT_THRESHOLD_TEXT, description = "Score below which a stored tag flags its sequence (in [0.0, 1.0]; "
                             + "default ${DEFAULT-VALUE}).")
     double threshold;
 
@@ -95,41 +94,26 @@ final class ReviewCommand implements Callable<Integer> {
 
     @Override
     public Integer call() throws IOException {
-        ReviewConfiguration configuration = configuration();
-        var factory = options.assembleFactory(
-                input,
-                model,
-                builder -> ResolvedServicesFactory.trainingDataReviewerFactory(builder, configuration.model())
-        );
-        if (factory.isEmpty()) {
-            return 1;
-        }
-        return ReviewRunner.run(configuration, factory.orElseThrow());
+        options.requireThreshold(threshold);
+        Optional<ResolvedServices> services = options.resolveServices(model);
+        return services.isEmpty() ? 1 : run(services.get(), services.get().tagProvider());
     }
 
-    /**
-     * Builds the configuration from the parsed flags. Package-private so the parsing seam can be
-     * asserted directly.
-     *
-     * @return the parsed configuration
-     * @throws ParameterException if the threshold is outside {@code [0.0, 1.0]} or the start position
-     *         is less than {@code 1}
-     */
-    ReviewConfiguration configuration() {
-        // The builder rejects this too, but names its Java parameter rather than the flag.
-        if (startAt < 1) {
-            throw new ParameterException(options.commandLine(), "--start-at must be at least 1, got: " + startAt);
-        }
-        try {
-            return ReviewConfiguration.builder()
-                    .input(Objects.requireNonNull(input, "input must not be null after parsing"))
-                    .model(Objects.requireNonNull(model, "model must not be null after parsing"))
-                    .output(Objects.requireNonNull(output, "output must not be null after parsing"))
-                    .startAt(startAt)
-                    .threshold(threshold)
+    /** Captures the tag type, so that nothing here needs a raw type. */
+    private <T extends Comparable<T>> int run(ResolvedServices services, TagProvider<T> tagProvider)
+            throws IOException {
+        XmlTrainingData<T> xml = new XmlTrainingData<>(tagProvider);
+        AnnotationSessionConfiguration<T> configuration = AnnotationSessionConfiguration.<T>builder()
+                .commandName(options.commandName())
+                .input(Objects.requireNonNull(input, "input must not be null after parsing"), xml)
+                .output(Objects.requireNonNull(output, "output must not be null after parsing"), xml)
+                .build();
+        return AnnotationSessionRunner.run(configuration, terminal -> {
+            CrfTagger<T> tagger = Objects
+                    .requireNonNull(services.loadTagger(tagProvider, model), "a model path must load a tagger");
+            return sessionBuilder(services, tagProvider, tagger, terminal, threshold)
+                    .filter(EntryFilters.doubtful(tagger, threshold))
                     .build();
-        } catch (IllegalArgumentException exception) {
-            throw new ParameterException(options.commandLine(), exception.getMessage());
-        }
+        });
     }
 }

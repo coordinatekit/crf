@@ -15,30 +15,21 @@
  */
 package org.coordinatekit.crf.annotator.terminal;
 
-import org.jspecify.annotations.Nullable;
-
 import java.util.List;
 
 /**
- * An immutable, terminal-free description of one edit screen: the header line, an optional surface
- * line, the token under edit, one row per candidate tag, and the selection prompt. Cell contents
- * are pre-formatted strings, so a renderer only has to lay them out and a test can assert on them
+ * An immutable, terminal-free description of one edit screen: the header line, the surface line,
+ * the token under edit, one row per candidate tag, and the selection prompt. Cell contents are
+ * pre-formatted strings, so a renderer only has to lay them out and a test can assert on them
  * without scraping a terminal.
  *
  * @param headerLine the sequence header shown above the screen
- * @param surfaceLine the sequence's text shown below the header, or {@code null} when the header
- *        already holds the tokens
+ * @param surfaceLine the sequence's text shown below the header
  * @param tokenLine the line naming the token under edit
  * @param tagRows the candidate tag rows, in canonical order
  * @param prompt the selection prompt shown below the table
  */
-record EditViewModel(
-        String headerLine,
-        @Nullable String surfaceLine,
-        String tokenLine,
-        List<TagRow> tagRows,
-        String prompt
-) {
+record EditViewModel(String headerLine, String surfaceLine, String tokenLine, List<TagRow> tagRows, String prompt) {
     /**
      * A candidate tag row: the row number, the tag, and its confidence.
      *

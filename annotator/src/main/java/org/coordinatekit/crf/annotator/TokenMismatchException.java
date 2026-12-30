@@ -15,124 +15,72 @@
  */
 package org.coordinatekit.crf.annotator;
 
-import org.coordinatekit.crf.core.CrfInputException;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.quote;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.quoteToken;
+
+import org.coordinatekit.crf.core.CrfConfigurationException;
+import org.coordinatekit.crf.core.PositionedToken;
+import org.coordinatekit.crf.core.preprocessing.SegmentKind;
+import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.NullMarked;
 
 import java.io.Serial;
-import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
-import java.util.OptionalInt;
 
 /**
- * Thrown when a {@link TrainingDataReviewer#review(Path, Path, int) review} finds stored sequences
- * that the tagger splits into other tokens.
+ * Thrown when a tagger splits the text of a stored sequence into other tokens than the sequence
+ * holds.
  *
  * <p>
- * The model scores one tag per token of its own tokenization, so the stored tags of such a sequence
- * cannot be scored. An {@link AnnotationSession} with the {@link EntryFilters#misaligned
+ * The {@link EntryFilters#doubtful EntryFilters.doubtful} rule throws it. A model scores one tag
+ * per token of its own tokenization, so the stored tags of such a sequence cannot be scored, and
+ * the session ends before it writes anything. The message quotes the sequence's text and the first
+ * token that differs. An {@link AnnotationSession} with the {@link EntryFilters#misaligned
  * EntryFilters.misaligned} rule repairs the mismatch, unless the file lost the spacing between its
- * tokens. {@link #firstUnspaced()} identifies a sequence to check for that.
+ * tokens.
  */
 @NullMarked
-public final class TokenMismatchException extends RuntimeException implements CrfInputException {
+public final class TokenMismatchException extends RuntimeException implements CrfConfigurationException {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** The 1-based number of the first mismatched sequence. */
-    private final int firstMismatched;
-    /** The 1-based number of the sequence, or {@code 0} when there is none. */
-    private final int firstUnspaced;
-    /** The number of mismatched sequences. */
-    private final int mismatchedCount;
-    /** The number of entries in the file, tagged or not. */
-    private final int totalCount;
-
     /**
-     * Constructs the exception from what the review found. Sequence numbers are 1-based.
+     * Constructs the exception for a sequence that the tagger splits differently.
      *
-     * @param inputFile the reviewed file, named in the message
-     * @param totalCount the number of entries in the file, tagged or not
-     * @param mismatchedCount the number of mismatched sequences
-     * @param firstMismatched the first mismatched sequence
-     * @param firstUnspaced the first mismatched sequence that has several tokens and no text between
-     *        them, or {@code 0} when there is none
+     * @param stored the stored sequence
+     * @param taggerTokens the tagger's tokens for the stored sequence's text, which differ from its
+     *        stored tokens
      */
-    TokenMismatchException(
-            Path inputFile,
-            int totalCount,
-            int mismatchedCount,
-            int firstMismatched,
-            int firstUnspaced
-    ) {
-        super(message(inputFile, totalCount, mismatchedCount, firstMismatched, firstUnspaced));
-        this.firstMismatched = firstMismatched;
-        this.firstUnspaced = firstUnspaced;
-        this.mismatchedCount = mismatchedCount;
-        this.totalCount = totalCount;
+    TokenMismatchException(TrainingSequence<?> stored, List<String> taggerTokens) {
+        super(message(stored, taggerTokens));
     }
 
-    /**
-     * Returns the 1-based number of the first mismatched sequence.
-     *
-     * @return the sequence number, in document order
-     */
-    public int firstMismatched() {
-        return firstMismatched;
+    // Without text between its tokens, a sequence either never had any, as in "$5", or has lost its
+    // spacing, which retokenizing cannot restore.
+    private static boolean isUnspaced(TrainingSequence<?> sequence) {
+        return sequence.size() > 1
+                && sequence.segments().stream().noneMatch(segment -> segment.kind() == SegmentKind.EXCLUDED);
     }
 
-    /**
-     * Returns the 1-based number of the first mismatched sequence that has several tokens and no text
-     * between them. Either the file lost its spacing, which retokenizing cannot restore, or the text
-     * never had any, as in {@code $5}.
-     *
-     * @return the sequence number, or empty when every mismatched sequence has a single token or some
-     *         text outside its tokens
-     */
-    public OptionalInt firstUnspaced() {
-        return firstUnspaced == 0 ? OptionalInt.empty() : OptionalInt.of(firstUnspaced);
-    }
-
-    private static String message(
-            Path inputFile,
-            int totalCount,
-            int mismatchedCount,
-            int firstMismatched,
-            int firstUnspaced
-    ) {
-        String advice = firstUnspaced == 0 ? "Retokenize the file first."
-                : String.format(
-                        Locale.getDefault(),
-                        "Sequence %,d has no text between its tokens. Check that the file kept its spacing, then"
-                                + " retokenize it.",
-                        firstUnspaced
-                );
+    // Names only the first difference, which keeps the message short however many tokens differ.
+    private static String message(TrainingSequence<?> stored, List<String> taggerTokens) {
+        List<String> storedTokens = stored.stream().map(PositionedToken::token).toList();
+        int index = Arrays.mismatch(storedTokens.toArray(), taggerTokens.toArray());
+        String advice = isUnspaced(stored)
+                ? "The stored sequence has no text between its tokens. Check that the file kept its spacing, then"
+                        + " retokenize it."
+                : "Retokenize the file first.";
         return String.format(
                 Locale.getDefault(),
-                "%,d of %,d entries in %s do not match the model's tokenizer (first: sequence %,d). %s",
-                mismatchedCount,
-                totalCount,
-                inputFile,
-                firstMismatched,
+                "The model splits the stored sequence %s into other tokens, first at token %,d. Stored: %s."
+                        + " Model: %s. %s",
+                quote(stored.surface()),
+                index + 1,
+                quoteToken(storedTokens, index),
+                quoteToken(taggerTokens, index),
                 advice
         );
-    }
-
-    /**
-     * Returns the number of sequences that the tagger splits into other tokens.
-     *
-     * @return the count, at least {@code 1}
-     */
-    public int mismatchedCount() {
-        return mismatchedCount;
-    }
-
-    /**
-     * Returns the number of entries in the file, including the sequences that match and any untagged
-     * entries.
-     *
-     * @return the count, at least {@link #mismatchedCount()}
-     */
-    public int totalCount() {
-        return totalCount;
     }
 }

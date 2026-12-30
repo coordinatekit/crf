@@ -35,8 +35,7 @@ import java.util.stream.Stream;
  */
 class ParserFreeImportsTest {
     static Stream<String> parserFreeClass__importsNoPicocli() {
-        return Stream
-                .of("AnnotationSessionConfiguration", "AnnotationSessionRunner", "ReviewConfiguration", "ReviewRunner");
+        return Stream.of("AnnotationSessionConfiguration", "AnnotationSessionRunner");
     }
 
     @MethodSource
