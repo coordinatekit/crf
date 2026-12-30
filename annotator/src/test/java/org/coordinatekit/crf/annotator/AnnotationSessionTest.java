@@ -257,15 +257,26 @@ class AnnotationSessionTest {
     }
 
     private List<SessionProgress> presentedProgress() {
-        return taggingInterface.presented.stream().map(sequence -> sequence.progress().orElseThrow()).toList();
+        return List.copyOf(taggingInterface.presentedProgress);
     }
 
     private List<String> presentedSurfaces() {
         return taggingInterface.presented.stream().map(AnnotatorSequence::surface).toList();
     }
 
-    private static SessionProgress progress(int accepted, int skipped, int left) {
-        return SessionProgress.builder().accepted(accepted).left(left).skipped(skipped).build();
+    private static SessionProgress progress(
+            int sequenceNumber,
+            int totalSequences,
+            int accepted,
+            int skipped,
+            int left
+    ) {
+        return SessionProgress.builder()
+                .accepted(accepted)
+                .left(left)
+                .position(sequenceNumber, totalSequences)
+                .skipped(skipped)
+                .build();
     }
 
     /**
@@ -627,7 +638,7 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(new SessionSummary(1, 1, 1, 2, 4, 0, 4, 0), summary);
-        assertEquals(List.of(4), taggingInterface.presented.stream().map(AnnotatorSequence::sequenceNumber).toList());
+        assertEquals(List.of(4), presentedProgress().stream().map(SessionProgress::sequenceNumber).toList());
         assertEquals(List.of("DT", "VB"), initialTagsOf(taggingInterface.presented.getFirst()));
         assertEquals(
                 List.of(
@@ -915,7 +926,7 @@ class AnnotationSessionTest {
         // ARRANGE //
         SessionFiles<String> files = files(lines("a", "b", "c"));
         List<String> outputAtEachPresentation = new ArrayList<>();
-        TaggingInterface<String> recording = sequence -> {
+        TaggingInterface<String> recording = (sequence, progress) -> {
             try {
                 outputAtEachPresentation.add(Files.readString(outputFile()));
             } catch (IOException exception) {
@@ -1051,10 +1062,7 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(new SessionSummary(1, 1, 1, 3, 6, 1, 6, 0), summary);
-        assertEquals(
-                List.of(2, 5),
-                taggingInterface.presented.stream().map(AnnotatorSequence::sequenceNumber).toList()
-        );
+        assertEquals(List.of(2, 5), presentedProgress().stream().map(SessionProgress::sequenceNumber).toList());
         assertEquals(
                 List.of(
                         "4: The input sequence `what?` is invalid with the following reason: `The input string contains"
@@ -1094,7 +1102,7 @@ class AnnotationSessionTest {
         run(builder().build(), files);
 
         // ASSERT //
-        AnnotatorSequence<String> presented = taggingInterface.presented.getFirst();
+        SessionProgress presented = presentedProgress().getFirst();
         assertEquals(2, presented.sequenceNumber());
         assertEquals(3, presented.totalSequences());
     }
@@ -1153,7 +1161,7 @@ class AnnotationSessionTest {
                         null,
                         List.of(accept("NN"), skip(), accept("NN")),
                         3,
-                        List.of(progress(0, 0, 3), progress(1, 0, 2), progress(1, 1, 1))
+                        List.of(progress(1, 3, 0, 0, 3), progress(2, 3, 1, 0, 2), progress(3, 3, 1, 1, 1))
                 ),
                 new ProgressParameters(
                         "passed_over_before_between_and_after",
@@ -1161,7 +1169,7 @@ class AnnotationSessionTest {
                         null,
                         List.of(accept("NN"), accept("NN")),
                         2,
-                        List.of(progress(0, 0, 2), progress(1, 0, 1))
+                        List.of(progress(2, 5, 0, 0, 2), progress(4, 5, 1, 0, 1))
                 ),
                 new ProgressParameters(
                         "passed_over_entry_tagged_in_the_output",
@@ -1169,7 +1177,7 @@ class AnnotationSessionTest {
                         "NN=pass1\n",
                         List.of(accept("NN"), accept("NN")),
                         2,
-                        List.of(progress(0, 0, 2), progress(1, 0, 1))
+                        List.of(progress(2, 3, 0, 0, 2), progress(3, 3, 1, 0, 1))
                 ),
                 new ProgressParameters(
                         "rule_failure",
@@ -1177,7 +1185,7 @@ class AnnotationSessionTest {
                         null,
                         List.of(accept("NN"), accept("NN")),
                         3,
-                        List.of(progress(0, 0, 3), progress(1, 1, 1))
+                        List.of(progress(1, 3, 0, 0, 3), progress(3, 3, 1, 1, 1))
                 ),
                 new ProgressParameters(
                         "preparation_failure",
@@ -1185,7 +1193,7 @@ class AnnotationSessionTest {
                         null,
                         List.of(accept("NN"), accept("NN")),
                         3,
-                        List.of(progress(0, 0, 3), progress(1, 1, 1))
+                        List.of(progress(1, 3, 0, 0, 3), progress(3, 3, 1, 1, 1))
                 ),
                 new ProgressParameters(
                         "existing_output",
@@ -1193,7 +1201,7 @@ class AnnotationSessionTest {
                         "NN=a\n=b\n=pass\n",
                         List.of(accept("NN"), accept("NN")),
                         4,
-                        List.of(progress(1, 1, 2), progress(2, 1, 1))
+                        List.of(progress(4, 5, 1, 1, 2), progress(5, 5, 2, 1, 1))
                 )
         );
     }
@@ -1239,7 +1247,7 @@ class AnnotationSessionTest {
         SessionFiles<String> files = files(lines("a", "pass1", "b?", "c", "d!", "e", "pass2", "f"));
         List<Answer<String>> answers = List.of(accept("NN"), skip(), accept("VB"), skip());
         List<SessionProgress> uninterrupted = List
-                .of(progress(0, 0, 6), progress(1, 1, 4), progress(1, 3, 2), progress(2, 3, 1));
+                .of(progress(1, 8, 0, 0, 6), progress(4, 8, 1, 1, 4), progress(6, 8, 1, 3, 2), progress(8, 8, 2, 3, 1));
         AnnotationSession<String> session = builder().build();
         int stopAt = parameters.stopAt();
         taggingInterface.results.addAll(answers.subList(0, stopAt));
@@ -1249,6 +1257,7 @@ class AnnotationSessionTest {
         run(session, files);
         List<SessionProgress> beforeStop = presentedProgress();
         taggingInterface.presented.clear();
+        taggingInterface.presentedProgress.clear();
         taggingInterface.results.addAll(answers.subList(stopAt, answers.size()));
         run(session, files);
 
@@ -1313,7 +1322,7 @@ class AnnotationSessionTest {
         AnnotationSession<String> session = builder().filter(entry -> {
             seen.add(entry.surface());
             return true;
-        }).taggingInterface(sequence -> {
+        }).taggingInterface((sequence, progress) -> {
             seenAtEachPresentation.add(List.copyOf(seen));
             return TaggingAction.exit();
         }).build();

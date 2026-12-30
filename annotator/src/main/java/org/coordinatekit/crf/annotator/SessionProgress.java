@@ -20,10 +20,11 @@ import org.jspecify.annotations.Nullable;
 import java.util.Objects;
 
 /**
- * How far annotation has come through the sequences selected for it.
+ * Where a session is in its input, and how many of the selected sequences it has settled.
  *
  * <p>
- * The counts cover every selected sequence of the whole input, including those settled by earlier
+ * {@link #sequenceNumber()} and {@link #totalSequences()} count every entry of the input. The three
+ * counts cover only the selected sequences of the whole input, including those settled by earlier
  * runs and those that the selection rule failed on, and leave out the entries passed over.
  * {@link #left()} includes the sequence on screen, so it is at least 1, and the three counts add up
  * to the number of selected sequences. For example, 43 accepted, 3 skipped, and 14 left account for
@@ -34,12 +35,15 @@ import java.util.Objects;
  */
 public final class SessionProgress {
     /**
-     * Builds a {@link SessionProgress}. All three counts are required.
+     * Builds a {@link SessionProgress}. All three counts and the {@link #position(int, int) position}
+     * are required.
      */
     public static final class Builder {
         private @Nullable Integer accepted;
         private @Nullable Integer left;
+        private int sequenceNumber;
         private @Nullable Integer skipped;
+        private int totalSequences;
 
         private Builder() {}
 
@@ -59,10 +63,10 @@ public final class SessionProgress {
         }
 
         /**
-         * Returns the progress with the counts that were set.
+         * Returns the progress with the counts and the position that were set.
          *
          * @return the progress
-         * @throws IllegalStateException if a count was never set
+         * @throws IllegalStateException if a count or the position was never set
          */
         public SessionProgress build() {
             if (accepted == null) {
@@ -74,7 +78,10 @@ public final class SessionProgress {
             if (skipped == null) {
                 throw new IllegalStateException("skipped must be set");
             }
-            return new SessionProgress(accepted, left, skipped);
+            if (sequenceNumber == 0) {
+                throw new IllegalStateException("position must be set");
+            }
+            return new SessionProgress(accepted, left, sequenceNumber, skipped, totalSequences);
         }
 
         /**
@@ -89,6 +96,30 @@ public final class SessionProgress {
                 throw new IllegalArgumentException("left must be at least 1, got: " + left);
             }
             this.left = left;
+            return this;
+        }
+
+        /**
+         * Sets where the sequence on screen falls among the entries of the input.
+         *
+         * @param sequenceNumber the 1-based position of the sequence
+         * @param totalSequences the number of entries in the input
+         * @return this builder
+         * @throws IllegalArgumentException if {@code sequenceNumber < 1} or
+         *         {@code totalSequences < sequenceNumber}
+         */
+        public Builder position(int sequenceNumber, int totalSequences) {
+            if (sequenceNumber < 1) {
+                throw new IllegalArgumentException("sequenceNumber must be at least 1, got: " + sequenceNumber);
+            }
+            if (totalSequences < sequenceNumber) {
+                throw new IllegalArgumentException(
+                        "totalSequences must be at least sequenceNumber, got: totalSequences=" + totalSequences
+                                + ", sequenceNumber=" + sequenceNumber
+                );
+            }
+            this.sequenceNumber = sequenceNumber;
+            this.totalSequences = totalSequences;
             return this;
         }
 
@@ -110,12 +141,16 @@ public final class SessionProgress {
 
     private final int accepted;
     private final int left;
+    private final int sequenceNumber;
     private final int skipped;
+    private final int totalSequences;
 
-    private SessionProgress(int accepted, int left, int skipped) {
+    private SessionProgress(int accepted, int left, int sequenceNumber, int skipped, int totalSequences) {
         this.accepted = accepted;
         this.left = left;
+        this.sequenceNumber = sequenceNumber;
         this.skipped = skipped;
+        this.totalSequences = totalSequences;
     }
 
     /**
@@ -130,7 +165,7 @@ public final class SessionProgress {
     /**
      * Returns a new builder for {@link SessionProgress}.
      *
-     * @return a new builder with no counts set
+     * @return a new builder with no values set
      */
     public static Builder builder() {
         return new Builder();
@@ -142,12 +177,13 @@ public final class SessionProgress {
             return true;
         }
         return other instanceof SessionProgress progress && accepted == progress.accepted && left == progress.left
-                && skipped == progress.skipped;
+                && sequenceNumber == progress.sequenceNumber && skipped == progress.skipped
+                && totalSequences == progress.totalSequences;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(accepted, left, skipped);
+        return Objects.hash(accepted, left, sequenceNumber, skipped, totalSequences);
     }
 
     /**
@@ -157,6 +193,15 @@ public final class SessionProgress {
      */
     public int left() {
         return left;
+    }
+
+    /**
+     * Returns the 1-based position of the sequence on screen among the entries of the input.
+     *
+     * @return the sequence number
+     */
+    public int sequenceNumber() {
+        return sequenceNumber;
     }
 
     /**
@@ -171,6 +216,16 @@ public final class SessionProgress {
 
     @Override
     public String toString() {
-        return "SessionProgress[accepted=" + accepted + ", left=" + left + ", skipped=" + skipped + "]";
+        return "SessionProgress[accepted=" + accepted + ", left=" + left + ", sequenceNumber=" + sequenceNumber
+                + ", skipped=" + skipped + ", totalSequences=" + totalSequences + "]";
+    }
+
+    /**
+     * Returns the number of entries in the input.
+     *
+     * @return the total number of sequences
+     */
+    public int totalSequences() {
+        return totalSequences;
     }
 }

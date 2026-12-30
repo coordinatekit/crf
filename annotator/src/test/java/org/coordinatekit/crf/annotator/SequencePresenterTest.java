@@ -23,11 +23,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.ONE_SEQUENCE_PROGRESS;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
 import static org.coordinatekit.crf.annotator.TaggingAction.accept;
@@ -40,9 +42,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SequencePresenterTest {
-    /** Returns its actions in order and records the current tags of each presentation. */
+    /** Returns its actions in order and records the current tags and progress of each presentation. */
     private static final class ActionsTaggingInterface implements TaggingInterface<String> {
         private final Deque<TaggingAction<String>> actions;
+        final List<SessionProgress> presentedProgress = new ArrayList<>();
         final List<List<String>> presentedTags = new ArrayList<>();
 
         ActionsTaggingInterface(List<TaggingAction<String>> actions) {
@@ -50,7 +53,8 @@ class SequencePresenterTest {
         }
 
         @Override
-        public TaggingAction<String> present(AnnotatorSequence<String> sequence) {
+        public TaggingAction<String> present(AnnotatorSequence<String> sequence, SessionProgress progress) {
+            presentedProgress.add(progress);
             presentedTags.add(sequence.currentTags());
             return actions.removeFirst();
         }
@@ -130,6 +134,7 @@ class SequencePresenterTest {
         SequencePresenter<String> presenter = new SequencePresenter<>(
                 taggingInterface,
                 sequence(),
+                ONE_SEQUENCE_PROGRESS,
                 TAG_PROVIDER.tags()
         );
 
@@ -139,6 +144,10 @@ class SequencePresenterTest {
         // ASSERT //
         assertEquals(parameters.expectedDecision(), decision);
         assertEquals(parameters.expectedPresentedTags(), taggingInterface.presentedTags);
+        assertEquals(
+                Collections.nCopies(parameters.expectedPresentedTags().size(), ONE_SEQUENCE_PROGRESS),
+                taggingInterface.presentedProgress
+        );
     }
 
     record PresentExceptionParameters(
@@ -155,6 +164,7 @@ class SequencePresenterTest {
                         () -> new SequencePresenter<>(
                                 new ActionsTaggingInterface(List.of(changeTag(2, "DT"))),
                                 sequence(),
+                                ONE_SEQUENCE_PROGRESS,
                                 TAG_PROVIDER.tags()
                         ).present(),
                         IllegalArgumentException.class,
@@ -166,6 +176,7 @@ class SequencePresenterTest {
                         () -> new SequencePresenter<>(
                                 new ActionsTaggingInterface(List.of(changeTag(0, "JJ"))),
                                 sequence(),
+                                ONE_SEQUENCE_PROGRESS,
                                 TAG_PROVIDER.tags()
                         ).present(),
                         IllegalArgumentException.class,
@@ -177,6 +188,7 @@ class SequencePresenterTest {
                         () -> new SequencePresenter<>(
                                 new ActionsTaggingInterface(List.of(changeTag(0, "DT"))),
                                 sequence(),
+                                ONE_SEQUENCE_PROGRESS,
                                 Set.of("NN")
                         ).present(),
                         IllegalArgumentException.class,
@@ -185,7 +197,12 @@ class SequencePresenterTest {
                 ),
                 new PresentExceptionParameters(
                         "null_action",
-                        () -> new SequencePresenter<>(returning(null), sequence(), TAG_PROVIDER.tags()).present(),
+                        () -> new SequencePresenter<>(
+                                returning(null),
+                                sequence(),
+                                ONE_SEQUENCE_PROGRESS,
+                                TAG_PROVIDER.tags()
+                        ).present(),
                         NullPointerException.class,
                         "the tagging interface returned no action"
                 )
@@ -208,9 +225,9 @@ class SequencePresenterTest {
         AnnotatorTestSupport.ComponentInputException failure = new AnnotatorTestSupport.ComponentInputException(
                 "no input"
         );
-        SequencePresenter<String> presenter = new SequencePresenter<>(sequence -> {
+        SequencePresenter<String> presenter = new SequencePresenter<>((sequence, progress) -> {
             throw failure;
-        }, sequence(), TAG_PROVIDER.tags());
+        }, sequence(), ONE_SEQUENCE_PROGRESS, TAG_PROVIDER.tags());
 
         // ACT //
         Exception exception = assertThrows(AnnotatorTestSupport.ComponentInputException.class, presenter::present);
@@ -221,10 +238,10 @@ class SequencePresenterTest {
 
     @SuppressWarnings({"DataFlowIssue", "NullAway"})
     private static TaggingInterface<String> returning(@Nullable TaggingAction<String> action) {
-        return sequence -> action;
+        return (sequence, progress) -> action;
     }
 
     private static AnnotatorSequence<String> sequence() {
-        return AnnotatorSequence.builder(tokenization(List.of("the", "fox")), TAG_PROVIDER).position(1, 1).build();
+        return AnnotatorSequence.builder(tokenization(List.of("the", "fox")), TAG_PROVIDER).build();
     }
 }

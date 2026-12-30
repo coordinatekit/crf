@@ -59,12 +59,19 @@ final class SequencePresenter<T extends Comparable<T>> {
     }
 
     private final Set<T> definedTags;
+    private final SessionProgress progress;
     private AnnotatorSequence<T> sequence;
     private final TaggingInterface<T> taggingInterface;
     private final Deque<AnnotatorSequence<T>> undoStack = new ArrayDeque<>();
 
-    SequencePresenter(TaggingInterface<T> taggingInterface, AnnotatorSequence<T> sequence, Set<T> definedTags) {
+    SequencePresenter(
+            TaggingInterface<T> taggingInterface,
+            AnnotatorSequence<T> sequence,
+            SessionProgress progress,
+            Set<T> definedTags
+    ) {
         this.definedTags = Objects.requireNonNull(definedTags, "definedTags must not be null");
+        this.progress = Objects.requireNonNull(progress, "progress must not be null");
         this.sequence = Objects.requireNonNull(sequence, "sequence must not be null");
         this.taggingInterface = Objects.requireNonNull(taggingInterface, "taggingInterface must not be null");
     }
@@ -126,7 +133,7 @@ final class SequencePresenter<T extends Comparable<T>> {
         while (decision == null) {
             decision = apply(
                     Objects.requireNonNull(
-                            taggingInterface.present(sequence),
+                            taggingInterface.present(sequence, progress),
                             "the tagging interface returned no action"
                     )
             );

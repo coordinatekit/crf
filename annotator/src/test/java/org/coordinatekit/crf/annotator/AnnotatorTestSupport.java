@@ -195,6 +195,8 @@ public final class AnnotatorTestSupport {
 
         /** The first presentation of each sequence, in order. */
         final List<AnnotatorSequence<T>> presented = new ArrayList<>();
+        /** The progress that came with each entry of {@link #presented}. */
+        final List<SessionProgress> presentedProgress = new ArrayList<>();
         final Deque<Answer<T>> results = new ArrayDeque<>();
 
         /** Thrown once, by the first presentation after the scripted results run out. */
@@ -216,10 +218,11 @@ public final class AnnotatorTestSupport {
         }
 
         @Override
-        public TaggingAction<T> present(AnnotatorSequence<T> sequence) {
+        public TaggingAction<T> present(AnnotatorSequence<T> sequence, SessionProgress progress) {
             Answer<T> answer = pending;
             if (answer == null) {
                 presented.add(sequence);
+                presentedProgress.add(progress);
                 answer = nextAnswer();
                 pending = answer;
             }
@@ -247,6 +250,13 @@ public final class AnnotatorTestSupport {
         }
     }
 
+    /** The progress of a session with one sequence, for tests that do not care about progress. */
+    public static final SessionProgress ONE_SEQUENCE_PROGRESS = SessionProgress.builder()
+            .accepted(0)
+            .left(1)
+            .position(1, 1)
+            .skipped(0)
+            .build();
     public static final TagProvider<String> TAG_PROVIDER = new StringTagProvider(Set.of("DT", "NN", "VB"), "NN");
 
     private AnnotatorTestSupport() {}
@@ -334,10 +344,15 @@ public final class AnnotatorTestSupport {
     public static <T extends Comparable<T>> Answer<T> presentToDecision(
             TaggingInterface<T> taggingInterface,
             AnnotatorSequence<T> sequence,
+            SessionProgress progress,
             Set<T> definedTags
     ) {
-        SequencePresenter.Decision<T> decision = new SequencePresenter<>(taggingInterface, sequence, definedTags)
-                .present();
+        SequencePresenter.Decision<T> decision = new SequencePresenter<>(
+                taggingInterface,
+                sequence,
+                progress,
+                definedTags
+        ).present();
         Choice choice = switch (decision.outcome()) {
             case ACCEPT -> Choice.ACCEPT;
             case EXIT -> Choice.EXIT;
@@ -392,7 +407,6 @@ public final class AnnotatorTestSupport {
         List<Set<Feature>> key = List.of(Set.of(createFeature("k0")), Set.of(createFeature("k1")));
         List<Set<Feature>> verbose = List.of(Set.of(createFeature("v0")), Set.of(createFeature("v1")));
         return AnnotatorSequence.builder(tokenization(tokens), TAG_PROVIDER)
-                .position(1, 1)
                 .features(availability.keyAvailable() ? key : null)
                 .verboseFeatures(availability.verboseAvailable() ? verbose : null)
                 .build();

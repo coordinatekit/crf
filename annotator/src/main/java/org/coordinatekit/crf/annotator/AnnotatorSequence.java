@@ -31,7 +31,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 
@@ -42,8 +41,7 @@ import java.util.SortedSet;
  * The sequence carries a non-empty, immutable list of {@link AnnotatorToken} entries, one per
  * token, each bundling the data the user-interface needs to render and edit that token. It also
  * carries the {@link #surface() surface} the tokens were split from and the tag each token
- * currently has. A sequence from a session carries the {@link #progress() progress} of that session
- * too.
+ * currently has.
  *
  * <p>
  * {@link #builder(TaggedTokenization, TagProvider)} starts from a tagger's output, and
@@ -54,7 +52,6 @@ import java.util.SortedSet;
  * <pre>
  * <code>
  * AnnotatorSequence&lt;String&gt; sequence = AnnotatorSequence.builder(tokenization, tagProvider)
- *         .position(1, 10)
  *         .initialTags(storedTags)
  *         .build();
  * </code>
@@ -64,8 +61,7 @@ import java.util.SortedSet;
  */
 public final class AnnotatorSequence<T extends Comparable<T>> {
     /**
-     * Builds an {@link AnnotatorSequence}. The {@link #position(int, int) position} is required and
-     * every other setting is optional.
+     * Builds an {@link AnnotatorSequence}. Every setting is optional.
      *
      * @param <T> the tag type
      */
@@ -73,13 +69,10 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         private final List<T> defaultInitialTags;
         private @Nullable List<Set<Feature>> features;
         private @Nullable List<T> initialTags;
-        private @Nullable SessionProgress progress;
         private final List<Map<T, @Nullable Double>> scoreMaps;
-        private int sequenceNumber;
         private final @Nullable TaggedTokenization<T> taggedTokenization;
         private final Tokenization tokenization;
         private final List<String> tokens;
-        private int totalSequences;
         private @Nullable List<Set<Feature>> verboseFeatures;
 
         private Builder(
@@ -101,12 +94,8 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
          * @return a new annotator sequence
          * @throws IllegalArgumentException if the size of the initial tags or of either feature list
          *         differs from the token count
-         * @throws IllegalStateException if the position was never set
          */
         public AnnotatorSequence<T> build() {
-            if (sequenceNumber == 0) {
-                throw new IllegalStateException("position must be set");
-            }
             validateSize("initialTags", initialTags);
             validateSize("features", features);
             validateSize("verboseFeatures", verboseFeatures);
@@ -131,14 +120,11 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                 );
             }
             return new AnnotatorSequence<>(
-                    sequenceNumber,
-                    totalSequences,
                     annotatorTokens,
                     FeatureAvailability.of(features != null, verboseFeatures != null),
                     tokenization,
                     taggedTokenization,
-                    annotatorTokens.stream().map(AnnotatorToken::initialTag).toList(),
-                    progress
+                    annotatorTokens.stream().map(AnnotatorToken::initialTag).toList()
             );
         }
 
@@ -174,42 +160,6 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             return this;
         }
 
-        /**
-         * Sets where this sequence falls in the annotation batch.
-         *
-         * @param sequenceNumber the 1-based position of this sequence within the batch
-         * @param totalSequences the total number of sequences in the batch
-         * @return this builder
-         * @throws IllegalArgumentException if {@code sequenceNumber < 1} or
-         *         {@code totalSequences < sequenceNumber}
-         */
-        public Builder<T> position(int sequenceNumber, int totalSequences) {
-            if (sequenceNumber < 1) {
-                throw new IllegalArgumentException("sequenceNumber must be at least 1, got: " + sequenceNumber);
-            }
-            if (totalSequences < sequenceNumber) {
-                throw new IllegalArgumentException(
-                        "totalSequences must be at least sequenceNumber, got: totalSequences=" + totalSequences
-                                + ", sequenceNumber=" + sequenceNumber
-                );
-            }
-            this.sequenceNumber = sequenceNumber;
-            this.totalSequences = totalSequences;
-            return this;
-        }
-
-        /**
-         * Sets how far the session that presents this sequence has come.
-         *
-         * @param progress the counts, with this sequence among those left
-         * @return this builder
-         * @throws NullPointerException if {@code progress} is {@code null}
-         */
-        public Builder<T> progress(SessionProgress progress) {
-            this.progress = Objects.requireNonNull(progress, "progress must not be null");
-            return this;
-        }
-
         private void validateSize(String name, @Nullable List<?> values) {
             if (values != null && values.size() != tokens.size()) {
                 throw new IllegalArgumentException(
@@ -235,31 +185,22 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
 
     private final List<T> currentTags;
     private final FeatureAvailability featureAvailability;
-    private final @Nullable SessionProgress progress;
-    private final int sequenceNumber;
     private final @Nullable TaggedTokenization<T> taggedTokenization;
     private final Tokenization tokenization;
     private final List<AnnotatorToken<T>> tokens;
-    private final int totalSequences;
 
     private AnnotatorSequence(
-            int sequenceNumber,
-            int totalSequences,
             List<AnnotatorToken<T>> tokens,
             FeatureAvailability featureAvailability,
             Tokenization tokenization,
             @Nullable TaggedTokenization<T> taggedTokenization,
-            List<T> currentTags,
-            @Nullable SessionProgress progress
+            List<T> currentTags
     ) {
         this.currentTags = List.copyOf(currentTags);
         this.featureAvailability = featureAvailability;
-        this.progress = progress;
-        this.sequenceNumber = sequenceNumber;
         this.taggedTokenization = taggedTokenization;
         this.tokenization = tokenization;
         this.tokens = List.copyOf(tokens);
-        this.totalSequences = totalSequences;
     }
 
     /**
@@ -351,10 +292,8 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             return true;
         }
         return other instanceof AnnotatorSequence<?> sequence && currentTags.equals(sequence.currentTags)
-                && featureAvailability == sequence.featureAvailability && Objects.equals(progress, sequence.progress)
-                && sequenceNumber == sequence.sequenceNumber && surface().equals(sequence.surface())
-                && Objects.equals(taggedTokenization, sequence.taggedTokenization) && tokens.equals(sequence.tokens)
-                && totalSequences == sequence.totalSequences;
+                && featureAvailability == sequence.featureAvailability && surface().equals(sequence.surface())
+                && Objects.equals(taggedTokenization, sequence.taggedTokenization) && tokens.equals(sequence.tokens);
     }
 
     /**
@@ -372,16 +311,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(
-                currentTags,
-                featureAvailability,
-                progress,
-                sequenceNumber,
-                surface(),
-                taggedTokenization,
-                tokens,
-                totalSequences
-        );
+        return Objects.hash(currentTags, featureAvailability, surface(), taggedTokenization, tokens);
     }
 
     /**
@@ -403,30 +333,12 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         return taggedTokenization == null ? null : taggedTokenization.probabilityOf(tags);
     }
 
-    /**
-     * Returns how far the session that presents this sequence has come.
-     *
-     * @return the progress, or empty when the sequence was built without it
-     */
-    public Optional<SessionProgress> progress() {
-        return Optional.ofNullable(progress);
-    }
-
     private static <T extends Comparable<T>> SortedSet<T> requireAvailableTags(TagProvider<T> tagProvider) {
         SortedSet<T> availableTags = tagProvider.tags();
         if (availableTags.isEmpty()) {
             throw new IllegalArgumentException("tagProvider.tags() must not be empty");
         }
         return availableTags;
-    }
-
-    /**
-     * Returns the 1-based position of this sequence within the overall annotation batch.
-     *
-     * @return the sequence number
-     */
-    public int sequenceNumber() {
-        return sequenceNumber;
     }
 
     /**
@@ -451,18 +363,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
     @Override
     public String toString() {
         return "AnnotatorSequence[currentTags=" + currentTags + ", featureAvailability=" + featureAvailability
-                + ", progress=" + progress + ", sequenceNumber=" + sequenceNumber + ", surface=" + surface()
-                + ", taggedTokenization=" + taggedTokenization + ", tokens=" + tokens + ", totalSequences="
-                + totalSequences + "]";
-    }
-
-    /**
-     * Returns the total number of sequences in the overall annotation batch.
-     *
-     * @return the total number of sequences
-     */
-    public int totalSequences() {
-        return totalSequences;
+                + ", surface=" + surface() + ", taggedTokenization=" + taggedTokenization + ", tokens=" + tokens + "]";
     }
 
     private static <T> Map<T, @Nullable Double> unscored(SortedSet<T> tags) {
@@ -489,15 +390,6 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                             + tokens.size()
             );
         }
-        return new AnnotatorSequence<>(
-                sequenceNumber,
-                totalSequences,
-                tokens,
-                featureAvailability,
-                tokenization,
-                taggedTokenization,
-                currentTags,
-                progress
-        );
+        return new AnnotatorSequence<>(tokens, featureAvailability, tokenization, taggedTokenization, currentTags);
     }
 }

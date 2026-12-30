@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.ONE_SEQUENCE_PROGRESS;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.sequenceWith;
@@ -82,15 +83,14 @@ class TaggingViewModelsTest {
         // ARRANGE //
         AnnotatorSequence<String> sequence = AnnotatorSequence
                 .builder(tokenization(List.of("the", "fox")), TAG_PROVIDER)
-                .position(1, 1)
                 .build();
 
         // ACT //
-        EditScreen<String> editScreen = editScreen(sequence, 0, TAG_PROVIDER);
+        EditScreen<String> editScreen = editScreen(sequence, ONE_SEQUENCE_PROGRESS, 0, TAG_PROVIDER);
 
         // ASSERT //
         EditViewModel viewModel = editScreen.viewModel();
-        assertEquals("Sequence 1 of 1", viewModel.headerLine());
+        assertEquals("Sequence 1 of 1 (0 accepted, 0 skipped, 1 left)", viewModel.headerLine());
         assertEquals("Token 1 of 2: the", viewModel.tokenLine());
         assertEquals(
                 List.of(
@@ -165,6 +165,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
+                ONE_SEQUENCE_PROGRESS,
                 parameters.effectiveView(),
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -180,59 +181,39 @@ class TaggingViewModelsTest {
     record HeaderAndSurfaceLineParameters(
             String name,
             List<Segment> segments,
-            int sequenceNumber,
-            int totalSequences,
-            @Nullable SessionProgress progress,
+            SessionProgress progress,
             String expectedHeaderLine,
             String expectedSurfaceLine
     ) {}
 
     static Stream<HeaderAndSurfaceLineParameters> headerAndSurfaceLines() {
-        SessionProgress progress = SessionProgress.builder().accepted(43).left(14).skipped(3).build();
+        SessionProgress progress = SessionProgress.builder().accepted(43).left(14).position(1, 60).skipped(3).build();
         String header = "Sequence 1 of 60 (43 accepted, 3 skipped, 14 left)";
         List<Segment> dollars = List.of(token("$"), token("5"));
         return Stream.of(
-                new HeaderAndSurfaceLineParameters(
-                        "without_progress_shows_the_position_alone",
-                        dollars,
-                        1,
-                        60,
-                        null,
-                        "Sequence 1 of 60",
-                        "$5"
-                ),
-                new HeaderAndSurfaceLineParameters(
-                        "with_progress_keeps_the_spacing",
-                        dollars,
-                        1,
-                        60,
-                        progress,
-                        header,
-                        "$5"
-                ),
+                new HeaderAndSurfaceLineParameters("with_progress_keeps_the_spacing", dollars, progress, header, "$5"),
                 new HeaderAndSurfaceLineParameters(
                         "groups_every_number",
                         dollars,
-                        6_000,
-                        10_000,
-                        SessionProgress.builder().accepted(1_234).left(5_678).skipped(2_345).build(),
+                        SessionProgress.builder()
+                                .accepted(1_234)
+                                .left(5_678)
+                                .position(6_000, 10_000)
+                                .skipped(2_345)
+                                .build(),
                         "Sequence 6,000 of 10,000 (1,234 accepted, 2,345 skipped, 5,678 left)",
                         "$5"
                 ),
                 new HeaderAndSurfaceLineParameters(
                         "shows_zero_counts",
                         dollars,
-                        812,
-                        5_000,
-                        SessionProgress.builder().accepted(0).left(1).skipped(0).build(),
+                        SessionProgress.builder().accepted(0).left(1).position(812, 5_000).skipped(0).build(),
                         "Sequence 812 of 5,000 (0 accepted, 0 skipped, 1 left)",
                         "$5"
                 ),
                 new HeaderAndSurfaceLineParameters(
                         "line_feed",
                         List.of(token("a"), excluded("\n\n"), token("b")),
-                        1,
-                        60,
                         progress,
                         header,
                         "a  b"
@@ -240,8 +221,6 @@ class TaggingViewModelsTest {
                 new HeaderAndSurfaceLineParameters(
                         "carriage_return_and_line_feed_are_one_space",
                         List.of(token("a"), excluded("\r\n"), token("b")),
-                        1,
-                        60,
                         progress,
                         header,
                         "a b"
@@ -249,8 +228,6 @@ class TaggingViewModelsTest {
                 new HeaderAndSurfaceLineParameters(
                         "line_separator",
                         List.of(token("a"), excluded("\u2028"), token("b")),
-                        1,
-                        60,
                         progress,
                         header,
                         "a b"
@@ -258,8 +235,6 @@ class TaggingViewModelsTest {
                 new HeaderAndSurfaceLineParameters(
                         "tab",
                         List.of(token("a"), excluded("\t"), token("b")),
-                        1,
-                        60,
                         progress,
                         header,
                         "a b"
@@ -267,8 +242,6 @@ class TaggingViewModelsTest {
                 new HeaderAndSurfaceLineParameters(
                         "escape_character_inside_a_token",
                         List.of(token("a\u001b[31mb")),
-                        1,
-                        60,
                         progress,
                         header,
                         "a [31mb"
@@ -276,8 +249,6 @@ class TaggingViewModelsTest {
                 new HeaderAndSurfaceLineParameters(
                         "c1_control_character_inside_a_token",
                         List.of(token("a\u009b31mb")),
-                        1,
-                        60,
                         progress,
                         header,
                         "a 31mb"
@@ -289,18 +260,14 @@ class TaggingViewModelsTest {
     @ParameterizedTest
     void headerAndSurfaceLines(HeaderAndSurfaceLineParameters parameters) {
         // ARRANGE //
-        AnnotatorSequence.Builder<String> builder = AnnotatorSequence
+        AnnotatorSequence<String> sequence = AnnotatorSequence
                 .builder(new Tokenization(parameters.segments()), TAG_PROVIDER)
-                .position(parameters.sequenceNumber(), parameters.totalSequences());
-        SessionProgress progress = parameters.progress();
-        if (progress != null) {
-            builder.progress(progress);
-        }
-        AnnotatorSequence<String> sequence = builder.build();
+                .build();
 
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
+                parameters.progress(),
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -308,7 +275,7 @@ class TaggingViewModelsTest {
                 null,
                 null
         );
-        EditViewModel editViewModel = editScreen(sequence, 0, TAG_PROVIDER).viewModel();
+        EditViewModel editViewModel = editScreen(sequence, parameters.progress(), 0, TAG_PROVIDER).viewModel();
 
         // ASSERT //
         assertEquals(parameters.expectedHeaderLine(), viewModel.headerLine());
@@ -325,6 +292,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
+                ONE_SEQUENCE_PROGRESS,
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -334,7 +302,7 @@ class TaggingViewModelsTest {
         );
 
         // ASSERT //
-        assertEquals("Sequence 1 of 1", viewModel.headerLine());
+        assertEquals("Sequence 1 of 1 (0 accepted, 0 skipped, 1 left)", viewModel.headerLine());
         assertEquals(
                 List.of(
                         new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
@@ -372,6 +340,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
+                ONE_SEQUENCE_PROGRESS,
                 parameters.effectiveView(),
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -390,13 +359,13 @@ class TaggingViewModelsTest {
     void sequenceViewModel__formatsPlaceholdersForEmptyFeaturesAndAbsentConfidence() {
         // ARRANGE //
         AnnotatorSequence<String> sequence = AnnotatorSequence.builder(tokenization(TOKENS), TAG_PROVIDER)
-                .position(1, 1)
                 .features(List.of(Set.of(createFeature("CAP")), Set.of()))
                 .build();
 
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
+                ONE_SEQUENCE_PROGRESS,
                 FeatureView.KEY,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -420,6 +389,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 withCurrentTags(sequence, List.of("VB")),
+                ONE_SEQUENCE_PROGRESS,
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -454,7 +424,6 @@ class TaggingViewModelsTest {
     static Stream<ScorelessTagParameters> sequenceViewModel__scorelessTag() {
         AnnotatorSequence<String> storedDeterminer = storedTagSequence(scoreMap("DT", 0.9, "NN", 0.1), "DT");
         AnnotatorSequence<String> withoutModel = AnnotatorSequence.builder(tokenization(List.of("jumps")), TAG_PROVIDER)
-                .position(1, 1)
                 .build();
         return Stream.of(
                 new ScorelessTagParameters(
@@ -491,6 +460,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 parameters.sequence(),
+                ONE_SEQUENCE_PROGRESS,
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -513,6 +483,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 withCurrentTags(sequence, List.of("NN", "NN")),
+                ONE_SEQUENCE_PROGRESS,
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -575,6 +546,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
+                ONE_SEQUENCE_PROGRESS,
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -619,6 +591,7 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 withCurrentTags(sequence, parameters.currentTags()),
+                ONE_SEQUENCE_PROGRESS,
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -633,10 +606,7 @@ class TaggingViewModelsTest {
 
     private static AnnotatorSequence<String> storedTagSequence(Map<String, Double> scores, String storedTag) {
         TaggedSequence<String> tagged = new TaggedSequence<>(List.of("jumps"), List.of(Set.of()), List.of(scores));
-        return AnnotatorSequence.builder(tagging(tagged), TAG_PROVIDER)
-                .position(1, 1)
-                .initialTags(List.of(storedTag))
-                .build();
+        return AnnotatorSequence.builder(tagging(tagged), TAG_PROVIDER).initialTags(List.of(storedTag)).build();
     }
 
     private static AnnotatorSequence<String> taggedSequence(
@@ -650,11 +620,7 @@ class TaggingViewModelsTest {
                 List.of(Set.of(), Set.of()),
                 List.of(firstScores, secondScores)
         );
-        return AnnotatorSequence.builder(tagging(tagged), TAG_PROVIDER)
-                .position(1, 1)
-                .features(key)
-                .verboseFeatures(verbose)
-                .build();
+        return AnnotatorSequence.builder(tagging(tagged), TAG_PROVIDER).features(key).verboseFeatures(verbose).build();
     }
 
     private static TaggedTokenization<String> tagging(TaggedSequence<String> tagged) {

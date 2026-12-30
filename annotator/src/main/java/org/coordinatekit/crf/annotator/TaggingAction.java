@@ -33,7 +33,7 @@ import java.util.Objects;
  *
  * <pre>
  * {@code
- * assertEquals(changeTag(1, "VB"), taggingInterface.present(sequence));
+ * assertEquals(changeTag(1, "VB"), taggingInterface.present(sequence, progress));
  * }
  * </pre>
  *
