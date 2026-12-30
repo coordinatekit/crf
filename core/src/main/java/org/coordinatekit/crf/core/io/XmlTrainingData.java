@@ -114,9 +114,9 @@ import java.util.stream.StreamSupport;
  *
  * <p>
  * Whitespace in token, excluded, and untagged text is part of the text. A carriage return is
- * written as {@code &#xD;} so that it reads back as written. A raw one in a file, as in a document
- * saved with Windows line endings, is read as a line feed, as XML requires. An entry with a
- * character that XML 1.0 does not allow, such as a form feed, is refused with
+ * written as <code>&amp;#xD;</code> so that it reads back as written. A raw one in a file, as in a
+ * document saved with Windows line endings, is read as a line feed, as XML requires. An entry with
+ * a character that XML 1.0 does not allow, such as a form feed, is refused with
  * {@link InvalidTrainingDataException} before any of it is written. A sequence with an empty token
  * is refused the same way, because reading would drop the token.
  *
