@@ -23,17 +23,19 @@
  * keep the tags and the undo history, so an implementation holds neither.
  *
  * <p>
- * Four orchestrators tie the I/O surface from {@code core} (tokenization, the training data format
+ * Three orchestrators tie the I/O surface from {@code core} (tokenization, the training data format
  * interfaces) to the {@link org.coordinatekit.crf.annotator.TaggingInterface} presentation
  * contract. The {@link org.coordinatekit.crf.annotator.Annotator} reads plain text line by line and
- * persists each accepted sequence to the output file. Two others rewrite training data into a new
- * file: {@link org.coordinatekit.crf.annotator.RetokenizeReviewer} brings stored sequences in line
- * with a tokenizer, and {@link org.coordinatekit.crf.annotator.TrainingDataReviewer} corrects
- * labels that a model disagrees with. The {@link org.coordinatekit.crf.annotator.AnnotationSession}
- * presents the entries of an input file that a rule selects, and continues an unfinished output. It
- * is run through {@link org.coordinatekit.crf.annotator.AnnotationSessionRunner}, with an
+ * persists each accepted sequence to the output file. The
+ * {@link org.coordinatekit.crf.annotator.TrainingDataReviewer} rewrites training data into a new
+ * file, correcting labels that a model disagrees with. The
+ * {@link org.coordinatekit.crf.annotator.AnnotationSession} presents the entries of an input file
+ * that a rule selects, and continues an unfinished output. It is run through
+ * {@link org.coordinatekit.crf.annotator.AnnotationSessionRunner}, with an
  * {@link org.coordinatekit.crf.annotator.AnnotationSessionConfiguration} that names the files and
- * their formats. The default presentation implementation is
+ * their formats. With the {@link org.coordinatekit.crf.annotator.EntryFilters#misaligned
+ * EntryFilters.misaligned} rule, a session brings stored sequences in line with a tokenizer. The
+ * default presentation implementation is
  * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
  * JLine terminal and lives in the {@code terminal} subpackage.
  */

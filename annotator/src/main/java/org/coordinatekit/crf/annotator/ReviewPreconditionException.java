@@ -22,12 +22,10 @@ import org.coordinatekit.crf.core.CrfInputException;
 import org.jspecify.annotations.NullMarked;
 
 /**
- * Thrown when a review pass is asked to run with arguments that its files cannot satisfy. Both
- * {@link RetokenizeReviewer#review(Path, Path)} and
- * {@link TrainingDataReviewer#review(Path, Path, int)} throw it for paths that violate the
+ * Thrown when a review pass is asked to run with arguments that its files cannot satisfy.
+ * {@link TrainingDataReviewer#review(Path, Path, int)} throws it for paths that violate the
  * fresh-pass precondition: the input and output must be different paths, and the output must be
- * absent or empty. {@code TrainingDataReviewer} also throws it for a start position beyond the last
- * sequence.
+ * absent or empty. It also throws it for a start position beyond the last sequence.
  *
  * <p>
  * This is a dedicated, user-facing precondition signal — distinct from the generic

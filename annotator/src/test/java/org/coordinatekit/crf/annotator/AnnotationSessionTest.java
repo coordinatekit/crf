@@ -33,6 +33,7 @@ import org.coordinatekit.crf.core.io.TrainingDataAppender;
 import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.io.TrainingEntryWriter;
+import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.Segments;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
@@ -69,11 +70,13 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.describe;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.exit;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.readOutput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.skip;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerWithTagNames;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
+import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrategy;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
@@ -828,6 +831,66 @@ class AnnotationSessionTest {
         );
         assertEquals(List.of(), presentedSurfaces());
         assertEquals(List.of(), logAppender.list);
+    }
+
+    @Test
+    void run__misalignedRulePresentsOnlyWhatTheTokenizerNowSplitsDifferently() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> lineFiles = files(
+                List.of(
+                        tagged(words(List.of("the", "dog"), List.of("DT", "NN"))),
+                        tagged(words(List.of("Smith,", "Jones"), List.of("NN", "NN"))),
+                        untagged("Brown, Lee"),
+                        tagged(words(List.of("what?"), List.of("VB"))),
+                        tagged(words(List.of("Young,", "Diaz"), List.of("NN", "NN"))),
+                        tagged(words(List.of("a", "fox"), List.of("DT", "NN")))
+                )
+        );
+        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
+        Path output = directory.resolve("output.xml");
+        SessionFiles<String> files = new SessionFiles<>(lineFiles.input(), new LineTrainingData(), output, xml);
+        taggingInterface.results.add(accept("NN", "VB", "NN"));
+        taggingInterface.results.add(skip());
+        AnnotationSession<String> session = builder()
+                .filter(EntryFilters.misaligned(new PunctuationTokenizer(), exactMatchStrategy()))
+                .build();
+
+        // ACT //
+        SessionSummary summary = run(session, files);
+
+        // ASSERT //
+        assertEquals(new SessionSummary(1, 1, 1, 3, 6, 1, 6, 0), summary);
+        assertEquals(
+                List.of(2, 5),
+                taggingInterface.presented.stream().map(AnnotatorSequence::sequenceNumber).toList()
+        );
+        assertEquals(
+                List.of(
+                        "4: The input sequence `what?` is invalid with the following reason: `The input string contains"
+                                + " an unsupported '?' character`."
+                ),
+                failures
+        );
+        assertEquals(
+                List.of(
+                        "tagged:the dog",
+                        "tagged:Smith, Jones",
+                        "untagged:Brown, Lee",
+                        "untagged:what?",
+                        "untagged:Young, Diaz",
+                        "tagged:a fox"
+                ),
+                describe(output)
+        );
+        List<TrainingSequence<String>> written = readOutput(output);
+        assertEquals(
+                List.of(List.of("the", "dog"), List.of("Smith", ",", "Jones"), List.of("a", "fox")),
+                written.stream().map(AnnotatorTestSupport::tokensOf).toList()
+        );
+        assertEquals(
+                List.of(List.of("DT", "NN"), List.of("NN", "VB", "NN"), List.of("DT", "NN")),
+                written.stream().map(AnnotatorTestSupport::tagsOf).toList()
+        );
     }
 
     @Test

@@ -424,27 +424,6 @@ public final class AnnotatorTestSupport {
         }
     }
 
-    /**
-     * Builds the retokenize flow's typed beans (string tags, {@link PunctuationTokenizer}) onto a
-     * terminal.
-     */
-    public static RetokenizeRunner.ReviewerFactory reviewerFactory() {
-        return (configuration, sharedTerminal) -> {
-            TerminalTaggingInterface<String> ui = TerminalTaggingInterface.<String>builder()
-                    .tagProvider(TAG_PROVIDER)
-                    .terminal(sharedTerminal)
-                    .threshold(configuration.threshold())
-                    .build();
-            return RetokenizeReviewer.<String>builder()
-                    .tagProvider(TAG_PROVIDER)
-                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
-                    .taggingInterface(ui)
-                    .terminal(sharedTerminal)
-                    .tokenizer(new PunctuationTokenizer())
-                    .build();
-        };
-    }
-
     public static <T> Map<T, Double> scoreMap(T firstTag, double firstScore, T secondTag, double secondScore) {
         Map<T, Double> scores = new LinkedHashMap<>();
         scores.put(firstTag, firstScore);

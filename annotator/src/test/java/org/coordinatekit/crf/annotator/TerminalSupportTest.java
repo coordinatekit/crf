@@ -41,9 +41,8 @@ import java.util.stream.Stream;
 
 /**
  * Direct tests for the parser-free terminal glue {@link TerminalSupport} shared by
- * {@link AnnotatorRunner}, {@link RetokenizeRunner}, and {@link ReviewRunner}: the
- * interactive-terminal precondition, the action-failure mapping, and the terminal lifecycle of the
- * supplier-based entry.
+ * {@link AnnotatorRunner} and {@link ReviewRunner}: the interactive-terminal precondition, the
+ * action-failure mapping, and the terminal lifecycle of the supplier-based entry.
  */
 class TerminalSupportTest {
     record ActionFailureParameters(String name, RuntimeException thrown, String expectedMessage) {}

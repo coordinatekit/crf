@@ -35,7 +35,7 @@ import picocli.CommandLine.ParameterException;
  * delegates to {@link ReviewRunner}.
  *
  * <p>
- * The peer of {@link RetokenizeCommand} for the label review flow, with three differences. A model
+ * The peer of {@link AnnotatorCommand} for the label review flow, with three differences. A model
  * is required. The threshold decides which sequences are presented, not only which rows are
  * highlighted. The {@code --start-at} option sets the first sequence to present.
  *

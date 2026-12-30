@@ -15,66 +15,78 @@
  */
 package org.coordinatekit.crf.cli;
 
-import org.coordinatekit.crf.annotator.RetokenizeConfiguration;
-import org.coordinatekit.crf.annotator.RetokenizeRunner;
+import org.coordinatekit.crf.annotator.AnnotationSessionConfiguration;
+import org.coordinatekit.crf.annotator.AnnotationSessionRunner;
+import org.coordinatekit.crf.annotator.EntryFilters;
+import org.coordinatekit.crf.core.TagProvider;
+import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
-import picocli.CommandLine.ParameterException;
+
+import static org.coordinatekit.crf.cli.ResolvedServicesFactory.sessionBuilder;
+import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrategy;
 
 /**
- * The {@code retokenize} subcommand: parses the standard flags into a
- * {@link RetokenizeConfiguration} and delegates to {@link RetokenizeRunner}.
+ * The {@code retokenize} subcommand: presents the sequences of an XML training-data file that the
+ * tokenizer now splits differently, in an
+ * {@link org.coordinatekit.crf.annotator.AnnotationSession}.
  *
  * <p>
- * The peer of {@link AnnotatorCommand} for the retokenize flow. It owns only argument parsing;
- * picocli handles the {@code --help} / {@code --version} short-circuit and maps a rejected argument
- * list to exit {@code 2}, and a bad threshold is translated to the same exit {@code 2}. The domain
- * services are resolved through {@link ResolvedServicesFactory} before the runner opens a terminal;
- * the interactive-terminal precondition, the fresh-pass precondition, and the remaining exit codes
- * live in {@link RetokenizeRunner}.
+ * The output holds one entry for each settled entry of the input. An entry that is still split as
+ * stored, or that has no tags, is written as read, and running the same command again continues
+ * where the last run stopped.
+ *
+ * <p>
+ * This class parses the arguments, checks the named feature-configuration and model files, and
+ * resolves the services. The {@link AnnotationSessionRunner} then checks the input, the output, and
+ * the terminal. The model loads last, inside the session factory.
  *
  * <p>
  * Exit codes:
  *
  * <ul>
- * <li>{@code 0} — review completed (or {@code --help} was requested);</li>
- * <li>{@code 1} — the services could not be resolved, the terminal could not be opened, the
- * fresh-pass precondition was violated, or the review failed;</li>
- * <li>{@code 2} — picocli rejected the arguments (missing required flag, invalid threshold, unknown
+ * <li>{@code 0}: the session finished or was stopped by the user, there was nothing to do, or
+ * {@code --help} or {@code --version} was requested;</li>
+ * <li>{@code 1}: startup or the run failed;</li>
+ * <li>{@code 2}: the arguments were rejected (missing required flag, invalid threshold, unknown
  * option, …).</li>
  * </ul>
  */
 @NullMarked
-@Command(name = "retokenize", mixinStandardHelpOptions = true, versionProvider = CrfVersionProvider.class, description = "Walk an XML training-data file, re-tokenize each sequence with the new "
-        + "tokenizer, re-tag misaligned sequences via an interactive prompt, and write a corrected XML file.")
+@Command(name = "retokenize", mixinStandardHelpOptions = true, versionProvider = CrfVersionProvider.class, description = "Present the sequences of an XML training-data file that the tokenizer now "
+        + "splits differently, and write the result to another file.")
 final class RetokenizeCommand implements Callable<Integer> {
-    @Option(names = {"-i", "--input"}, required = true, description = "XML training-data file to review.")
+    @Option(names = {"-i",
+                    "--input"}, required = true, description = "XML training-data file to bring in line with the tokenizer.")
     @Nullable
     Path input;
 
-    @Option(names = {"-m", "--model"}, description = "Path to a serialized model. Optional; if absent re-tagging runs "
-            + "without tag suggestions.")
+    @Option(names = {"-m",
+                    "--model"}, description = "Path to a serialized model. Optional; if absent the sequences are "
+                            + "tagged without suggestions.")
     @Nullable
     Path model;
 
     @Mixin
     private final SubcommandOptions options;
 
-    @Option(names = {"-o", "--output"}, required = true, description = "XML output file; must be absent or empty.")
+    @Option(names = {"-o",
+                    "--output"}, required = true, description = "XML output file; an existing output is continued.")
     @Nullable
     Path output;
 
     @Option(names = {"-t",
-                    "--threshold"}, defaultValue = RetokenizeConfiguration.DEFAULT_THRESHOLD_TEXT, description = "Confidence below which tokens are highlighted (in [0.0, 1.0]; "
+                    "--threshold"}, defaultValue = SubcommandOptions.DEFAULT_THRESHOLD_TEXT, description = "Confidence below which tokens are highlighted (in [0.0, 1.0]; "
                             + "default ${DEFAULT-VALUE}).")
     double threshold;
 
@@ -84,35 +96,29 @@ final class RetokenizeCommand implements Callable<Integer> {
 
     @Override
     public Integer call() throws IOException {
-        RetokenizeConfiguration configuration = configuration();
-        var factory = options.assembleFactory(
-                input,
-                model,
-                builder -> ResolvedServicesFactory.retokenizeReviewerFactory(builder, model)
-        );
-        if (factory.isEmpty()) {
-            return 1;
-        }
-        return RetokenizeRunner.run(configuration, factory.orElseThrow());
+        options.requireThreshold(threshold);
+        Optional<ResolvedServices> services = options.resolveServices(model);
+        return services.isEmpty() ? 1 : run(services.get(), services.get().tagProvider());
     }
 
-    /**
-     * Builds the configuration from the parsed flags. Package-private so the parsing seam can be
-     * asserted directly.
-     *
-     * @return the parsed configuration
-     * @throws ParameterException if the threshold is outside {@code [0.0, 1.0]}
-     */
-    RetokenizeConfiguration configuration() {
-        try {
-            return RetokenizeConfiguration.builder()
-                    .input(Objects.requireNonNull(input, "input must not be null after parsing"))
-                    .model(model)
-                    .output(Objects.requireNonNull(output, "output must not be null after parsing"))
-                    .threshold(threshold)
-                    .build();
-        } catch (IllegalArgumentException exception) {
-            throw new ParameterException(options.commandLine(), exception.getMessage());
-        }
+    /** Captures the tag type, so that nothing here needs a raw type. */
+    private <T extends Comparable<T>> int run(ResolvedServices services, TagProvider<T> tagProvider)
+            throws IOException {
+        XmlTrainingData<T> xml = new XmlTrainingData<>(tagProvider);
+        AnnotationSessionConfiguration<T> configuration = AnnotationSessionConfiguration.<T>builder()
+                .commandName(options.commandName())
+                .input(Objects.requireNonNull(input, "input must not be null after parsing"), xml)
+                .output(Objects.requireNonNull(output, "output must not be null after parsing"), xml)
+                .build();
+        return AnnotationSessionRunner.run(
+                configuration,
+                terminal -> sessionBuilder(
+                        services,
+                        tagProvider,
+                        services.loadTagger(tagProvider, model),
+                        terminal,
+                        threshold
+                ).filter(EntryFilters.misaligned(services.tokenizer(), exactMatchStrategy())).build()
+        );
     }
 }

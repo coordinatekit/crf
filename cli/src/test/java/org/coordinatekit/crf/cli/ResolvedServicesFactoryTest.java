@@ -35,8 +35,6 @@ import org.coordinatekit.crf.annotator.AnnotatorConfiguration;
 import org.coordinatekit.crf.annotator.AnnotatorRunner;
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
-import org.coordinatekit.crf.annotator.RetokenizeConfiguration;
-import org.coordinatekit.crf.annotator.RetokenizeReviewer;
 import org.coordinatekit.crf.annotator.ReviewConfiguration;
 import org.coordinatekit.crf.annotator.ReviewPreconditionException;
 import org.coordinatekit.crf.annotator.ReviewRunner;
@@ -83,7 +81,7 @@ import java.util.stream.Stream;
 
 /**
  * Tests {@link ResolvedServicesFactory}: that a fully wired {@link ResolvedServices} builder yields
- * factories whose {@code create} assembles a real {@link Annotator}, {@link RetokenizeReviewer}, or
+ * factories whose {@code create} assembles a real {@link Annotator} or
  * {@link TrainingDataReviewer}, with a model (stub tagger) and, where the flow allows it, without
  * one (null tagger), and that the default-extractor warning is emitted only when a model is loaded
  * over an unresolved feature extractor. The wiring tests drive an assembled component through the
@@ -91,10 +89,9 @@ import java.util.stream.Stream;
  * reaches the key view and the full extractor reaches the verbose view: a swap of the two builder
  * lines fails them. One test drives the review factory through a scripted terminal to show that the
  * configured threshold reaches both the reviewer and the tagging interface. Behavioral coverage of
- * the flows lives in {@code AnnotatorRunnerTest}, {@code RetokenizeRunnerTest}, and
- * {@code ReviewRunnerTest}. The resolution precedence and the model-loading guards are covered by
- * {@link ResolvedServicesTest}. {@link ResolvedServicesFactory#sessionBuilder} is covered by
- * {@link RevisitCommandTest}.
+ * the flows lives in {@code AnnotatorRunnerTest} and {@code ReviewRunnerTest}. The resolution
+ * precedence and the model-loading guards are covered by {@link ResolvedServicesTest}.
+ * {@link ResolvedServicesFactory#sessionBuilder} is covered by {@link SessionCommandTestSupport}.
  */
 class ResolvedServicesFactoryTest {
     /** Assembles a CLI component from a factory, given a terminal; mirrors {@code create}. */
@@ -345,16 +342,6 @@ class ResolvedServicesFactoryTest {
                                 .create(annotatorConfiguration(), terminal)
                 ),
                 new AssemblyParameters(
-                        "retokenize_reviewer_with_model",
-                        terminal -> ResolvedServicesFactory.retokenizeReviewerFactory(builder(), Path.of("model.bin"))
-                                .create(retokenizeConfiguration(), terminal)
-                ),
-                new AssemblyParameters(
-                        "retokenize_reviewer_without_model",
-                        terminal -> ResolvedServicesFactory.retokenizeReviewerFactory(builder(), null)
-                                .create(retokenizeConfiguration(), terminal)
-                ),
-                new AssemblyParameters(
                         "training_data_reviewer",
                         terminal -> ResolvedServicesFactory.trainingDataReviewerFactory(builder(), Path.of("model.bin"))
                                 .create(reviewConfiguration(Path.of("in.xml"), Path.of("out.xml"), 0.80), terminal)
@@ -396,28 +383,6 @@ class ResolvedServicesFactoryTest {
                         "annotator_missing_extractor_without_model_no_warning",
                         terminal -> ResolvedServicesFactory.annotatorFactory(configuredBuilder(), null)
                                 .create(annotatorConfiguration(), terminal),
-                        false
-                ),
-                new WarningParameters(
-                        "retokenize_reviewer_explicit_extractor_no_warning",
-                        terminal -> ResolvedServicesFactory.retokenizeReviewerFactory(builder(), null)
-                                .create(retokenizeConfiguration(), terminal),
-                        false
-                ),
-                new WarningParameters(
-                        "retokenize_reviewer_missing_extractor_with_model_warns",
-                        terminal -> ResolvedServicesFactory
-                                .retokenizeReviewerFactory(
-                                        configuredBuilder().taggerLoader(TAGGER_LOADER),
-                                        Path.of("model.bin")
-                                )
-                                .create(retokenizeConfiguration(), terminal),
-                        true
-                ),
-                new WarningParameters(
-                        "retokenize_reviewer_missing_extractor_without_model_no_warning",
-                        terminal -> ResolvedServicesFactory.retokenizeReviewerFactory(configuredBuilder(), null)
-                                .create(retokenizeConfiguration(), terminal),
                         false
                 ),
                 new WarningParameters(
@@ -463,30 +428,6 @@ class ResolvedServicesFactoryTest {
     private static Set<String> renderFeatures(FeatureExtractor extractor, List<String> tokens, int position) {
         Sequence<PositionedToken> sequence = new InputSequence(tokens);
         return extractor.extractAt(sequence, position).stream().map(FEATURE_FORMAT::render).collect(Collectors.toSet());
-    }
-
-    private static RetokenizeConfiguration retokenizeConfiguration() {
-        return RetokenizeConfiguration.builder().input(Path.of("in.xml")).output(Path.of("out.xml")).build();
-    }
-
-    @Test
-    void retokenizeReviewer__routesKeyToKeyViewAndFullToVerboseView(@TempDir Path tempDirectory) throws IOException {
-        // ARRANGE //
-        Path inputFile = tempDirectory.resolve("input.xml");
-        writeMisalignedSequence(inputFile);
-        Path outputFile = tempDirectory.resolve("output.xml");
-        ResolvedServices resolvedServices = routingServices();
-        CapturingTaggingInterface tagging = new CapturingTaggingInterface();
-
-        // ACT //
-        try (Terminal terminal = dumbTerminal(OutputStream.nullOutputStream())) {
-            ResolvedServicesFactory.retokenizeReviewer(resolvedServices, null, terminal, tagging)
-                    .review(inputFile, outputFile);
-        }
-
-        // ASSERT //
-        assertEquals(1, tagging.presented.size(), "exactly one sequence should be presented");
-        assertRoutedToViews(tagging.presented.getFirst());
     }
 
     private static ReviewConfiguration reviewConfiguration(Path input, Path output, double threshold) {
@@ -587,17 +528,6 @@ class ResolvedServicesFactoryTest {
                         + "</featureExtractors>"
         );
         return file;
-    }
-
-    /**
-     * Writes a one-sequence XML file whose single stored token re-tokenizes into three under
-     * {@link WhitespaceTokenizer}, so the reviewer sees it as misaligned and presents it.
-     */
-    private static void writeMisalignedSequence(Path inputFile) throws IOException {
-        XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
-        try (var writer = xml.appendingWriter(inputFile)) {
-            writer.write(tagged(TrainingSequence.ofTokens(List.of("the quick brown"), List.of("NN"))));
-        }
     }
 
     /**

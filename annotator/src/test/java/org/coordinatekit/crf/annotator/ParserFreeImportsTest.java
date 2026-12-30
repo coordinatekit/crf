@@ -39,10 +39,8 @@ class ParserFreeImportsTest {
                 "AnnotationSessionConfiguration",
                 "AnnotationSessionRunner",
                 "AnnotatorConfiguration",
-                "RetokenizeConfiguration",
                 "ReviewConfiguration",
                 "AnnotatorRunner",
-                "RetokenizeRunner",
                 "ReviewRunner"
         );
     }

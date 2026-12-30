@@ -402,8 +402,9 @@ The header is for people reading the file, and training ignores it.
 `crf` does not write one, so add it by hand after a session. It goes directly
 after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`.
 The `retokenize`, `review`, and `revisit` commands stop with an error if they
-find a header anywhere else, or a second one. `revisit` checks the header when it
-creates its output, so a run that continues an output does not check it again:
+find a header anywhere else, or a second one. `retokenize` and `revisit` check the
+header when they create their output, so a run that continues an output does not
+check it again:
 
 ```xml
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">

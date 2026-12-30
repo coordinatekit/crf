@@ -49,8 +49,8 @@ import java.util.stream.Stream;
 
 /**
  * Helpers shared by the orchestrators in this package: {@link AnnotationSession},
- * {@link Annotator}, {@link RetokenizeReviewer}, and {@link TrainingDataReviewer}. The session's
- * files and runner use some of them too.
+ * {@link Annotator}, and {@link TrainingDataReviewer}. The session's files and runner use some of
+ * them too.
  *
  * <p>
  * Each method is stateless: it derives its result from its arguments and the files they name, with

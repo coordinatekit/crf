@@ -29,7 +29,8 @@ bin/crf annotate --input addresses.txt --output training.xml
 ```
 
 `retokenize` walks an existing XML training-data file, re-tokenizes each
-sequence, re-tags the ones that no longer line up, and writes a corrected file:
+sequence, re-tags the ones that no longer line up, and writes a corrected file.
+The same command continues a run that stopped partway:
 
 ```
 bin/crf retokenize --input training.xml --output retokenized.xml

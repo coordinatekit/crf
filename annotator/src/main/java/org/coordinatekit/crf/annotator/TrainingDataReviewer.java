@@ -83,9 +83,9 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFea
  * The tagger must accept the surface of every stored sequence and split it into the stored tokens,
  * or the stored tags cannot be scored. A file with any rejected sequence fails with
  * {@link RejectedSequenceException}, and otherwise one with any mismatched sequence fails with
- * {@link TokenMismatchException}, before anything is presented or written.
- * {@link RetokenizeReviewer} repairs a token mismatch. It repairs neither a rejected sequence nor
- * missing spacing.
+ * {@link TokenMismatchException}, before anything is presented or written. An
+ * {@link AnnotationSession} with the {@link EntryFilters#misaligned EntryFilters.misaligned} rule
+ * repairs a token mismatch. It repairs neither a rejected sequence nor missing spacing.
  *
  * <p>
  * The caller supplies the training data format, as a {@link TrainingDataReader} that reads the
@@ -98,7 +98,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFea
  *
  * @param <T> the tag type
  * @see Builder
- * @see RetokenizeReviewer
+ * @see EntryFilters#misaligned
  */
 @NullMarked
 public final class TrainingDataReviewer<T extends Comparable<T>> {

@@ -37,10 +37,10 @@ directly if the `crf` command doesn't fit.
 
 ## Supplying a format from Java
 
-`Annotator.builder()`, `RetokenizeReviewer.builder()`, and
-`TrainingDataReviewer.builder()` have no default format, so an embedding
-application supplies one. When one object handles both reading
-and writing, as `XmlTrainingData` does, pass it to `trainingData`:
+`Annotator.builder()`, `TrainingDataReviewer.builder()`, and
+`AnnotationSessionConfiguration.builder()` have no default format, so an
+embedding application supplies one. When one object handles both reading and
+writing, as `XmlTrainingData` does, pass it to `trainingData`:
 
 ```java
 Annotator<String> annotator = Annotator.<String>builder()
@@ -52,24 +52,37 @@ Annotator<String> annotator = Annotator.<String>builder()
         .build();
 ```
 
-A retokenize run can read one format and write another. Here `lineFormat` stands
+An annotation session names a format for each of its files, so it can read one
+format and write another. The `crf retokenize` command runs such a session over
+the sequences that the tokenizer now splits differently. Here `lineFormat` stands
 for an application's own `TrainingDataReader`, and the output is XML:
 
 ```java
-RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
-        .tagProvider(tagProvider)
-        .taggingInterface(taggingInterface)
-        .terminal(terminal)
-        .tokenizer(tokenizer)
-        .trainingDataReader(lineFormat)
-        .trainingDataStreamer(new XmlTrainingData<>(tagProvider))
+AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfiguration.<String>builder()
+        .commandName("retokenize")
+        .input(inputFile, lineFormat)
+        .output(outputFile, new XmlTrainingData<>(tagProvider))
         .build();
+int exitCode = AnnotationSessionRunner.run(
+        configuration,
+        terminal -> AnnotationSession.<String>builder()
+                .tagProvider(tagProvider)
+                .tokenizer(tokenizer)
+                .filter(EntryFilters.misaligned(tokenizer, AlignmentModels.exactMatchStrategy()))
+                .taggingInterface(
+                        TerminalTaggingInterface.<String>builder()
+                                .tagProvider(tagProvider)
+                                .terminal(terminal)
+                                .build()
+                )
+                .build()
+);
 ```
 
-A retokenize run carries provenance over when the input format can read it, as
-`XmlTrainingData` can. The output format must then be able to write it, or
-`build()` fails. To drop provenance instead, pass a method reference such as
-`xml::readEntries` as the reader.
+A session carries provenance over to a new output when the input format can read
+it, as `XmlTrainingData` can. The output format must then be able to write it, or
+the configuration's `build()` fails. To drop provenance instead, pass a method
+reference such as `xml::readEntries` as the reader.
 
 A format that uses a tag provider must be given the same one as the builder. To
 have a file it cannot use reported as one line, a format throws an exception that

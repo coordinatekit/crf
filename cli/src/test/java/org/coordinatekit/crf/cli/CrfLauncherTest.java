@@ -163,8 +163,8 @@ class CrfLauncherTest {
         // ASSERT //
         assertEquals(1, exitCode);
         assertTrue(
-                streams.err().contains("TagProvider"),
-                "stderr should guide the user to register a TagProvider; was: " + streams.err()
+                streams.err().contains("crf retokenize: no TagProvider"),
+                "stderr should name the command and guide the user to register a TagProvider; was: " + streams.err()
         );
     }
 
