@@ -160,6 +160,10 @@ class SessionFilesTest {
         }), new CheckExceptionParameters("input_is_a_directory", directory -> {
             Path input = Files.createDirectory(directory.resolve("input.lines"));
             return failing(input, directory.resolve("output.lines"), "The input " + input + " is a directory.");
+        }), new CheckExceptionParameters("input_is_not_a_regular_file", directory -> {
+            assumeTrue(Files.exists(Path.of("/dev/null")), "/dev/null does not exist");
+            Path input = Path.of("/dev/null");
+            return failing(input, directory.resolve("output.lines"), "The input /dev/null is not a regular file.");
         }), new CheckExceptionParameters("unreadable_input", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             makeUnreadable(input);
@@ -283,9 +287,10 @@ class SessionFilesTest {
         SessionFiles<String> files = new SessionFiles<>(file, XML, file, XML);
 
         // ACT //
-        assertThrows(SessionFileException.class, files::check);
+        SessionFileException exception = assertThrows(SessionFileException.class, files::check);
 
         // ASSERT //
+        assertEquals("The input " + file + " and the output " + file + " are the same file.", exception.getMessage());
         assertEquals(cutOff, Files.readString(file));
     }
 

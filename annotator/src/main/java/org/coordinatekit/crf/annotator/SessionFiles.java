@@ -117,10 +117,10 @@ final class SessionFiles<T extends Comparable<T>> {
      * output untouched. An output that a killed run left unfinished is then recovered and counted.
      *
      * @return the counts
-     * @throws SessionFileException if the input does not exist, is a directory, or cannot be read; if
-     *         the output is a directory, cannot be read, or is absent along with its directory; if both
-     *         paths name the same file; if either file is malformed; if the output holds more entries
-     *         than the input; or if an unfinished output cannot be written
+     * @throws SessionFileException if the input does not exist, is a directory, is not a regular file,
+     *         or cannot be read; if the output is a directory, cannot be read, or is absent along with
+     *         its directory; if both paths name the same file; if either file is malformed; if the
+     *         output holds more entries than the input; or if an unfinished output cannot be written
      * @throws IOException if reading a file fails, or the output cannot be recovered
      * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the output is damaged
      *         beyond recovery; a format may report this with a different
@@ -236,6 +236,9 @@ final class SessionFiles<T extends Comparable<T>> {
             throw new SessionFileException(String.format("The input %s does not exist.", input));
         } else if (Files.isDirectory(input)) {
             throw new SessionFileException(String.format("The input %s is a directory.", input));
+        } else if (!Files.isRegularFile(input)) {
+            // The input is read more than once, so a pipe or device that can be read only once is refused.
+            throw new SessionFileException(String.format("The input %s is not a regular file.", input));
         } else if (!Files.isReadable(input)) {
             throw new SessionFileException(String.format("The input %s cannot be read.", input));
         }
