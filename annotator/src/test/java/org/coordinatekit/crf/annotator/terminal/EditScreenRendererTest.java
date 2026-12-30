@@ -49,8 +49,8 @@ class EditScreenRendererTest {
     void appendTo(AppendToParameters parameters) {
         // ARRANGE //
         EditViewModel viewModel = new EditViewModel(
-                "Sequence 1 of 1: the fox",
-                "the surface",
+                "Sequence 1 of 1",
+                "the fox",
                 "Token 1 of 2: the",
                 parameters.tagRows(),
                 "Enter the number to select the correct tag or C to cancel."
@@ -60,7 +60,7 @@ class EditScreenRendererTest {
         String output = render(viewModel);
 
         // ASSERT //
-        assertTrue(output.contains("Sequence 1 of 1: the fox"), "expected the header line");
+        assertTrue(output.contains("Sequence 1 of 1"), "expected the header line");
         assertTrue(output.contains("Token 1 of 2: the"), "expected the token line");
         assertTrue(
                 output.lines()

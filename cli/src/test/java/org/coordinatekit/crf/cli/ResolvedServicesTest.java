@@ -15,7 +15,6 @@
  */
 package org.coordinatekit.crf.cli;
 
-import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import static org.coordinatekit.crf.cli.CommandExecutionTestSupport.assertMessageContains;
 import static org.coordinatekit.crf.cli.TestCrfTagger.taggerOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,6 +29,7 @@ import org.coordinatekit.crf.core.InputSequence;
 import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
+import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.spi.AmbiguousServiceException;

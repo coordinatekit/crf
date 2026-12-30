@@ -20,12 +20,16 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.jline.terminal.Terminal;
+import org.jline.terminal.impl.DumbTerminal;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.stream.Stream;
 
 class TerminalSupportTest {
@@ -44,6 +48,19 @@ class TerminalSupportTest {
                                 () -> nonInteractiveTerminal(),
                                 true,
                                 "crf review requires an interactive terminal; got terminal type: dumb"
+                                        + System.lineSeparator()
+                        ),
+                        new RejectDumbTerminalParameters(
+                                "dumb_color",
+                                () -> new DumbTerminal(
+                                        "test",
+                                        Terminal.TYPE_DUMB_COLOR,
+                                        new ByteArrayInputStream(new byte[0]),
+                                        new ByteArrayOutputStream(),
+                                        StandardCharsets.UTF_8
+                                ),
+                                true,
+                                "crf review requires an interactive terminal; got terminal type: dumb-color"
                                         + System.lineSeparator()
                         ),
                         new RejectDumbTerminalParameters("interactive", () -> quietTerminal(), false, "")

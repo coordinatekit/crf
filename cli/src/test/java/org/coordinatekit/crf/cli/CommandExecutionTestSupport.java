@@ -262,8 +262,9 @@ abstract class CommandExecutionTestSupport {
 
         // ASSERT //
         assertEquals(1, execution.exitCode());
+        // The command stands alone in the shared cases, so it has no "crf" in front of its name.
         assertEquals(
-                startupFailurePrefix() + parameters.expectedDescription() + " does not exist or is not readable: "
+                commandName() + ": " + parameters.expectedDescription() + " does not exist or is not readable: "
                         + unreadable + System.lineSeparator(),
                 execution.err()
         );
@@ -286,7 +287,7 @@ abstract class CommandExecutionTestSupport {
         Files.createDirectory(tempDirectory.resolve("directory"));
         Path model = Files.createFile(tempDirectory.resolve("model"));
         Path input = tempDirectory.resolve(parameters.fileName());
-        // A session command resolves its services before it checks the input, so they have to resolve.
+        // A command resolves its services before it checks the input, so they have to resolve.
         ResolvedServices.Builder servicesBuilder = ResolvedServices.builder()
                 .tagProvider(new StringTagProvider(Set.of("NN"), "NN"));
 
@@ -304,7 +305,11 @@ abstract class CommandExecutionTestSupport {
 
         // ASSERT //
         assertEquals(1, execution.exitCode());
-        assertEquals(unreadableInputMessage(input) + System.lineSeparator(), execution.err());
+        String expectedProblem = Files.isDirectory(input) ? " is a directory." : " does not exist.";
+        assertEquals(
+                commandName() + ": The input " + input + expectedProblem + System.lineSeparator(),
+                execution.err()
+        );
     }
 
     @Test
@@ -331,18 +336,6 @@ abstract class CommandExecutionTestSupport {
     /** Returns the lines written to the standard error stream, without SLF4J's own. */
     List<String> standardErrorLines() {
         return streams.err().lines().filter(line -> !line.startsWith("SLF4J(")).toList();
-    }
-
-    /** Returns what the command under test puts in front of the message of a startup failure. */
-    String startupFailurePrefix() {
-        // The command stands alone in the shared cases, so it has no "crf" in front of its name.
-        return commandName() + ": ";
-    }
-
-    /** Returns the message that the command under test prints for an input it cannot read. */
-    String unreadableInputMessage(Path input) {
-        return commandName() + ": The input " + input
-                + (Files.isDirectory(input) ? " is a directory." : " does not exist.");
     }
 
     /** Returns {@code arguments}, followed by {@code --model model} when the command requires one. */

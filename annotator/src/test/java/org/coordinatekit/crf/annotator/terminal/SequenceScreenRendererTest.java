@@ -60,8 +60,8 @@ class SequenceScreenRendererTest {
     void appendTo__featureSectionVisibility(FeatureSectionParameters parameters) {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1: The fox",
-                "the surface",
+                "Sequence 1 of 1",
+                "The fox",
                 List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 parameters.featureRows(),
                 null,
@@ -127,8 +127,8 @@ class SequenceScreenRendererTest {
     void appendTo__modelColumns(ModelColumnsParameters parameters) {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1: The jumps",
-                "the surface",
+                "Sequence 1 of 1",
+                "The jumps",
                 parameters.tokenRows(),
                 null,
                 null,
@@ -149,8 +149,8 @@ class SequenceScreenRendererTest {
     void appendTo__rendersHeaderTableAndPrompt() {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1: The fox",
-                "the surface",
+                "Sequence 1 of 1",
+                "The fox",
                 List.of(
                         new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
                         new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
@@ -164,7 +164,7 @@ class SequenceScreenRendererTest {
         String output = render(viewModel);
 
         // ASSERT //
-        assertTrue(output.contains("Sequence 1 of 1: The fox"), "expected the header line");
+        assertTrue(output.contains("Sequence 1 of 1"), "expected the header line");
         assertTrue(
                 output.lines()
                         .anyMatch(
@@ -187,8 +187,8 @@ class SequenceScreenRendererTest {
     void appendTo__stylesLowConfidenceRowsOnly() {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1: The fox",
-                "the surface",
+                "Sequence 1 of 1",
+                "The fox",
                 List.of(
                         new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
                         new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
@@ -265,8 +265,8 @@ class SequenceScreenRendererTest {
     void appendTo__totalLikelihoodLine(TotalLikelihoodParameters parameters) {
         // ARRANGE //
         TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1: The fox",
-                "the surface",
+                "Sequence 1 of 1",
+                "The fox",
                 List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 null,
                 parameters.totalLikelihoodText(),
