@@ -154,49 +154,60 @@ class SessionFilesTest {
     record CheckExceptionParameters(String name, Arrangement arrangement) {}
 
     static Stream<CheckExceptionParameters> check__exception() {
-        return Stream.of(new CheckExceptionParameters("missing_input", directory -> {
+        Stream.Builder<CheckExceptionParameters> cases = Stream.builder();
+        cases.add(new CheckExceptionParameters("missing_input", directory -> {
             Path input = directory.resolve("input.lines");
             return failing(input, directory.resolve("output.lines"), "The input " + input + " does not exist.");
-        }), new CheckExceptionParameters("input_is_a_directory", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("input_is_a_directory", directory -> {
             Path input = Files.createDirectory(directory.resolve("input.lines"));
             return failing(input, directory.resolve("output.lines"), "The input " + input + " is a directory.");
-        }), new CheckExceptionParameters("input_is_not_a_regular_file", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("input_is_not_a_regular_file", directory -> {
             assumeTrue(Files.exists(Path.of("/dev/null")), "/dev/null does not exist");
             Path input = Path.of("/dev/null");
             return failing(input, directory.resolve("output.lines"), "The input /dev/null is not a regular file.");
-        }), new CheckExceptionParameters("unreadable_input", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("unreadable_input", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             makeUnreadable(input);
             return failing(input, directory.resolve("output.lines"), "The input " + input + " cannot be read.");
-        }), new CheckExceptionParameters("output_is_a_directory", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("output_is_a_directory", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             Path output = Files.createDirectory(directory.resolve("output.lines"));
             return failing(input, output, "The output " + output + " is a directory.");
-        }), new CheckExceptionParameters("unreadable_output", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("unreadable_output", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             Path output = Files.writeString(directory.resolve("output.lines"), "=a\n");
             makeUnreadable(output);
             return failing(input, output, "The output " + output + " cannot be read.");
-        }), new CheckExceptionParameters("missing_output_directory", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("missing_output_directory", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             Path output = directory.resolve("absent").resolve("output.lines");
             return failing(input, output, "The directory of the output " + output + " does not exist.");
-        }), new CheckExceptionParameters("same_file_spelled_differently", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("same_file_spelled_differently", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             Path output = directory.resolve(".").resolve("input.lines");
             return failing(input, output, "The input " + input + " and the output " + output + " are the same file.");
-        }), new CheckExceptionParameters("same_file_through_a_link", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("same_file_through_a_link", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             Path output = Files.createSymbolicLink(directory.resolve("output.lines"), input);
             return failing(input, output, "The input " + input + " and the output " + output + " are the same file.");
-        }), new CheckExceptionParameters("malformed_input", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("malformed_input", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "bad\n");
             return failing(
                     input,
                     directory.resolve("output.lines"),
                     "Cannot read the input " + input + ": A segment has no '=' separator: bad"
             );
-        }), new CheckExceptionParameters("unrecoverable_output", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("unrecoverable_output", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             Path output = Files.writeString(directory.resolve("output.lines"), "bad\n");
             return new FailingFiles(
@@ -206,7 +217,8 @@ class SessionFilesTest {
                     InvalidTrainingDataException.class,
                     "Cannot append to 'output.lines': A segment has no '=' separator: bad"
             );
-        }), new CheckExceptionParameters("malformed_output", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("malformed_output", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
             Path output = Files.writeString(directory.resolve("output.lines"), "bad\n");
             return new FailingFiles(
@@ -216,7 +228,8 @@ class SessionFilesTest {
                     SessionFileException.class,
                     "Cannot read the output " + output + ": A segment has no '=' separator: bad"
             );
-        }), new CheckExceptionParameters("too_many_entries", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("too_many_entries", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n=b\n");
             Path output = Files.writeString(directory.resolve("output.lines"), "=a\n=b\n=c\n");
             return failing(
@@ -224,12 +237,14 @@ class SessionFilesTest {
                     output,
                     "The output " + output + " holds 3 entries, more than the 2 in the input " + input + "."
             );
-        }), new CheckExceptionParameters("unwritable_output", directory -> {
+        }));
+        cases.add(new CheckExceptionParameters("unwritable_output", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n=b\n");
             Path output = Files.writeString(directory.resolve("output.lines"), "=a\n");
             makeReadOnly(output);
             return failing(input, output, "The output " + output + " cannot be written.");
         }));
+        return cases.build();
     }
 
     @MethodSource
