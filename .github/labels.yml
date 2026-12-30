@@ -1,6 +1,6 @@
 - name: "area: annotator"
   color: c5def5
-  description: Interactive annotate, retokenize, and review flows
+  description: Interactive annotate, retokenize, review, and revisit flows
 
 - name: "area: build"
   color: c5def5

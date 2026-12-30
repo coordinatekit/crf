@@ -27,8 +27,8 @@ import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Spec;
 
 /**
- * The top-level {@code crf} command that hosts the {@code annotate}, {@code retokenize}, and
- * {@code review} subcommands.
+ * The top-level {@code crf} command that hosts the {@code annotate}, {@code retokenize},
+ * {@code review}, and {@code revisit} subcommands.
  *
  * <p>
  * It carries no flags of its own beyond the standard help and version options. Invoked with no

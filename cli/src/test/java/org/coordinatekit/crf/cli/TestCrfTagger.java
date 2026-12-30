@@ -15,10 +15,18 @@
  */
 package org.coordinatekit.crf.cli;
 
+import org.coordinatekit.crf.core.PositionedToken;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
+import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
+import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jspecify.annotations.NullMarked;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -32,6 +40,24 @@ final class TestCrfTagger implements CrfTagger<String> {
 
     private TestCrfTagger(Function<String, TaggedTokenization<String>> tag) {
         this.tag = tag;
+    }
+
+    /**
+     * Returns a tagger that splits on whitespace and gives every token the tag {@code NN} with
+     * {@code score}.
+     */
+    static TestCrfTagger scoring(double score) {
+        WhitespaceTokenizer tokenizer = new WhitespaceTokenizer();
+        return taggerOf(input -> {
+            Tokenization tokenization = tokenizer.tokenize(input);
+            List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
+            TaggedSequence<String> taggedSequence = new TaggedSequence<>(
+                    tokens,
+                    Collections.nCopies(tokens.size(), Set.of()),
+                    Collections.nCopies(tokens.size(), Map.of("NN", score))
+            );
+            return TaggedTokenizations.of(taggedSequence, tokenization, tags -> score);
+        });
     }
 
     @Override

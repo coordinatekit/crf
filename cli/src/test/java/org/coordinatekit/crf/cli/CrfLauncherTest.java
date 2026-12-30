@@ -124,6 +124,10 @@ class CrfLauncherTest {
                 streams.out().lines().anyMatch(line -> line.strip().startsWith("review ")),
                 "help should list the review subcommand; was: " + streams.out()
         );
+        assertTrue(
+                streams.out().lines().anyMatch(line -> line.strip().startsWith("revisit ")),
+                "help should list the revisit subcommand; was: " + streams.out()
+        );
         // The banner renders above the usage block...
         assertTrue(streams.out().contains(BANNER_MARKER), "help should show the brand banner; was: " + streams.out());
         assertTrue(
@@ -179,6 +183,22 @@ class CrfLauncherTest {
         assertTrue(
                 streams.err().contains("TagProvider"),
                 "stderr should guide the user to register a TagProvider; was: " + streams.err()
+        );
+    }
+
+    @Test
+    void run__revisitWithoutTagProviderFailsFast(@TempDir Path temporaryDirectory) throws IOException {
+        // ARRANGE //
+        Path input = Files.createFile(temporaryDirectory.resolve("in.xml"));
+
+        // ACT //
+        int exitCode = CrfLauncher.run(new String[] {"revisit", "-i", input.toString(), "-o", "out.xml"});
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        assertTrue(
+                streams.err().contains("crf revisit: no TagProvider"),
+                "stderr should name the command and guide the user to register a TagProvider; was: " + streams.err()
         );
     }
 

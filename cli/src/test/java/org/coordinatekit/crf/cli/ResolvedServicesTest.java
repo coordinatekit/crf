@@ -45,10 +45,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -136,6 +140,23 @@ class ResolvedServicesTest {
 
         // ASSERT //
         assertSame(UNUSED_TAGGER, loaded);
+    }
+
+    @Test
+    void loadTagger__missingTaggerLoader() {
+        // ARRANGE //
+        ResolvedServices resolvedServices = withoutTaggerLoaderService(
+                () -> ResolvedServices.builder().tagProvider(TAG_PROVIDER).resolve()
+        );
+
+        // ACT //
+        CrfStartupException exception = assertThrows(
+                CrfStartupException.class,
+                () -> resolvedServices.loadTagger(Path.of("model.bin"))
+        );
+
+        // ASSERT //
+        assertMessageContains(exception, "--model model.bin", "no TaggerLoader service is available");
     }
 
     @Test
@@ -409,5 +430,27 @@ class ResolvedServicesTest {
         // Regression guard: bundling :mallet in the CLI puts a CrfTaggerLoader on the runtime classpath,
         // so the annotator's --model path works out of the box without a hand-dropped ext/ jar.
         assertInstanceOf(MalletCrfTaggerLoader.class, CrfServices.taggerLoader(null).orElseThrow());
+    }
+
+    /**
+     * Runs {@code action} with a context class loader that hides every {@link CrfTaggerLoader} service
+     * registration, so discovery finds no loader.
+     */
+    static <T> T withoutTaggerLoaderService(Supplier<T> action) {
+        Thread thread = Thread.currentThread();
+        ClassLoader original = thread.getContextClassLoader();
+        thread.setContextClassLoader(new ClassLoader(original) {
+            @Override
+            public Enumeration<URL> getResources(String name) throws IOException {
+                return name.equals("META-INF/services/" + CrfTaggerLoader.class.getName())
+                        ? Collections.emptyEnumeration()
+                        : super.getResources(name);
+            }
+        });
+        try {
+            return action.get();
+        } finally {
+            thread.setContextClassLoader(original);
+        }
     }
 }

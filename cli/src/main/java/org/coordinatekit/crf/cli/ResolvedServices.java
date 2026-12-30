@@ -47,12 +47,12 @@ import java.util.Set;
  * built-in fallback). The set is internally untyped — the tag type is erased to a wildcard —
  * because the slots come from independent sources that cannot prove their agreement at compile
  * time. The companion {@link ResolvedServicesFactory} assembles them into a typed annotator or
- * reviewer with the unchecked casts that gap requires. The resolved {@link FeatureExtractor},
- * {@link FeatureFormat}, and {@link TagProvider} are threaded into both the tagger (via
- * {@link #loadTagger}) and the runner's verbose view, so they are coherent by construction; the key
- * extractor feeds the runner's key view only. {@link CrfTaggerLoader#load} is generic in the tag
- * type, so the tagger it returns is bound to the services it is handed rather than to a type of its
- * own (see {@link CrfTaggerLoader}).
+ * reviewer with the unchecked casts that gap requires, and into a session by capturing the tag
+ * type. The resolved {@link FeatureExtractor}, {@link FeatureFormat}, and {@link TagProvider} are
+ * threaded into both the tagger (via {@link #loadTagger}) and the runner's verbose view, so they
+ * are coherent by construction; the key extractor feeds the runner's key view only.
+ * {@link CrfTaggerLoader#load} is generic in the tag type, so the tagger it returns is bound to the
+ * services it is handed rather than to a type of its own (see {@link CrfTaggerLoader}).
  *
  * @see Builder
  * @see ResolvedServicesFactory
@@ -313,9 +313,49 @@ final class ResolvedServices {
      */
     @Nullable
     CrfTagger<?> loadTagger(@Nullable Path modelPath) throws IOException {
+        return loadTagger(tagProvider, modelPath);
+    }
+
+    /**
+     * Loads the tagger for {@code modelPath} with its tag type captured, or returns {@code null} when
+     * no model was supplied. It is otherwise {@link #loadTagger(Path)}.
+     *
+     * @param tagProvider this object's own {@link #tagProvider()}, passed to capture its type
+     * @param modelPath the serialized model to load, or {@code null} to run without tag suggestions
+     * @param <T> the tag type
+     * @return the loaded tagger, or {@code null} if {@code modelPath} is {@code null}
+     * @throws CrfStartupException if a model was supplied but no {@link CrfTaggerLoader} is available,
+     *         or loading fails with a {@link CrfException}
+     * @throws IOException if reading the model fails
+     */
+    @Nullable
+    <T extends Comparable<T>> CrfTagger<T> loadTagger(TagProvider<T> tagProvider, @Nullable Path modelPath)
+            throws IOException {
         if (modelPath == null) {
             return null;
         }
+        CrfTaggerLoader requiredTaggerLoader = requireTaggerLoader(modelPath);
+        FeatureExtractor resolvedFeatureExtractor = fullFeatureExtractor != null ? fullFeatureExtractor
+                : emptyFeatureExtractor();
+        try {
+            return requiredTaggerLoader
+                    .load(modelPath, resolvedFeatureExtractor, featureFormat, tagProvider, tokenizer);
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfException)) {
+                throw exception;
+            }
+            throw CrfStartupException.loadFailure("the model from " + modelPath, exception);
+        }
+    }
+
+    /**
+     * Returns the resolved model loader for a command that was given a model, failing if there is none.
+     *
+     * @param modelPath the model named on the command line, reported in the failure message
+     * @return the tagger loader
+     * @throws CrfStartupException if no {@link CrfTaggerLoader} is available
+     */
+    CrfTaggerLoader requireTaggerLoader(Path modelPath) {
         if (taggerLoader == null) {
             throw new CrfStartupException(
                     "a model was supplied (--model " + modelPath
@@ -324,16 +364,7 @@ final class ResolvedServices {
                             + " the mallet module (or another TaggerLoader provider)"
             );
         }
-        FeatureExtractor resolvedFeatureExtractor = fullFeatureExtractor != null ? fullFeatureExtractor
-                : emptyFeatureExtractor();
-        try {
-            return taggerLoader.load(modelPath, resolvedFeatureExtractor, featureFormat, tagProvider, tokenizer);
-        } catch (RuntimeException exception) {
-            if (!(exception instanceof CrfException)) {
-                throw exception;
-            }
-            throw CrfStartupException.loadFailure("the model from " + modelPath, exception);
-        }
+        return taggerLoader;
     }
 
     /**

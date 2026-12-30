@@ -18,7 +18,7 @@ bin/crf --help
 bin/crf --version
 ```
 
-With no subcommand, `crf` prints usage and exits `2`. Three subcommands do the
+With no subcommand, `crf` prints usage and exits `2`. Four subcommands do the
 work.
 
 `annotate` walks a plain-text input file line by line, tags each line through an
@@ -42,10 +42,18 @@ stored tags a model considers unlikely, and writes a corrected file:
 bin/crf review --input training.xml --output reviewed.xml --model model.crf
 ```
 
-The `--model <path>` flag names a trained model. It is optional for `annotate`
-and `retokenize`, which use it for tag suggestions, and required for `review`.
-Run a subcommand with `--help`, such as `bin/crf review --help`, for its full
-flag list.
+`revisit` presents the skipped sequences of an XML training-data file, the
+`crf:SkippedSequence` elements, and writes a file that holds them tagged. The
+same command continues a run that stopped partway:
+
+```
+bin/crf revisit --input training.xml --output revisited.xml
+```
+
+The `--model <path>` flag names a trained model. It is optional for `annotate`,
+`retokenize`, and `revisit`, which use it for tag suggestions, and required for
+`review`. Run a subcommand with `--help`, such as `bin/crf review --help`, for
+its full flag list.
 
 ## Registering your components
 

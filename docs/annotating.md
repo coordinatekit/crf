@@ -401,8 +401,9 @@ The header is for people reading the file, and training ignores it.
 
 `crf` does not write one, so add it by hand after a session. It goes directly
 after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`.
-Both `retokenize` and `review` stop with an error if they find a header anywhere
-else, or a second one:
+The `retokenize`, `review`, and `revisit` commands stop with an error if they
+find a header anywhere else, or a second one. `revisit` checks the header when it
+creates its output, so a run that continues an output does not check it again:
 
 ```xml
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
@@ -426,9 +427,10 @@ optional, keep that order, and `<crf:Retrieved>` is a date written as
 `YYYY-MM-DD`. Escape `&` as `&amp;` and `<` as `&lt;`. Text between the header's
 elements and attributes on them are errors, reported with the line and column.
 
-All three commands keep the header. `annotate` appends after what the file
-already holds. `retokenize` and `review` copy the header's values into the new
-file, so comments and formatting inside the header are not carried over.
+All four commands keep the header. `annotate` appends after what the file
+already holds. `retokenize`, `review`, and `revisit` copy the header's values
+into the new file, so comments and formatting inside the header are not carried
+over.
 
 ## When things go wrong
 
@@ -443,7 +445,7 @@ extractor it was trained with: load it without one and `crf` still runs but prin
 a warning, and its suggestions are not trustworthy. Finally, the model has to hold
 at least one of the tag provider's tags. A model trained for another task, or
 before the tags were renamed, can hold none of them, and `crf` then stops before
-the terminal opens. Pass the right model, or retrain it with the current tags.
+it shows a sequence. Pass the right model, or retrain it with the current tags.
 
 For exit codes and the full flag reference, see the `cli` module's README.
 
@@ -452,7 +454,7 @@ For exit codes and the full flag reference, see the `cli` module's README.
 - [Getting Started](getting-started) trains a model from the data you annotate and
   tags new text in code.
 - The `cli` module's README gives the full flag and exit-code reference for
-  `annotate`, `retokenize`, and `review`.
+  `annotate`, `retokenize`, `review`, and `revisit`.
 - When you change tokenizers, `crf retokenize` repairs existing training data so it
   stays aligned with how new input is split. It uses the same tagging screen as
   `annotate`.

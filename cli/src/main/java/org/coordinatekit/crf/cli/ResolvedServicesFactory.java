@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.cli;
 
+import org.coordinatekit.crf.annotator.AnnotationSession;
 import org.coordinatekit.crf.annotator.Annotator;
 import org.coordinatekit.crf.annotator.AnnotatorRunner;
 import org.coordinatekit.crf.annotator.RetokenizeReviewer;
@@ -42,28 +43,32 @@ import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * Builds the runner factories that turn a resolved {@link ResolvedServices} set into an
- * {@link Annotator}, {@link RetokenizeReviewer}, or {@link TrainingDataReviewer}.
+ * Turns a resolved {@link ResolvedServices} set into what a command runs: a runner factory that
+ * assembles an {@link Annotator}, {@link RetokenizeReviewer}, or {@link TrainingDataReviewer}, or
+ * the {@link AnnotationSession.Builder} of a command that runs a session.
  *
  * <p>
- * Resolution and model loading happen eagerly when a factory is requested, so a missing tag
- * provider or an unreadable model fails with a {@link CrfStartupException} before the runner opens
- * a terminal. The returned factory only assembles the terminal-bound objects when the runner
- * invokes it.
+ * The three runner factories resolve the services and load the model eagerly, when the factory is
+ * requested, so a missing tag provider or an unreadable model fails with a
+ * {@link CrfStartupException} before the runner opens a terminal. The returned factory only
+ * assembles the terminal-bound objects when the runner invokes it. A session command resolves its
+ * services itself and loads the model inside its session factory, after the files pass their
+ * checks.
  *
  * <p>
- * The resolved services are untyped (see {@link ResolvedServices}); assembly therefore uses raw
- * builders and unchecked casts. There is no separate coherence check because none is needed: the
- * resolved full feature extractor and tag provider are shared into both the tagger and the
- * annotator/reviewer's verbose view, so their feature and tag types agree by construction. The key
- * feature extractor feeds the key view only, where its feature type is display-only — a mismatch
- * could at worst mis-render features, never throw. The only residual risk is a non-conformant
- * {@link org.coordinatekit.crf.core.tag.CrfTaggerLoader} that ignores those arguments instead of
- * building the tagger over them.
+ * The resolved services are untyped (see {@link ResolvedServices}). The runner factories therefore
+ * assemble with raw builders and unchecked casts, while {@link #sessionBuilder sessionBuilder}
+ * takes the tag provider as a typed argument and needs neither. There is no separate coherence
+ * check because none is needed: the resolved full feature extractor and tag provider are shared
+ * into both the tagger and the verbose view, so their feature and tag types agree by construction.
+ * The key feature extractor feeds the key view only, where its feature type is display-only: a
+ * mismatch could at worst render features wrongly, never throw. The only residual risk is a
+ * non-conformant {@link org.coordinatekit.crf.core.tag.CrfTaggerLoader} that ignores those
+ * arguments instead of building the tagger over them.
  *
  * <p>
  * The {@code crf} command reads and writes XML only, so every assembler gives its builder an
- * {@link XmlTrainingData}.
+ * {@link XmlTrainingData}, and a session command gives one to its configuration.
  */
 @NullMarked
 final class ResolvedServicesFactory {
@@ -273,6 +278,36 @@ final class ResolvedServicesFactory {
         return (
                 configuration,
                 terminal) -> retokenizeReviewer(resolvedServices, tagger, terminal, configuration.threshold());
+    }
+
+    /**
+     * Returns a session builder with everything set but the rule, which is all that differs between
+     * session commands. When a model was loaded without its full feature extractor, a warning is
+     * written to {@code terminal} first.
+     *
+     * @param resolvedServices the resolved set of services
+     * @param tagProvider the tag provider of {@code resolvedServices}, with its type captured
+     * @param tagger the loaded tagger, or {@code null} to run without tag suggestions
+     * @param terminal the terminal that the session presents on
+     * @param threshold the confidence below which the tagging interface highlights a token
+     * @param <T> the tag type
+     * @return the builder, on which the caller sets the filter
+     */
+    static <T extends Comparable<T>> AnnotationSession.Builder<T> sessionBuilder(
+            ResolvedServices resolvedServices,
+            TagProvider<T> tagProvider,
+            @Nullable CrfTagger<T> tagger,
+            Terminal terminal,
+            double threshold
+    ) {
+        warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
+        return AnnotationSession.<T>builder()
+                .tagProvider(tagProvider)
+                .tokenizer(resolvedServices.tokenizer())
+                .tagger(tagger)
+                .taggingInterface(taggingInterface(tagProvider, resolvedServices.featureFormat(), terminal, threshold))
+                .featureExtractor(resolvedServices.keyFeatureExtractor())
+                .verboseFeatureExtractor(resolvedServices.fullFeatureExtractor());
     }
 
     // Generic so that a caller's TagProvider<?> is captured, which needs no raw types.

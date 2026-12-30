@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.cli;
 
+import static org.coordinatekit.crf.cli.TestCrfTagger.scoring;
 import static org.coordinatekit.crf.cli.TestCrfTagger.taggerOf;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
@@ -52,13 +53,10 @@ import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.feature.configuration.FeatureConfigurationParseException;
-import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.CrfTaggerLoader;
-import org.coordinatekit.crf.core.tag.TaggedSequence;
-import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.utils.AttributedString;
@@ -78,9 +76,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -97,7 +93,8 @@ import java.util.stream.Stream;
  * configured threshold reaches both the reviewer and the tagging interface. Behavioral coverage of
  * the flows lives in {@code AnnotatorRunnerTest}, {@code RetokenizeRunnerTest}, and
  * {@code ReviewRunnerTest}. The resolution precedence and the model-loading guards are covered by
- * {@link ResolvedServicesTest}.
+ * {@link ResolvedServicesTest}. {@link ResolvedServicesFactory#sessionBuilder} is covered by
+ * {@link RevisitCommandTest}.
  */
 class ResolvedServicesFactoryTest {
     /** Assembles a CLI component from a factory, given a terminal; mirrors {@code create}. */
@@ -510,23 +507,6 @@ class ResolvedServicesFactoryTest {
                 .resolve();
     }
 
-    /**
-     * A tagger that splits on whitespace and gives every token the tag {@code NN} with {@code score}.
-     */
-    private static CrfTagger<String> scoringTagger(double score) {
-        WhitespaceTokenizer tokenizer = new WhitespaceTokenizer();
-        return taggerOf(input -> {
-            Tokenization tokenization = tokenizer.tokenize(input);
-            List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
-            TaggedSequence<String> taggedSequence = new TaggedSequence<>(
-                    tokens,
-                    Collections.nCopies(tokens.size(), Set.of()),
-                    Collections.nCopies(tokens.size(), Map.of("NN", score))
-            );
-            return TaggedTokenizations.of(taggedSequence, tokenization, tags -> score);
-        });
-    }
-
     @Test
     void trainingDataReviewer__routesKeyToKeyViewAndFullToVerboseView(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
@@ -538,7 +518,7 @@ class ResolvedServicesFactoryTest {
 
         // ACT //
         try (Terminal terminal = dumbTerminal(OutputStream.nullOutputStream())) {
-            ResolvedServicesFactory.trainingDataReviewer(resolvedServices, scoringTagger(0.5), terminal, 0.80, tagging)
+            ResolvedServicesFactory.trainingDataReviewer(resolvedServices, scoring(0.5), terminal, 0.80, tagging)
                     .review(inputFile, outputFile, 1);
         }
 
@@ -571,7 +551,7 @@ class ResolvedServicesFactoryTest {
         writeSpacedSequence(inputFile);
         Path outputFile = tempDirectory.resolve("output.xml");
         ReviewRunner.ReviewerFactory factory = ResolvedServicesFactory.trainingDataReviewerFactory(
-                builder().taggerLoader(TestCrfTaggerLoader.returning(scoringTagger(0.85))),
+                builder().taggerLoader(TestCrfTaggerLoader.returning(scoring(0.85))),
                 Path.of("model.bin")
         );
         ByteArrayOutputStream output = new ByteArrayOutputStream();

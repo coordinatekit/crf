@@ -1,11 +1,11 @@
 # CLI
 
 The `crf` command-line tool: a [picocli](https://picocli.info) front end hosting
-the interactive `annotate`, `retokenize`, and `review` flows. It discovers your
-tag provider, tokenizer, and feature extractors through `ServiceLoader` and
-assembles the tool around them, so there is no `main` to write. The distribution
-bundles the `mallet` model loader, so `--model` reads MALLET models out of the
-box; you supply the task-specific pieces.
+the interactive `annotate`, `retokenize`, `review`, and `revisit` flows. It
+discovers your tag provider, tokenizer, and feature extractors through
+`ServiceLoader` and assembles the tool around them, so there is no `main` to
+write. The distribution bundles the `mallet` model loader, so `--model` reads
+MALLET models out of the box; you supply the task-specific pieces.
 
 ## Getting the tool
 
@@ -22,8 +22,8 @@ directory, which is on the `crf` classpath (see [Registering your
 components](#registering-your-components)).
 
 The underlying `annotator` module stays a plain published library, so you can
-embed the `annotate`, `retokenize`, and `review` flows directly if the `crf`
-command doesn't fit. This module is only the command-line wiring.
+embed the `annotate`, `retokenize`, `review`, and `revisit` flows directly if the
+`crf` command doesn't fit. This module is only the command-line wiring.
 
 ## Registering your components
 
@@ -95,11 +95,11 @@ available. With a single loader on the classpath the flag is unnecessary.
 
 ## Subcommands
 
-All three subcommands resolve the same services, open an interactive terminal,
+All four subcommands resolve the same services, open an interactive terminal,
 and walk you through tagging one sequence at a time. They differ in purpose:
 `annotate` builds new training data from raw text, `retokenize` repairs existing
-training data after a tokenizer change, and `review` corrects the labels a model
-doubts.
+training data after a tokenizer change, `review` corrects the labels a model
+doubts, and `revisit` returns to the sequences that were skipped.
 
 ### `annotate`
 
@@ -190,13 +190,52 @@ crf review --input reviewed.xml --output reviewed-2.xml --model pos.crf --start-
 [The annotating guide](../docs/annotating.md#reviewing-labels-with-a-model)
 covers the screen, what each key writes, and how to continue a stopped review.
 
+### `revisit`
+
+Walks an XML training-data file and presents its skipped sequences for tagging. A
+skipped sequence is a `<crf:SkippedSequence>` element, which holds the text of a
+sequence and no tags, as in
+`<crf:SkippedSequence>123 Main St N/A</crf:SkippedSequence>`. The output holds
+every sequence of the input in its original position: tagged sequences pass
+through as read, and a `crf:Provenance` header is carried over. Comments in the
+input are not kept.
+
+On each sequence, `A` writes it with the tags on screen and `S` writes it back as
+skipped. A sequence that cannot be prepared, such as one in which the tokenizer
+finds no tokens, is reported with a warning and stays skipped.
+
+Running the same command again continues a run that you stopped with `X` or that
+was killed. The command continues by counting the entries in the output, so keep
+each output with the input it came from, and do not add or remove sequences in
+that input between runs. The output is incomplete until the closing message says
+otherwise.
+
+```bash
+crf revisit --input labeled.xml --output revisited.xml
+crf revisit --input labeled.xml --output revisited.xml --model pos.crf
+```
+
+| Flag                      | Required | Default  | Notes                                                                                   |
+| ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
+| `--input`, `-i`           | yes      | —        | XML training-data file with skipped sequences to tag.                                   |
+| `--output`, `-o`          | yes      | —        | XML output, a different file from the input. An existing output is continued.           |
+| `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, the sequences are tagged without suggestions.   |
+| `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
+| `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
+| `--threshold`, `-t`       | no       | `0.80`   | Confidence below which tokens are highlighted. Must be in `[0.0, 1.0]`.                 |
+| `--help`, `-h`            | —        | —        | Print the usage banner and exit.                                                        |
+| `--version`, `-V`         | —        | —        | Print the version and exit.                                                             |
+
+The interactive prompt is the same one `annotate` uses; run `crf revisit --help`
+for the authoritative flag list.
+
 ## Exit codes
 
-All three subcommands share one contract. The root `crf` command with no
+All four subcommands share one contract. The root `crf` command with no
 subcommand prints usage and exits `2`.
 
-| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The run completed, including a review you stopped (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `retokenize` or `review` output file that is not absent or empty, or a `--start-at` beyond the last sequence, counting skipped ones), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
-| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold or start position, or an unknown option.                                                                                                                                                                                                                                                                                                                                           |
+| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The run completed, including a `review` or `revisit` you stopped and a `revisit` with nothing left to do (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                                                             |
+| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `retokenize` or `review` output file that is not absent or empty, a `--start-at` beyond the last sequence, counting skipped ones, or a `revisit` output that cannot be continued), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
+| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold or start position, or an unknown option.                                                                                                                                                                                                                                                                                                                                                                                        |

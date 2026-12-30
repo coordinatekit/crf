@@ -30,9 +30,9 @@ import picocli.CommandLine;
  * <p>
  * {@link #main(String[])} runs the tool and exits the process with the resulting code;
  * {@link #run(String[])} does the same work but returns the code instead of exiting, so it can be
- * embedded or tested. Both route {@code annotate}, {@code retokenize}, and {@code review} as
- * picocli subcommands and resolve the domain services (tag provider, tokenizer, feature extractor,
- * model loader) through {@link java.util.ServiceLoader}.
+ * embedded or tested. Both route {@code annotate}, {@code retokenize}, {@code review}, and
+ * {@code revisit} as picocli subcommands and resolve the domain services (tag provider, tokenizer,
+ * feature extractor, model loader) through {@link java.util.ServiceLoader}.
  *
  * <p>
  * The tool ships no services of its own: a downstream puts its implementations on the classpath as
@@ -71,7 +71,8 @@ public final class CrfLauncher {
         commandLine.setHelpSectionMap(sections);
         return commandLine.addSubcommand(new AnnotatorCommand(servicesBuilder))
                 .addSubcommand(new RetokenizeCommand(servicesBuilder))
-                .addSubcommand(new ReviewCommand(servicesBuilder));
+                .addSubcommand(new ReviewCommand(servicesBuilder))
+                .addSubcommand(new RevisitCommand(servicesBuilder));
     }
 
     /**
