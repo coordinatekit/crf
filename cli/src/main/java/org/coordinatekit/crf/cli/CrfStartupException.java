@@ -27,14 +27,14 @@ import java.io.Serial;
  * loaded, or a file named on the command line is missing, unreadable, or a directory.
  *
  * <p>
- * The message is written to standard error and the command exits {@code 1}. The {@code annotate}
- * and {@code review} commands write it verbatim, and throw it before the interactive terminal is
- * opened, so a misconfiguration fails fast rather than corrupting output.
+ * The message is written to standard error and the command exits {@code 1}. The {@code review}
+ * command writes it verbatim, and loads its model before the interactive terminal is opened, so a
+ * misconfiguration fails fast rather than corrupting output.
  *
  * <p>
- * The {@code retokenize} and {@code revisit} commands write their name in front of the message.
- * They also load their model after the terminal is opened, so a model that fails to load is
- * reported once that terminal closes.
+ * The {@code annotate}, {@code retokenize}, and {@code revisit} commands write their name in front
+ * of the message. They also load their model after the terminal is opened, so a model that fails to
+ * load is reported once that terminal closes.
  */
 @NullMarked
 final class CrfStartupException extends RuntimeException implements CrfConfigurationException {

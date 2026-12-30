@@ -16,7 +16,6 @@
 package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
-import org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface;
 import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.StringTagProvider;
@@ -68,11 +67,10 @@ import java.util.stream.Stream;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Shared fixtures and helpers for the annotator unit and integration tests. */
+/** Shared fixtures and helpers for the annotator tests. */
 public final class AnnotatorTestSupport {
     /**
      * How the user finishes with a sequence: the answer a {@link ScriptedTaggingInterface} is scripted
@@ -265,24 +263,6 @@ public final class AnnotatorTestSupport {
         return new Answer<>(Choice.ACCEPT, List.of(tags));
     }
 
-    /** Builds the annotate flow's typed beans (string tags, whitespace tokenizer) onto a terminal. */
-    public static AnnotatorRunner.AnnotatorFactory annotatorFactory() {
-        return (configuration, sharedTerminal) -> {
-            TerminalTaggingInterface<String> ui = TerminalTaggingInterface.<String>builder()
-                    .tagProvider(TAG_PROVIDER)
-                    .terminal(sharedTerminal)
-                    .threshold(configuration.threshold())
-                    .build();
-            return Annotator.<String>builder()
-                    .tagProvider(TAG_PROVIDER)
-                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
-                    .taggingInterface(ui)
-                    .terminal(sharedTerminal)
-                    .tokenizer(new WhitespaceTokenizer())
-                    .build();
-        };
-    }
-
     /**
      * Asserts that {@code exception} carries a non-null detail message containing every given member of
      * {@code fragments}, failing with the actual message when it does not.
@@ -293,25 +273,6 @@ public final class AnnotatorTestSupport {
         for (String fragment : fragments) {
             assertTrue(message.contains(fragment), "expected message to contain \"" + fragment + "\"; was: " + message);
         }
-    }
-
-    /**
-     * Asserts that {@code output} carries exactly one untokenizable warning for {@code sequenceNumber},
-     * with the {@code verbPhrase} that says what happened to it, such as "was skipped", and the
-     * tokenizer's {@code reasonFragment}.
-     */
-    public static void assertUntokenizableWarning(
-            String output,
-            int sequenceNumber,
-            String verbPhrase,
-            String reasonFragment
-    ) {
-        String warning = "sequence " + sequenceNumber + " is untokenizable and " + verbPhrase + ":";
-        assertTrue(output.contains(warning), "expected warning \"" + warning + "\"; was: " + output);
-        assertTrue(output.contains(reasonFragment), "expected reason \"" + reasonFragment + "\"; was: " + output);
-        String marker = "is untokenizable";
-        int occurrences = (output.length() - output.replace(marker, "").length()) / marker.length();
-        assertEquals(1, occurrences, "expected exactly one untokenizable warning; was: " + output);
     }
 
     /** Returns the ANSI escape prefix emitted for a bold-yellow style, for asserting styled rows. */

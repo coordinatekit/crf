@@ -104,10 +104,23 @@ doubts, and `revisit` returns to the sequences that were skipped.
 ### `annotate`
 
 Walks a plain-text input file line-by-line, presents each sequence for tagging,
-and appends accepted sequences to an XML training-data file. With `--model`, a
-trained model pre-tags each sequence and highlights low-confidence tokens so you
-correct rather than tag from scratch. Re-running against the same output file
-resumes where you left off.
+and writes the results to an XML training-data file. Blank lines are ignored.
+With `--model`, a trained model pre-tags each sequence and highlights
+low-confidence tokens so you correct rather than tag from scratch.
+
+On each sequence, `A` writes it with the tags on screen, and `S` writes it as
+skipped, a `<crf:SkippedSequence>` element that holds its text and no tags. The
+`revisit` command returns to skipped sequences. A line that cannot be prepared,
+such as one that the tokenizer rejects, is reported with a warning. It is written
+as skipped once a later line is prepared. If there is none, the output stays
+incomplete and the next run tries the line again.
+
+Running the same command again continues a run that you stopped with `X` or that
+was killed. The command continues by counting the entries in the output, so keep
+each output with the input it came from, and do not add, remove, or reorder lines
+in that input between runs. The output is incomplete until the closing message
+says otherwise. An input with no sequences, or an output that is already
+complete, ends the run with a message and needs no terminal.
 
 ```bash
 crf annotate --input lines.txt --output labeled.xml
@@ -117,8 +130,8 @@ crf annotate --input lines.txt --output labeled.xml --model pos.crf
 | Flag                      | Required | Default  | Notes                                                                                   |
 | ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
 | `--input`, `-i`           | yes      | —        | Plain-text UTF-8 input file, one sequence per line.                                     |
-| `--output`, `-o`          | yes      | —        | XML output; created or appended. Flushed after every acceptance.                        |
-| `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, the annotator runs without suggestions.         |
+| `--output`, `-o`          | yes      | —        | XML output, a different file from the input. An existing output is continued.           |
+| `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, the sequences are tagged without suggestions.   |
 | `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
 | `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
 | `--threshold`, `-t`       | no       | `0.80`   | Confidence below which tokens are highlighted. Must be in `[0.0, 1.0]`.                 |
@@ -126,8 +139,7 @@ crf annotate --input lines.txt --output labeled.xml --model pos.crf
 | `--version`, `-V`         | —        | —        | Print the version and exit.                                                             |
 
 See [`annotator/README.md`](../annotator/README.md) for the per-sequence key
-bindings, the resume behavior, and the rule about keeping your tokenizer stable
-across sessions.
+bindings and the resume behavior.
 
 ### `retokenize`
 
@@ -249,8 +261,8 @@ for the authoritative flag list.
 All four subcommands share one contract. The root `crf` command with no
 subcommand prints usage and exits `2`.
 
-| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The run completed, including a `retokenize`, `review`, or `revisit` you stopped and a `retokenize` or `revisit` with nothing left to do (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                              |
-| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `review` output file that is not absent or empty, a `--start-at` beyond the last sequence, counting skipped ones, or a `retokenize` or `revisit` output that cannot be continued), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
-| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold or start position, or an unknown option.                                                                                                                                                                                                                                                                                                                                                                                        |
+| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | The run completed, including a run you stopped and an `annotate`, `retokenize`, or `revisit` run with nothing left to do (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                                                           |
+| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `review` output file that is not absent or empty, a `--start-at` beyond the last sequence, counting skipped ones, or an `annotate`, `retokenize`, or `revisit` output that cannot be continued), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
+| `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold or start position, or an unknown option.                                                                                                                                                                                                                                                                                                                                                                                                      |

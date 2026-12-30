@@ -63,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
@@ -231,6 +232,10 @@ class AnnotationSessionTest {
 
         // ACT + ASSERT //
         assertThrows(EmptyTagSetException.class, builder::build);
+    }
+
+    private static List<Set<Feature>> features(String... names) {
+        return Stream.of(names).map(name -> Set.of(createFeature(name))).toList();
     }
 
     private SessionFiles<String> files(List<TrainingEntry<String>> entries) throws IOException {
@@ -553,21 +558,115 @@ class AnnotationSessionTest {
         assertEquals(parameters.expectedChanged(), summary.changed());
     }
 
-    @Test
-    void run__extractsDisplayFeatures() throws IOException {
+    record ExtractsDisplayFeaturesParameters(
+            String name,
+            UnaryOperator<AnnotationSession.Builder<String>> configure,
+            boolean expectedKeyAvailable,
+            List<Set<Feature>> expectedFeatures,
+            boolean expectedVerboseAvailable,
+            List<Set<Feature>> expectedVerboseFeatures
+    ) {}
+
+    static Stream<ExtractsDisplayFeaturesParameters> run__extractsDisplayFeatures() {
+        FeatureExtractor key = (sequence, position) -> Set.of(createFeature("KEY_" + sequence.get(position).token()));
+        FeatureExtractor verbose = (sequence, position) -> Set
+                .of(createFeature("VERBOSE_" + sequence.get(position).token()));
+        FeatureExtractor positionAndNextToken = (sequence, position) -> {
+            String next = position + 1 < sequence.size() ? "NEXT_" + sequence.get(position + 1).token() : "END";
+            return Set.of(createFeature(position + ":" + next));
+        };
+        List<Set<Feature>> none = List.of(Set.of(), Set.of(), Set.of());
+        List<Set<Feature>> keys = features("KEY_the", "KEY_quick", "KEY_brown");
+        List<Set<Feature>> verboseKeys = features("VERBOSE_the", "VERBOSE_quick", "VERBOSE_brown");
+        List<Set<Feature>> embedded = features("embedded1", "embedded2", "embedded3");
+        CrfTagger<String> tagger = taggerWithFeatures(embedded);
+        return Stream.of(
+                new ExtractsDisplayFeaturesParameters(
+                        "no_feature_sources",
+                        builder -> builder,
+                        false,
+                        none,
+                        false,
+                        none
+                ),
+                new ExtractsDisplayFeaturesParameters(
+                        "key_extractor_alone",
+                        builder -> builder.featureExtractor(key),
+                        true,
+                        keys,
+                        false,
+                        none
+                ),
+                new ExtractsDisplayFeaturesParameters(
+                        "key_extractor_sees_the_whole_sequence_and_positions",
+                        builder -> builder.featureExtractor(positionAndNextToken),
+                        true,
+                        features("0:NEXT_quick", "1:NEXT_brown", "2:END"),
+                        false,
+                        none
+                ),
+                new ExtractsDisplayFeaturesParameters(
+                        "verbose_extractor_alone",
+                        builder -> builder.verboseFeatureExtractor(verbose),
+                        false,
+                        none,
+                        true,
+                        verboseKeys
+                ),
+                new ExtractsDisplayFeaturesParameters(
+                        "key_and_verbose_extractors",
+                        builder -> builder.featureExtractor(key).verboseFeatureExtractor(verbose),
+                        true,
+                        keys,
+                        true,
+                        verboseKeys
+                ),
+                new ExtractsDisplayFeaturesParameters(
+                        "tagger_features_fill_the_verbose_view",
+                        builder -> builder.tagger(tagger),
+                        false,
+                        none,
+                        true,
+                        embedded
+                ),
+                new ExtractsDisplayFeaturesParameters(
+                        "key_extractor_keeps_the_tagger_features",
+                        builder -> builder.featureExtractor(key).tagger(tagger),
+                        true,
+                        keys,
+                        true,
+                        embedded
+                ),
+                new ExtractsDisplayFeaturesParameters(
+                        "verbose_extractor_overrides_the_tagger_features",
+                        builder -> builder.featureExtractor(key).tagger(tagger).verboseFeatureExtractor(verbose),
+                        true,
+                        keys,
+                        true,
+                        verboseKeys
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__extractsDisplayFeatures(ExtractsDisplayFeaturesParameters parameters) throws IOException {
         // ARRANGE //
-        SessionFiles<String> files = files(lines("a"));
-        FeatureExtractor key = (sequence, position) -> Set.of(createFeature("key"));
-        FeatureExtractor verbose = (sequence, position) -> Set.of(createFeature("verbose"));
+        SessionFiles<String> files = files(lines("the quick brown"));
         taggingInterface.results.add(skip());
 
         // ACT //
-        run(builder().featureExtractor(key).verboseFeatureExtractor(verbose).build(), files);
+        run(parameters.configure().apply(builder()).build(), files);
 
         // ASSERT //
-        AnnotatorToken<String> presented = taggingInterface.presented.getFirst().tokens().getFirst();
-        assertEquals(Set.of(createFeature("key")), presented.features());
-        assertEquals(Set.of(createFeature("verbose")), presented.verboseFeatures());
+        AnnotatorSequence<String> presented = taggingInterface.presented.getFirst();
+        assertEquals(parameters.expectedKeyAvailable(), presented.featureAvailability().keyAvailable());
+        assertEquals(parameters.expectedFeatures(), presented.tokens().stream().map(AnnotatorToken::features).toList());
+        assertEquals(parameters.expectedVerboseAvailable(), presented.featureAvailability().verboseAvailable());
+        assertEquals(
+                parameters.expectedVerboseFeatures(),
+                presented.tokens().stream().map(AnnotatorToken::verboseFeatures).toList()
+        );
     }
 
     record FailedWriteParameters(
@@ -1339,6 +1438,20 @@ class AnnotationSessionTest {
         logger.setAdditive(false);
         logAppender.start();
         logger.addAppender(logAppender);
+    }
+
+    private static CrfTagger<String> taggerWithFeatures(List<Set<Feature>> features) {
+        return taggerOf(
+                input -> TaggedTokenizations.of(
+                        new TaggedSequence<>(
+                                List.of("the", "quick", "brown"),
+                                features,
+                                features.stream().map(unused -> Map.of("NN", 1.0)).toList()
+                        ),
+                        new WhitespaceTokenizer().tokenize(input),
+                        tags -> 0.0
+                )
+        );
     }
 
     private List<Integer> takeFailedSequenceNumbers() {

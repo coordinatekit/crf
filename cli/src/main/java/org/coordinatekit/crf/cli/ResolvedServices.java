@@ -46,13 +46,13 @@ import java.util.Set;
  * The feature format always resolves to a non-null value (the single registered format, or the
  * built-in fallback). The set is internally untyped — the tag type is erased to a wildcard —
  * because the slots come from independent sources that cannot prove their agreement at compile
- * time. The companion {@link ResolvedServicesFactory} assembles them into a typed annotator or
- * training data reviewer with the unchecked casts that gap requires, and into a session by
- * capturing the tag type. The resolved {@link FeatureExtractor}, {@link FeatureFormat}, and
- * {@link TagProvider} are threaded into both the tagger (via {@link #loadTagger}) and the runner's
- * verbose view, so they are coherent by construction; the key extractor feeds the runner's key view
- * only. {@link CrfTaggerLoader#load} is generic in the tag type, so the tagger it returns is bound
- * to the services it is handed rather than to a type of its own (see {@link CrfTaggerLoader}).
+ * time. The companion {@link ResolvedServicesFactory} assembles them into a session by capturing
+ * the tag type, and into a typed training data reviewer with the unchecked casts that gap requires.
+ * The resolved {@link FeatureExtractor}, {@link FeatureFormat}, and {@link TagProvider} are
+ * threaded into both the tagger (via {@link #loadTagger}) and the runner's verbose view, so they
+ * are coherent by construction; the key extractor feeds the runner's key view only.
+ * {@link CrfTaggerLoader#load} is generic in the tag type, so the tagger it returns is bound to the
+ * services it is handed rather than to a type of its own (see {@link CrfTaggerLoader}).
  *
  * @see Builder
  * @see ResolvedServicesFactory

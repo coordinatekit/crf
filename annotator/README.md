@@ -1,12 +1,12 @@
 # Annotator
 
 A terminal-based interactive annotator that walks a user through tagging
-sequences for CRF training. Reads plain-text sequences line-by-line, presents
-each one in a JLine-rendered table, accepts per-token edits, and appends
-confirmed sequences to a training data file, flushing each one as it is
-accepted. The module accepts any training data format, and the `crf annotate`
-command writes XML. In XML, the closing tag is written when the file is closed on
-exit, so the document is completed on a clean exit, not on each acceptance.
+sequences for CRF training. It reads an input through a `TrainingDataReader`,
+presents each sequence in a JLine-rendered table, accepts per-token edits, and
+appends each accepted or skipped sequence to a training data file, flushing it as
+it goes. The `crf annotate` command reads one sequence per line of plain text and
+writes XML. In XML, the closing tag is written when the file is closed on exit,
+so the document is completed on a clean exit, not on each acceptance.
 
 ## When to use this
 
@@ -14,9 +14,8 @@ exit, so the document is completed on a clean exit, not on each acceptance.
   the rest of the library consumes.
 - You have a preliminary model and want to tag-and-correct rather than tag
   from scratch.
-- You want resumable work across multiple sessions — re-running against the
-  same output file skips any input line whose tokenization already appears in
-  the output.
+- You want resumable work across multiple sessions: re-running against the
+  same output file continues after the last entry written.
 
 If you only need to _programmatically_ generate training data, depend on
 `core` directly and call `XmlTrainingData.writer(...)` or
@@ -31,37 +30,31 @@ assembles the annotator for you. See [`cli/README.md`](../cli/README.md) for how
 to depend on the module, register your components as services, and the full flag
 and exit-code reference.
 
-The annotator module itself (`Annotator`, `AnnotatorRunner`,
-`AnnotatorConfiguration`) stays a plain library, so you can still embed the flow
-directly if the `crf` command doesn't fit.
+The annotator module itself (`AnnotationSession`, `AnnotationSessionRunner`,
+`AnnotationSessionConfiguration`) stays a plain library, so you can still embed
+the flow directly if the `crf` command doesn't fit.
 
 ## Supplying a format from Java
 
-`Annotator.builder()`, `TrainingDataReviewer.builder()`, and
-`AnnotationSessionConfiguration.builder()` have no default format, so an
-embedding application supplies one. The first two take one object that handles
-both reading and writing, as `XmlTrainingData` does, through `trainingData`:
-
-```java
-Annotator<String> annotator = Annotator.<String>builder()
-        .tagProvider(tagProvider)
-        .taggingInterface(taggingInterface)
-        .terminal(terminal)
-        .tokenizer(tokenizer)
-        .trainingData(new XmlTrainingData<>(tagProvider))
-        .build();
-```
+`TrainingDataReviewer.builder()` and `AnnotationSessionConfiguration.builder()`
+have no default format, so an embedding application supplies one. The reviewer
+takes one object that handles both reading and writing, as `XmlTrainingData`
+does, through `trainingData`, as shown under
+[Reviewing labels](#reviewing-labels).
 
 A session configuration takes a format beside each file instead, so an
-annotation session can read one format and write another. The `crf retokenize`
-command runs such a session over the sequences that the tokenizer now splits
-differently. Here `lineFormat` stands for an application's own
-`TrainingDataReader`, and the output is XML:
+annotation session can read one format and write another. To tag raw text, the
+input format is a reader that returns each line as an untagged entry. The library
+has no public reader for raw text, so the application supplies one, such as
+`rawText` below, which reads UTF-8 and leaves out blank lines. The output is XML:
 
 ```java
+TrainingDataReader<String> rawText = input -> new BufferedReader(
+        new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder())
+).lines().filter(line -> !line.isBlank()).map(TrainingEntry::untagged);
 AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfiguration.<String>builder()
-        .commandName("retokenize")
-        .input(inputFile, lineFormat)
+        .commandName("annotate")
+        .input(inputFile, rawText)
         .output(outputFile, new XmlTrainingData<>(tagProvider))
         .build();
 int exitCode = AnnotationSessionRunner.run(
@@ -69,7 +62,7 @@ int exitCode = AnnotationSessionRunner.run(
         terminal -> AnnotationSession.<String>builder()
                 .tagProvider(tagProvider)
                 .tokenizer(tokenizer)
-                .filter(EntryFilters.misaligned(tokenizer, AlignmentModels.exactMatchStrategy()))
+                .filter(EntryFilters.all())
                 .taggingInterface(
                         TerminalTaggingInterface.<String>builder()
                                 .tagProvider(tagProvider)
@@ -79,6 +72,10 @@ int exitCode = AnnotationSessionRunner.run(
                 .build()
 );
 ```
+
+The `crf retokenize` command runs the same kind of session with the
+`EntryFilters.misaligned` rule, which selects the stored sequences that the
+tokenizer now splits differently.
 
 A session carries provenance over to a new output when the input format can read
 it, as `XmlTrainingData` can. The output format must then be able to write it, or
@@ -134,16 +131,16 @@ The sequence screen accepts a single key plus `<enter>`:
 
 - `A` — accept the current tagging and write the sequence.
 - `<number>` — edit the tag for that token (1-based).
-- `S` — skip; the line is re-presented next run.
+- `S` — skip; the text is written as a skipped entry without tags, and the next
+  run does not present it again.
 - `U` — undo the last per-token edit.
 - `X` — exit; previously accepted sequences are preserved.
 
 In a label review, `S` writes the sequence as stored, and `X` writes it and every
 later sequence as stored.
 
-In an annotation session, such as `retokenize`, `S` writes the text as a skipped
-entry without its tags, and the next run does not present it again. The stored
-tags remain only in the input.
+When the text arrived with stored tags, as in a `retokenize` run, skipping drops
+them from the output. They remain only in the input.
 
 The edit screen accepts:
 
@@ -152,17 +149,11 @@ The edit screen accepts:
 
 ## Resume behavior
 
-Re-running against the same output file skips any input line whose
-tokenization already appears in the output, compared by content fingerprint of
-the token list. A `Resumed: skipped K of N input lines already present in output.`
-message is printed at session start (or after the input is exhausted if no
-sequence remained to present).
-
-An annotation session does not match by content. It continues by position,
-counting the entries already in the output, so keep each output with the input it
-came from and leave that input's sequences as they are between runs.
-
-**Pick a tokenizer up front and keep it stable for the lifetime of an output
-file.** If you change tokenizers between sessions, previously-tagged sequences
-may no longer match incoming input and will be re-presented. A surprisingly
-low skip count after switching tokenizers is the cue that something changed.
+An annotation session, which the `annotate`, `retokenize`, and `revisit`
+commands run, continues by position. The output holds one entry for each settled
+entry of the input, accepted or skipped, in the same order, so a later run counts
+those entries, prints `Continuing at sequence N of M.`, and starts after them.
+Nothing is compared by content, so keep each output with the input it came from,
+and leave that input's sequences as they are between runs. Changing the
+tokenizer does not move the position, but entries already written keep their
+tokens.

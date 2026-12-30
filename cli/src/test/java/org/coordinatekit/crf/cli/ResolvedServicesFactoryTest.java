@@ -30,9 +30,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.coordinatekit.crf.annotator.Annotator;
-import org.coordinatekit.crf.annotator.AnnotatorConfiguration;
-import org.coordinatekit.crf.annotator.AnnotatorRunner;
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
 import org.coordinatekit.crf.annotator.ReviewConfiguration;
@@ -59,7 +56,6 @@ import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStyle;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -81,17 +77,16 @@ import java.util.stream.Stream;
 
 /**
  * Tests {@link ResolvedServicesFactory}: that a fully wired {@link ResolvedServices} builder yields
- * factories whose {@code create} assembles a real {@link Annotator} or
- * {@link TrainingDataReviewer}, with a model (stub tagger) and, where the flow allows it, without
- * one (null tagger), and that the default-extractor warning is emitted only when a model is loaded
- * over an unresolved feature extractor. The wiring tests drive an assembled component through the
- * package-private tagging-interface seam with a capturing interface, pinning that the key extractor
- * reaches the key view and the full extractor reaches the verbose view: a swap of the two builder
- * lines fails them. One test drives the review factory through a scripted terminal to show that the
- * configured threshold reaches both the reviewer and the tagging interface. Behavioral coverage of
- * the flows lives in {@code AnnotatorRunnerTest} and {@code ReviewRunnerTest}. The resolution
- * precedence and the model-loading guards are covered by {@link ResolvedServicesTest}.
- * {@link ResolvedServicesFactory#sessionBuilder} is covered by {@link SessionCommandTestSupport}.
+ * a factory whose {@code create} assembles a real {@link TrainingDataReviewer}, and that the
+ * default-extractor warning is emitted only when a model is loaded over an unresolved feature
+ * extractor. The wiring test drives an assembled reviewer through the package-private
+ * tagging-interface seam with a capturing interface, pinning that the key extractor reaches the key
+ * view and the full extractor reaches the verbose view: a swap of the two builder lines fails it.
+ * One test drives the review factory through a scripted terminal to show that the configured
+ * threshold reaches both the reviewer and the tagging interface. Behavioral coverage of the flow
+ * lives in {@code ReviewRunnerTest}. The resolution precedence and the model-loading guards are
+ * covered by {@link ResolvedServicesTest}. {@link ResolvedServicesFactory#sessionBuilder} is
+ * covered by {@link SessionCommandTestSupport}.
  */
 class ResolvedServicesFactoryTest {
     /** Assembles a CLI component from a factory, given a terminal; mirrors {@code create}. */
@@ -124,30 +119,6 @@ class ResolvedServicesFactoryTest {
         throw new UnsupportedOperationException("not used");
     });
     private static final CrfTaggerLoader TAGGER_LOADER = TestCrfTaggerLoader.returning(TAGGER);
-
-    @Test
-    void annotator__routesKeyToKeyViewAndFullToVerboseView(@TempDir Path tempDirectory) throws IOException {
-        // ARRANGE //
-        Path inputFile = tempDirectory.resolve("input.txt");
-        Files.writeString(inputFile, "the quick brown" + System.lineSeparator(), StandardCharsets.UTF_8);
-        Path outputFile = tempDirectory.resolve("output.xml");
-        ResolvedServices resolvedServices = routingServices();
-        CapturingTaggingInterface tagging = new CapturingTaggingInterface();
-
-        // ACT //
-        try (Terminal terminal = dumbTerminal(OutputStream.nullOutputStream())) {
-            ResolvedServicesFactory.annotator(resolvedServices, null, terminal, tagging)
-                    .annotate(inputFile, outputFile);
-        }
-
-        // ASSERT //
-        assertEquals(1, tagging.presented.size(), "exactly one sequence should be presented");
-        assertRoutedToViews(tagging.presented.getFirst());
-    }
-
-    private static AnnotatorConfiguration annotatorConfiguration() {
-        return AnnotatorConfiguration.builder().input(Path.of("in.txt")).output(Path.of("out.xml")).build();
-    }
 
     record LoadFailureParameters(String name, RuntimeException thrown, String expectedReason) {}
 
@@ -332,16 +303,6 @@ class ResolvedServicesFactoryTest {
     static Stream<AssemblyParameters> factory__assemblesWithoutThrowing() {
         return Stream.of(
                 new AssemblyParameters(
-                        "annotator_with_model",
-                        terminal -> ResolvedServicesFactory.annotatorFactory(builder(), Path.of("model.bin"))
-                                .create(annotatorConfiguration(), terminal)
-                ),
-                new AssemblyParameters(
-                        "annotator_without_model",
-                        terminal -> ResolvedServicesFactory.annotatorFactory(builder(), null)
-                                .create(annotatorConfiguration(), terminal)
-                ),
-                new AssemblyParameters(
                         "training_data_reviewer",
                         terminal -> ResolvedServicesFactory.trainingDataReviewerFactory(builder(), Path.of("model.bin"))
                                 .create(reviewConfiguration(Path.of("in.xml"), Path.of("out.xml"), 0.80), terminal)
@@ -366,25 +327,6 @@ class ResolvedServicesFactoryTest {
 
     static Stream<WarningParameters> factory__warning() {
         return Stream.of(
-                new WarningParameters(
-                        "annotator_explicit_extractor_no_warning",
-                        terminal -> ResolvedServicesFactory.annotatorFactory(builder(), null)
-                                .create(annotatorConfiguration(), terminal),
-                        false
-                ),
-                new WarningParameters(
-                        "annotator_missing_extractor_with_model_warns",
-                        terminal -> ResolvedServicesFactory
-                                .annotatorFactory(configuredBuilder().taggerLoader(TAGGER_LOADER), Path.of("model.bin"))
-                                .create(annotatorConfiguration(), terminal),
-                        true
-                ),
-                new WarningParameters(
-                        "annotator_missing_extractor_without_model_no_warning",
-                        terminal -> ResolvedServicesFactory.annotatorFactory(configuredBuilder(), null)
-                                .create(annotatorConfiguration(), terminal),
-                        false
-                ),
                 new WarningParameters(
                         "training_data_reviewer_explicit_extractor_no_warning",
                         terminal -> ResolvedServicesFactory.trainingDataReviewerFactory(builder(), Path.of("model.bin"))
