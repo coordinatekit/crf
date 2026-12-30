@@ -18,8 +18,6 @@ package org.coordinatekit.crf.cli;
 import org.coordinatekit.crf.annotator.AnnotationSession;
 import org.coordinatekit.crf.annotator.Annotator;
 import org.coordinatekit.crf.annotator.AnnotatorRunner;
-import org.coordinatekit.crf.annotator.RetokenizeReviewer;
-import org.coordinatekit.crf.annotator.RetokenizeRunner;
 import org.coordinatekit.crf.annotator.ReviewRunner;
 import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.TrainingDataReviewer;
@@ -44,11 +42,11 @@ import java.util.function.Function;
 
 /**
  * Turns a resolved {@link ResolvedServices} set into what a command runs: a runner factory that
- * assembles an {@link Annotator}, {@link RetokenizeReviewer}, or {@link TrainingDataReviewer}, or
- * the {@link AnnotationSession.Builder} of a command that runs a session.
+ * assembles an {@link Annotator} or {@link TrainingDataReviewer}, or the
+ * {@link AnnotationSession.Builder} of a command that runs a session.
  *
  * <p>
- * The three runner factories resolve the services and load the model eagerly, when the factory is
+ * The two runner factories resolve the services and load the model eagerly, when the factory is
  * requested, so a missing tag provider or an unreadable model fails with a
  * {@link CrfStartupException} before the runner opens a terminal. The returned factory only
  * assembles the terminal-bound objects when the runner invokes it. A session command resolves its
@@ -209,75 +207,6 @@ final class ResolvedServicesFactory {
         if (file != null && (!Files.isReadable(file) || Files.isDirectory(file))) {
             throw new CrfStartupException(description + " does not exist or is not readable: " + file);
         }
-    }
-
-    // The production path: builds the terminal-bound tagging interface, then delegates the extractor
-    // routing to the package-private seam below.
-    private static RetokenizeReviewer<?> retokenizeReviewer(
-            ResolvedServices resolvedServices,
-            @Nullable CrfTagger<?> tagger,
-            Terminal terminal,
-            double threshold
-    ) {
-        warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        return retokenizeReviewer(
-                resolvedServices,
-                tagger,
-                terminal,
-                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
-        );
-    }
-
-    /**
-     * Assembles a reviewer over a supplied tagging interface, routing the key feature extractor to the
-     * key view and the full feature extractor to the verbose view.
-     *
-     * <p>
-     * The reviewer counterpart to
-     * {@link #annotator(ResolvedServices, CrfTagger, Terminal, TaggingInterface)}; the two seams stay
-     * symmetric so a wiring swap is caught on either path.
-     */
-    // See annotator(...): the same erasure gap applies to the reviewer's services.
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    static RetokenizeReviewer<?> retokenizeReviewer(
-            ResolvedServices resolvedServices,
-            @Nullable CrfTagger<?> tagger,
-            Terminal terminal,
-            TaggingInterface taggingInterface
-    ) {
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        return RetokenizeReviewer.builder()
-                .tagProvider(tagProvider)
-                .trainingData(new XmlTrainingData(tagProvider))
-                .taggingInterface(taggingInterface)
-                .terminal(terminal)
-                .tokenizer(resolvedServices.tokenizer())
-                .featureExtractor(resolvedServices.keyFeatureExtractor())
-                .verboseFeatureExtractor(resolvedServices.fullFeatureExtractor())
-                .tagger(tagger)
-                .build();
-    }
-
-    /**
-     * Resolves the services, loads the optional model, and returns a factory that assembles a reviewer
-     * on the runner's terminal.
-     *
-     * @param servicesBuilder the builder whose {@link ResolvedServices.Builder#resolve() resolve}
-     *        supplies the services
-     * @param modelPath the model to load, or {@code null} to re-tag without tag suggestions
-     * @return a factory for {@link RetokenizeRunner}
-     * @throws CrfStartupException if the services cannot be resolved or the model is not valid
-     * @throws IOException if reading the model fails
-     */
-    static RetokenizeRunner.ReviewerFactory retokenizeReviewerFactory(
-            ResolvedServices.Builder servicesBuilder,
-            @Nullable Path modelPath
-    ) throws IOException {
-        ResolvedServices resolvedServices = servicesBuilder.resolve();
-        CrfTagger<?> tagger = resolvedServices.loadTagger(modelPath);
-        return (
-                configuration,
-                terminal) -> retokenizeReviewer(resolvedServices, tagger, terminal, configuration.threshold());
     }
 
     /**

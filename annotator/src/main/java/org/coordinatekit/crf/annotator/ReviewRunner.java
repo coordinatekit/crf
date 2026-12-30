@@ -31,7 +31,7 @@ import java.util.Objects;
  * Parser-free invocation of the review flow.
  *
  * <p>
- * This is the peer of {@link RetokenizeRunner} for the review flow, driving
+ * This is the peer of {@link AnnotatorRunner} for the review flow, driving
  * {@link TrainingDataReviewer#review(Path, Path, int)}. A caller that parses with its own
  * command-line framework builds a {@link ReviewConfiguration} and calls
  * {@link #run(ReviewConfiguration, ReviewerFactory)}. This class performs the interactive-terminal

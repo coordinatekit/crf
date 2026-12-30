@@ -29,9 +29,9 @@ import java.util.OptionalInt;
  *
  * <p>
  * The model scores one tag per token of its own tokenization, so the stored tags of such a sequence
- * cannot be scored. Retokenizing the file with {@link RetokenizeReviewer} repairs the mismatch,
- * unless the file lost the spacing between its tokens. {@link #firstUnspaced()} identifies a
- * sequence to check for that.
+ * cannot be scored. An {@link AnnotationSession} with the {@link EntryFilters#misaligned
+ * EntryFilters.misaligned} rule repairs the mismatch, unless the file lost the spacing between its
+ * tokens. {@link #firstUnspaced()} identifies a sequence to check for that.
  */
 @NullMarked
 public final class TokenMismatchException extends RuntimeException implements CrfInputException {

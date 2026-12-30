@@ -37,10 +37,10 @@ directly if the `crf` command doesn't fit.
 
 ## Supplying a format from Java
 
-`Annotator.builder()`, `RetokenizeReviewer.builder()`, and
-`TrainingDataReviewer.builder()` have no default format, so an embedding
-application supplies one. When one object handles both reading
-and writing, as `XmlTrainingData` does, pass it to `trainingData`:
+`Annotator.builder()`, `TrainingDataReviewer.builder()`, and
+`AnnotationSessionConfiguration.builder()` have no default format, so an
+embedding application supplies one. The first two take one object that handles
+both reading and writing, as `XmlTrainingData` does, through `trainingData`:
 
 ```java
 Annotator<String> annotator = Annotator.<String>builder()
@@ -52,24 +52,38 @@ Annotator<String> annotator = Annotator.<String>builder()
         .build();
 ```
 
-A retokenize run can read one format and write another. Here `lineFormat` stands
-for an application's own `TrainingDataReader`, and the output is XML:
+A session configuration takes a format beside each file instead, so an
+annotation session can read one format and write another. The `crf retokenize`
+command runs such a session over the sequences that the tokenizer now splits
+differently. Here `lineFormat` stands for an application's own
+`TrainingDataReader`, and the output is XML:
 
 ```java
-RetokenizeReviewer<String> reviewer = RetokenizeReviewer.<String>builder()
-        .tagProvider(tagProvider)
-        .taggingInterface(taggingInterface)
-        .terminal(terminal)
-        .tokenizer(tokenizer)
-        .trainingDataReader(lineFormat)
-        .trainingDataStreamer(new XmlTrainingData<>(tagProvider))
+AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfiguration.<String>builder()
+        .commandName("retokenize")
+        .input(inputFile, lineFormat)
+        .output(outputFile, new XmlTrainingData<>(tagProvider))
         .build();
+int exitCode = AnnotationSessionRunner.run(
+        configuration,
+        terminal -> AnnotationSession.<String>builder()
+                .tagProvider(tagProvider)
+                .tokenizer(tokenizer)
+                .filter(EntryFilters.misaligned(tokenizer, AlignmentModels.exactMatchStrategy()))
+                .taggingInterface(
+                        TerminalTaggingInterface.<String>builder()
+                                .tagProvider(tagProvider)
+                                .terminal(terminal)
+                                .build()
+                )
+                .build()
+);
 ```
 
-A retokenize run carries provenance over when the input format can read it, as
-`XmlTrainingData` can. The output format must then be able to write it, or
-`build()` fails. To drop provenance instead, pass a method reference such as
-`xml::readEntries` as the reader.
+A session carries provenance over to a new output when the input format can read
+it, as `XmlTrainingData` can. The output format must then be able to write it, or
+the configuration's `build()` fails. To drop provenance instead, pass a method
+reference such as `xml::readEntries` as the reader.
 
 A format that uses a tag provider must be given the same one as the builder. To
 have a file it cannot use reported as one line, a format throws an exception that
@@ -127,6 +141,10 @@ The sequence screen accepts a single key plus `<enter>`:
 In a label review, `S` writes the sequence as stored, and `X` writes it and every
 later sequence as stored.
 
+In an annotation session, such as `retokenize`, `S` writes the text as a skipped
+entry without its tags, and the next run does not present it again. The stored
+tags remain only in the input.
+
 The edit screen accepts:
 
 - `<number>` — select that tag.
@@ -139,6 +157,10 @@ tokenization already appears in the output, compared by content fingerprint of
 the token list. A `Resumed: skipped K of N input lines already present in output.`
 message is printed at session start (or after the input is exhausted if no
 sequence remained to present).
+
+An annotation session does not match by content. It continues by position,
+counting the entries already in the output, so keep each output with the input it
+came from and leave that input's sequences as they are between runs.
 
 **Pick a tokenizer up front and keep it stable for the lifetime of an output
 file.** If you change tokenizers between sessions, previously-tagged sequences

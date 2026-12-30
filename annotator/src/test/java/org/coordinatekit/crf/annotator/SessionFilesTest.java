@@ -404,6 +404,43 @@ class SessionFilesTest {
         assertEquals(List.of(), describe(output));
     }
 
+    record OpenWriterInvalidProvenanceParameters(String name, String body) {}
+
+    static Stream<OpenWriterInvalidProvenanceParameters> openWriter__invalidProvenanceCreatesNoOutput() {
+        String header = "<crf:Provenance><crf:Notes>n</crf:Notes></crf:Provenance>";
+        String sequence = "<crf:Sequence><NN>a</NN></crf:Sequence>";
+        return Stream.of(
+                new OpenWriterInvalidProvenanceParameters(
+                        "malformed",
+                        "<crf:Provenance><crf:Source/></crf:Provenance>" + sequence
+                ),
+                new OpenWriterInvalidProvenanceParameters("misplaced", sequence + header),
+                new OpenWriterInvalidProvenanceParameters("repeated", header + header + sequence)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void openWriter__invalidProvenanceCreatesNoOutput(
+            OpenWriterInvalidProvenanceParameters parameters,
+            @TempDir Path directory
+    ) throws IOException {
+        // ARRANGE //
+        Path input = Files.writeString(
+                directory.resolve("input.xml"),
+                "<crf:Collection xmlns:crf=\"https://coordinatekit.org/schema/crf/training-data\">" + parameters.body()
+                        + "</crf:Collection>\n"
+        );
+        Path output = directory.resolve("output.xml");
+        SessionFiles<String> files = new SessionFiles<>(input, XML, output, XML);
+
+        // ACT //
+        assertThrows(InvalidTrainingDataException.class, files::openWriter);
+
+        // ASSERT //
+        assertFalse(Files.exists(output));
+    }
+
     record OpenWriterProvenanceParameters(String name, boolean emptyOutputExists) {}
 
     static Stream<OpenWriterProvenanceParameters> openWriter__newOutputRecordsInputProvenance() {

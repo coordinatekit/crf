@@ -23,8 +23,8 @@ import java.io.IOException;
 import java.io.PrintWriter;
 
 /**
- * Shared, parser-free terminal glue for the annotator's runners ({@link AnnotatorRunner},
- * {@link RetokenizeRunner}, and {@link ReviewRunner}).
+ * Shared, parser-free terminal glue for the annotator's runners ({@link AnnotatorRunner} and
+ * {@link ReviewRunner}).
  *
  * <p>
  * Each runner opens an interactive terminal, rejects JLine "dumb" terminal types (which signal a

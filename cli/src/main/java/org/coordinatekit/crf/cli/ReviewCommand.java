@@ -35,9 +35,9 @@ import picocli.CommandLine.ParameterException;
  * delegates to {@link ReviewRunner}.
  *
  * <p>
- * The peer of {@link RetokenizeCommand} for the label review flow, with three differences. A model
- * is required. The threshold decides which sequences are presented, not only which rows are
- * highlighted. The {@code --start-at} option sets the first sequence to present.
+ * The command reads training data and writes a fresh copy of it. A model is required. The threshold
+ * decides which sequences are presented as well as which rows are highlighted, and the
+ * {@code --start-at} option sets the first sequence to present.
  *
  * <p>
  * This class owns only argument parsing; picocli handles the {@code --help} / {@code --version}

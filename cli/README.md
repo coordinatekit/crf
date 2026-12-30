@@ -131,15 +131,30 @@ across sessions.
 
 ### `retokenize`
 
-Walks an existing XML training-data file, re-tokenizes each sequence with the
-currently registered tokenizer, and re-tags only the sequences whose tokenization
-changed — the rest pass through untouched. Use it after you change tokenizers so
-old training data stays aligned with how new input is split. The output file must
-be absent or empty: the command writes a fresh corrected file rather than editing
-in place. A `crf:Provenance` header in the input is carried over to the output,
-though comments and formatting inside it are not. The command stops before
-writing if the header is not the first element inside the root, or if there is
-more than one.
+Walks an XML training-data file and presents the tagged sequences that the
+currently registered tokenizer now splits differently. Use it after you change
+tokenizers so old training data stays aligned with how new input is split. The
+output holds every sequence of the input in its original position: sequences
+that are still split as stored, and skipped ones, pass through as read. A
+`crf:Provenance` header is carried over, though comments and formatting inside
+the file are not. The command stops before writing if the header is not the
+first element inside the root, or if there is more than one.
+
+On each sequence, `A` writes the new tokens with the tags on screen. `S` writes
+it as skipped, a `<crf:SkippedSequence>` element that holds its text and no
+tags, so the stored tags are dropped from the output and remain only in the
+input. A sequence that cannot be prepared, such as one that the tokenizer
+rejects or whose text it does not keep unchanged, is reported with a warning. It
+is written as skipped once the run goes on to a sequence that it can present or
+pass through. If there is none, the output stays incomplete and the next run
+tries the sequence again.
+
+Running the same command again continues a run that you stopped with `X` or that
+was killed. The command continues by counting the entries in the output, so keep
+each output with the input it came from, and do not add or remove sequences in
+that input or change the tokenizer between runs. The output is incomplete until
+the closing message says otherwise. If you change the tokenizer again after a run
+has finished, pass the finished output as the input and name a new output file.
 
 ```bash
 crf retokenize --input labeled.xml --output retokenized.xml
@@ -148,9 +163,9 @@ crf retokenize --input labeled.xml --output retokenized.xml --model pos.crf
 
 | Flag                      | Required | Default  | Notes                                                                                   |
 | ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
-| `--input`, `-i`           | yes      | —        | XML training-data file to review.                                                       |
-| `--output`, `-o`          | yes      | —        | XML output; must be absent or empty.                                                    |
-| `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, re-tagging runs without suggestions.            |
+| `--input`, `-i`           | yes      | —        | XML training-data file to bring in line with the tokenizer.                             |
+| `--output`, `-o`          | yes      | —        | XML output, a different file from the input. An existing output is continued.           |
+| `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, the sequences are tagged without suggestions.   |
 | `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
 | `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
 | `--threshold`, `-t`       | no       | `0.80`   | Confidence below which tokens are highlighted. Must be in `[0.0, 1.0]`.                 |
@@ -236,6 +251,6 @@ subcommand prints usage and exits `2`.
 
 | Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The run completed, including a `review` or `revisit` you stopped and a `revisit` with nothing left to do (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                                                             |
-| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `retokenize` or `review` output file that is not absent or empty, a `--start-at` beyond the last sequence, counting skipped ones, or a `revisit` output that cannot be continued), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
+| `0`  | The run completed, including a `retokenize`, `review`, or `revisit` you stopped and a `retokenize` or `revisit` with nothing left to do (or `--help` / `--version` was requested).                                                                                                                                                                                                                                                                                                                                                              |
+| `1`  | Startup or run failure: services could not be resolved, the terminal could not be opened, a supplied model could not be read, a precondition failed (such as no interactive terminal, a `review` output file that is not absent or empty, a `--start-at` beyond the last sequence, counting skipped ones, or a `retokenize` or `revisit` output that cannot be continued), or the run itself threw. A stack trace with this code means the failure was not one `crf` recognizes: an I/O error, or a defect in `crf` or in a registered service. |
 | `2`  | Picocli rejected the arguments: an unknown or missing subcommand, a missing required flag, an invalid threshold or start position, or an unknown option.                                                                                                                                                                                                                                                                                                                                                                                        |

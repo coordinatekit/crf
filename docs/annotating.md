@@ -386,7 +386,9 @@ the last sequence is an error.
 The model's tokenizer must split each sequence into its stored tokens, or the
 stored tags cannot be scored. When any sequence splits differently, `crf review`
 stops before writing anything and asks you to retokenize the file. Run
-`crf retokenize` first and review its output. Retokenizing cannot restore spacing
+`crf retokenize` first, run it until it reports that the output is complete, and
+review that output. A stopped run leaves only part of the file, and a review of it
+covers only that part without saying so. Retokenizing cannot restore spacing
 the file never stored, so when the message says a sequence has no text between its
 tokens, check how the file was produced.
 
@@ -402,8 +404,9 @@ The header is for people reading the file, and training ignores it.
 `crf` does not write one, so add it by hand after a session. It goes directly
 after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`.
 The `retokenize`, `review`, and `revisit` commands stop with an error if they
-find a header anywhere else, or a second one. `revisit` checks the header when it
-creates its output, so a run that continues an output does not check it again:
+find a header anywhere else, or a second one. `retokenize` and `revisit` check the
+header when they create their output, so a run that continues an output does not
+check it again:
 
 ```xml
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">

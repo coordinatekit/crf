@@ -297,8 +297,8 @@ public final class AnnotatorTestSupport {
 
     /**
      * Asserts that {@code output} carries exactly one untokenizable warning for {@code sequenceNumber},
-     * with the flow-specific {@code verbPhrase} ("was skipped" for annotate, "was copied through
-     * unchanged" for review) and the tokenizer's {@code reasonFragment}.
+     * with the {@code verbPhrase} that says what happened to it, such as "was skipped", and the
+     * tokenizer's {@code reasonFragment}.
      */
     public static void assertUntokenizableWarning(
             String output,
@@ -422,27 +422,6 @@ public final class AnnotatorTestSupport {
         try (Stream<TrainingSequence<String>> stream = xml.readSequences(outputFile)) {
             return stream.toList();
         }
-    }
-
-    /**
-     * Builds the retokenize flow's typed beans (string tags, {@link PunctuationTokenizer}) onto a
-     * terminal.
-     */
-    public static RetokenizeRunner.ReviewerFactory reviewerFactory() {
-        return (configuration, sharedTerminal) -> {
-            TerminalTaggingInterface<String> ui = TerminalTaggingInterface.<String>builder()
-                    .tagProvider(TAG_PROVIDER)
-                    .terminal(sharedTerminal)
-                    .threshold(configuration.threshold())
-                    .build();
-            return RetokenizeReviewer.<String>builder()
-                    .tagProvider(TAG_PROVIDER)
-                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
-                    .taggingInterface(ui)
-                    .terminal(sharedTerminal)
-                    .tokenizer(new PunctuationTokenizer())
-                    .build();
-        };
     }
 
     public static <T> Map<T, Double> scoreMap(T firstTag, double firstScore, T secondTag, double secondScore) {
