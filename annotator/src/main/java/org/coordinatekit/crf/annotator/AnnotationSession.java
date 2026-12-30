@@ -144,7 +144,8 @@ public final class AnnotationSession<T extends Comparable<T>> {
         /**
          * Sets the feature extractor used to compute the key display features shown by the feature view of
          * the tagging interface. When {@code null}, the key-feature view is not offered. The extracted
-         * features have no effect on tagging or the written training data.
+         * features have no effect on tagging or the written training data. A sequence whose features cannot
+         * be extracted fails like any other that cannot be prepared.
          *
          * @param featureExtractor the display feature extractor, or {@code null} to disable the feature
          *        display
@@ -221,7 +222,8 @@ public final class AnnotationSession<T extends Comparable<T>> {
          * Sets the feature extractor used to compute the verbose display features shown only by the
          * all-features view of the tagging interface. When {@code null} and a {@link #tagger(CrfTagger)
          * tagger} is configured, the view shows the tagger's own features. The extracted features have no
-         * effect on tagging or the written training data.
+         * effect on tagging or the written training data. A sequence whose features cannot be extracted
+         * fails like any other that cannot be prepared.
          *
          * @param verboseFeatureExtractor the verbose display feature extractor, or {@code null} to use the
          *        tagger fallback (or no verbose display)
@@ -486,7 +488,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
      * nothing.
      *
      * <p>
-     * When the output already holds every entry, neither the rule nor the output is touched.
+     * When the output already holds every entry, the rule is not asked and no writer is opened.
      *
      * @param files the input and output of the session
      * @param listener hears of each sequence that fails

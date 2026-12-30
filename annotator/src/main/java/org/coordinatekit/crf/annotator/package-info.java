@@ -23,13 +23,15 @@
  * keep the tags and the undo history, so an implementation holds neither.
  *
  * <p>
- * Three orchestrators tie the I/O surface from {@code core} (tokenization, the training data format
+ * Four orchestrators tie the I/O surface from {@code core} (tokenization, the training data format
  * interfaces) to the {@link org.coordinatekit.crf.annotator.TaggingInterface} presentation
  * contract. The {@link org.coordinatekit.crf.annotator.Annotator} reads plain text line by line and
- * persists each accepted sequence to the output file. The other two rewrite training data into a
- * new file: {@link org.coordinatekit.crf.annotator.RetokenizeReviewer} brings stored sequences in
- * line with a tokenizer, and {@link org.coordinatekit.crf.annotator.TrainingDataReviewer} corrects
- * labels that a model disagrees with. The default presentation implementation is
+ * persists each accepted sequence to the output file. Two others rewrite training data into a new
+ * file: {@link org.coordinatekit.crf.annotator.RetokenizeReviewer} brings stored sequences in line
+ * with a tokenizer, and {@link org.coordinatekit.crf.annotator.TrainingDataReviewer} corrects
+ * labels that a model disagrees with. The {@link org.coordinatekit.crf.annotator.AnnotationSession}
+ * presents the entries of an input file that a rule selects, and continues an unfinished output.
+ * The default presentation implementation is
  * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
  * JLine terminal and lives in the {@code terminal} subpackage.
  */

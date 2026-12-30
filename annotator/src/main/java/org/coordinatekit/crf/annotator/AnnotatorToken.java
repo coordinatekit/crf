@@ -36,10 +36,9 @@ import java.util.Set;
  * Carries the per-token data the user-interface needs: the raw token string, its extracted feature
  * set, the starting tag and confidence to show, and the full set of alternative tags with their
  * scores. The {@link #initialConfidence() initialConfidence} and the values of
- * {@link #alternativeTagScores() alternativeTagScores} are {@code null} when no model scored the
- * token. When a model did, what a starting tag it does not know scores depends on the builder. It
- * is {@code 0.0} for {@link AnnotatorSequence#builder(TaggedTokenization)}, and {@code null} for
- * {@link AnnotatorSequence#builder(TaggedTokenization, TagProvider)}.
+ * {@link #alternativeTagScores() alternativeTagScores} are {@code null} when no model gave the tag
+ * one. The exception is a starting tag that {@link AnnotatorSequence#builder(TaggedTokenization)}
+ * adds because the model does not know it, which scores {@code 0.0}.
  *
  * @param <T> the tag type
  */
