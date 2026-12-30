@@ -248,8 +248,16 @@ class AnnotationSessionTest {
         return directory.resolve("output.lines");
     }
 
+    private List<SessionProgress> presentedProgress() {
+        return taggingInterface.presented.stream().map(sequence -> sequence.progress().orElseThrow()).toList();
+    }
+
     private List<String> presentedSurfaces() {
         return taggingInterface.presented.stream().map(AnnotatorSequence::surface).toList();
+    }
+
+    private static SessionProgress progress(int accepted, int skipped, int left) {
+        return SessionProgress.builder().accepted(accepted).left(left).skipped(skipped).build();
     }
 
     /**
@@ -872,6 +880,127 @@ class AnnotationSessionTest {
         List<String> written = Files.readAllLines(outputFile());
         assertEquals(Files.readAllLines(directory.resolve("input.lines")).subList(0, 2), written.subList(0, 2));
         assertEquals("=++\tDT=a\tNN=%2C\t=++\tVB=b\t=+", written.get(2));
+    }
+
+    record ProgressParameters(
+            String name,
+            List<String> surfaces,
+            @Nullable String existingOutput,
+            List<Answer<String>> answers,
+            int expectedSelected,
+            List<SessionProgress> expectedProgress
+    ) {}
+
+    static Stream<ProgressParameters> run__progress() {
+        return Stream.of(
+                new ProgressParameters(
+                        "accept_and_skip",
+                        List.of("a", "b", "c"),
+                        null,
+                        List.of(accept("NN"), skip(), accept("NN")),
+                        3,
+                        List.of(progress(0, 0, 3), progress(1, 0, 2), progress(1, 1, 1))
+                ),
+                new ProgressParameters(
+                        "passed_over_before_between_and_after",
+                        List.of("pass1", "a", "pass2", "b", "pass3"),
+                        null,
+                        List.of(accept("NN"), accept("NN")),
+                        2,
+                        List.of(progress(0, 0, 2), progress(1, 0, 1))
+                ),
+                new ProgressParameters(
+                        "passed_over_entry_tagged_in_the_output",
+                        List.of("pass1", "a", "b"),
+                        "NN=pass1\n",
+                        List.of(accept("NN"), accept("NN")),
+                        2,
+                        List.of(progress(0, 0, 2), progress(1, 0, 1))
+                ),
+                new ProgressParameters(
+                        "rule_failure",
+                        List.of("a", "b!", "c"),
+                        null,
+                        List.of(accept("NN"), accept("NN")),
+                        3,
+                        List.of(progress(0, 0, 3), progress(1, 1, 1))
+                ),
+                new ProgressParameters(
+                        "preparation_failure",
+                        List.of("a", "b?", "c"),
+                        null,
+                        List.of(accept("NN"), accept("NN")),
+                        3,
+                        List.of(progress(0, 0, 3), progress(1, 1, 1))
+                ),
+                new ProgressParameters(
+                        "existing_output",
+                        List.of("a", "b", "pass", "c", "d"),
+                        "NN=a\n=b\n=pass\n",
+                        List.of(accept("NN"), accept("NN")),
+                        4,
+                        List.of(progress(1, 1, 2), progress(2, 1, 1))
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__progress(ProgressParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines(parameters.surfaces().toArray(String[]::new)));
+        String existingOutput = parameters.existingOutput();
+        if (existingOutput != null) {
+            Files.writeString(outputFile(), existingOutput);
+        }
+        taggingInterface.results.addAll(parameters.answers());
+
+        // ACT //
+        run(builder().build(), files);
+
+        // ASSERT //
+        List<SessionProgress> actual = presentedProgress();
+        assertEquals(parameters.expectedProgress(), actual);
+        for (SessionProgress progress : actual) {
+            assertEquals(parameters.expectedSelected(), progress.accepted() + progress.skipped() + progress.left());
+        }
+    }
+
+    record ProgressAfterStopParameters(String name, int stopAt) {}
+
+    static Stream<ProgressAfterStopParameters> run__progressAfterStop() {
+        return Stream.of(
+                new ProgressAfterStopParameters("first_sequence", 0),
+                new ProgressAfterStopParameters("after_a_preparation_failure", 1),
+                new ProgressAfterStopParameters("after_a_skip", 2),
+                new ProgressAfterStopParameters("after_a_rule_failure", 3)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__progressAfterStop(ProgressAfterStopParameters parameters) throws IOException {
+        // ARRANGE //
+        // Six sequences are selected, and a, c, e, and f are presented.
+        SessionFiles<String> files = files(lines("a", "pass1", "b?", "c", "d!", "e", "pass2", "f"));
+        List<Answer<String>> answers = List.of(accept("NN"), skip(), accept("VB"), skip());
+        List<SessionProgress> uninterrupted = List
+                .of(progress(0, 0, 6), progress(1, 1, 4), progress(1, 3, 2), progress(2, 3, 1));
+        AnnotationSession<String> session = builder().build();
+        int stopAt = parameters.stopAt();
+        taggingInterface.results.addAll(answers.subList(0, stopAt));
+        taggingInterface.results.add(exit());
+
+        // ACT //
+        run(session, files);
+        List<SessionProgress> beforeStop = presentedProgress();
+        taggingInterface.presented.clear();
+        taggingInterface.results.addAll(answers.subList(stopAt, answers.size()));
+        run(session, files);
+
+        // ASSERT //
+        assertEquals(uninterrupted.subList(0, stopAt + 1), beforeStop);
+        assertEquals(uninterrupted.subList(stopAt, uninterrupted.size()), presentedProgress());
     }
 
     @Test

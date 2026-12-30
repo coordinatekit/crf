@@ -42,6 +42,7 @@ import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Answer;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Choice;
+import org.coordinatekit.crf.annotator.SessionProgress;
 import org.coordinatekit.crf.annotator.TaggingAction;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.TagProvider;
@@ -790,6 +791,26 @@ class TerminalTaggingInterfaceTest {
                 List.of(PartOfSpeech.Determiner, PartOfSpeech.Noun, PartOfSpeech.Verb),
                 interaction.result().tags()
         );
+    }
+
+    @Test
+    void present__showsProgressAndSurfaceOnBothScreens() throws Exception {
+        // ARRANGE //
+        var sequence = AnnotatorSequence.builder(tagging(withModelTaggedSequence()))
+                .position(812, 5_000)
+                .progress(SessionProgress.builder().accepted(43).left(14).skipped(3).build())
+                .build();
+        String header = "Sequence 812 of 5,000 (43 accepted, 3 skipped, 14 left)";
+        String lines = header + "\n" + sequence.surface() + "\n";
+
+        // ACT //
+        var interaction = run("1\nC\nA\n", sequence);
+
+        // ASSERT //
+        String sequenceRegion = AttributedString.stripAnsi(sequenceScreenRegion(interaction.output()));
+        String editRegion = AttributedString.stripAnsi(editScreenRegion(interaction.output()));
+        assertTrue(sequenceRegion.replace("\r", "").contains(lines), "expected both lines on the sequence screen");
+        assertTrue(editRegion.replace("\r", "").contains(lines), "expected both lines on the edit screen");
     }
 
     @Test

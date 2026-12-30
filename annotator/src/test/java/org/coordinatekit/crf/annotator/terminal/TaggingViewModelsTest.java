@@ -16,11 +16,16 @@
 package org.coordinatekit.crf.annotator.terminal;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
+import static org.coordinatekit.crf.core.preprocessing.Segments.excluded;
+import static org.coordinatekit.crf.core.preprocessing.Segments.token;
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.FeatureAvailability;
+import org.coordinatekit.crf.annotator.SessionProgress;
 import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
 import org.coordinatekit.crf.core.feature.Feature;
+import org.coordinatekit.crf.core.preprocessing.Segment;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.tag.TaggedTokenizations;
@@ -170,6 +175,146 @@ class TaggingViewModelsTest {
 
         // ASSERT //
         assertEquals(parameters.expectedPrompt(), viewModel.footerPrompt());
+    }
+
+    record HeaderAndSurfaceLineParameters(
+            String name,
+            List<Segment> segments,
+            int sequenceNumber,
+            int totalSequences,
+            @Nullable SessionProgress progress,
+            String expectedHeaderLine,
+            @Nullable String expectedSurfaceLine
+    ) {}
+
+    static Stream<HeaderAndSurfaceLineParameters> headerAndSurfaceLines() {
+        SessionProgress progress = SessionProgress.builder().accepted(43).left(14).skipped(3).build();
+        String header = "Sequence 1 of 60 (43 accepted, 3 skipped, 14 left)";
+        List<Segment> dollars = List.of(token("$"), token("5"));
+        return Stream.of(
+                new HeaderAndSurfaceLineParameters(
+                        "without_progress_joins_the_tokens",
+                        dollars,
+                        1,
+                        60,
+                        null,
+                        "Sequence 1 of 60: $ 5",
+                        null
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "with_progress_keeps_the_spacing",
+                        dollars,
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "$5"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "groups_every_number",
+                        dollars,
+                        6_000,
+                        10_000,
+                        SessionProgress.builder().accepted(1_234).left(5_678).skipped(2_345).build(),
+                        "Sequence 6,000 of 10,000 (1,234 accepted, 2,345 skipped, 5,678 left)",
+                        "$5"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "shows_zero_counts",
+                        dollars,
+                        812,
+                        5_000,
+                        SessionProgress.builder().accepted(0).left(1).skipped(0).build(),
+                        "Sequence 812 of 5,000 (0 accepted, 0 skipped, 1 left)",
+                        "$5"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "line_feed",
+                        List.of(token("a"), excluded("\n\n"), token("b")),
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "a  b"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "carriage_return_and_line_feed_are_one_space",
+                        List.of(token("a"), excluded("\r\n"), token("b")),
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "a b"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "line_separator",
+                        List.of(token("a"), excluded("\u2028"), token("b")),
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "a b"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "tab",
+                        List.of(token("a"), excluded("\t"), token("b")),
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "a b"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "escape_character_inside_a_token",
+                        List.of(token("a\u001b[31mb")),
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "a [31mb"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "c1_control_character_inside_a_token",
+                        List.of(token("a\u009b31mb")),
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "a 31mb"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void headerAndSurfaceLines(HeaderAndSurfaceLineParameters parameters) {
+        // ARRANGE //
+        AnnotatorSequence.Builder<String> builder = AnnotatorSequence
+                .builder(new Tokenization(parameters.segments()), TAG_PROVIDER)
+                .position(parameters.sequenceNumber(), parameters.totalSequences());
+        SessionProgress progress = parameters.progress();
+        if (progress != null) {
+            builder.progress(progress);
+        }
+        AnnotatorSequence<String> sequence = builder.build();
+
+        // ACT //
+        TaggingViewModel viewModel = sequenceViewModel(
+                sequence,
+                FeatureView.NONE,
+                TAG_PROVIDER,
+                new DefaultFeatureFormat(),
+                0.80,
+                null,
+                null
+        );
+        EditViewModel editViewModel = editScreen(sequence, 0, TAG_PROVIDER).viewModel();
+
+        // ASSERT //
+        assertEquals(parameters.expectedHeaderLine(), viewModel.headerLine());
+        assertEquals(parameters.expectedSurfaceLine(), viewModel.surfaceLine());
+        assertEquals(parameters.expectedHeaderLine(), editViewModel.headerLine());
+        assertEquals(parameters.expectedSurfaceLine(), editViewModel.surfaceLine());
     }
 
     @Test

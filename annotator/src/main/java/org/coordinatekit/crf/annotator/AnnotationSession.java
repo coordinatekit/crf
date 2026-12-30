@@ -75,6 +75,11 @@ import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
  * {@link TaggingAction#exit() exit} ends the session without writing it.
  *
  * <p>
+ * Each presented sequence carries a {@link SessionProgress} that counts the selected sequences of
+ * the whole input, so a later session shows the counts that an uninterrupted one would show. A
+ * sequence that fails counts as skipped from the time it is reached.
+ *
+ * <p>
  * The rule is a {@link Predicate} that is true for an entry to present, such as
  * {@link EntryFilters#untagged()}. It sees every entry of the input before the first one is
  * presented, including the entries that earlier sessions settled.
@@ -162,6 +167,11 @@ public final class AnnotationSession<T extends Comparable<T>> {
 
         /**
          * Sets the rule that selects the entries to present.
+         *
+         * <p>
+         * Each session asks the rule about every entry again, so the rule has to give the same answer for
+         * the same entry each time. Otherwise the {@link SessionProgress} counts differ from one session to
+         * the next.
          *
          * @param filter the rule, true for an entry to present
          * @return this builder
@@ -252,21 +262,44 @@ public final class AnnotationSession<T extends Comparable<T>> {
     private static final class Progress<T extends Comparable<T>> {
         int accepted;
         int changed;
+        private final int earlierAccepted;
+        private final int earlierSkipped;
         int failed;
         /** The failed sequences not yet written, which a later entry settles. */
         private final List<TrainingEntry<T>> held = new ArrayList<>();
         int passedOver;
+        private final int selected;
         private int settled;
         int skipped;
         private final TrainingEntryWriter<T> writer;
 
-        Progress(TrainingEntryWriter<T> writer, int settled) {
-            this.settled = settled;
+        Progress(TrainingEntryWriter<T> writer, SessionFiles.Counts counts, Selection selection) {
+            BitSet settledSelected = selection.selected().get(0, counts.settled());
+            BitSet settledAccepted = (BitSet) settledSelected.clone();
+            settledAccepted.and(counts.tagged());
+            this.earlierAccepted = settledAccepted.cardinality();
+            this.earlierSkipped = settledSelected.cardinality() - earlierAccepted;
+            this.selected = selection.selected().cardinality();
+            this.settled = counts.settled();
             this.writer = writer;
         }
 
         void hold(TrainingEntry<T> entry) {
             held.add(entry);
+        }
+
+        /**
+         * Returns the counts over the selected sequences. A failed sequence counts as skipped from the time
+         * it is reached, whether or not it has been written.
+         */
+        SessionProgress sessionProgress() {
+            int allAccepted = earlierAccepted + accepted;
+            int allSkipped = earlierSkipped + skipped + failed;
+            return SessionProgress.builder()
+                    .accepted(allAccepted)
+                    .left(selected - allAccepted - allSkipped)
+                    .skipped(allSkipped)
+                    .build();
         }
 
         SessionSummary summary(int total) {
@@ -292,8 +325,10 @@ public final class AnnotationSession<T extends Comparable<T>> {
     /**
      * What the rule decided for each entry of the input, by zero-based position.
      *
-     * @param selected the positions of the entries to present
-     * @param failures the positions that the rule failed on, with its exception
+     * @param selected the positions of the sequences that the progress counts cover: the entries to
+     *        present and the entries that the rule failed on
+     * @param failures the positions that the rule failed on, with its exception. They are in
+     *        {@code selected} too, so they are looked up first.
      */
     private record Selection(BitSet selected, Map<Integer, RuntimeException> failures) {}
 
@@ -350,7 +385,12 @@ public final class AnnotationSession<T extends Comparable<T>> {
      *         tokenizer does
      * @throws InvalidInputException if the tokenizer does not keep the text unchanged
      */
-    private Prepared<T> prepare(TrainingEntry<T> entry, int sequenceNumber, int totalSequences) {
+    private Prepared<T> prepare(
+            TrainingEntry<T> entry,
+            int sequenceNumber,
+            int totalSequences,
+            SessionProgress sessionProgress
+    ) {
         String text = entry.surface();
         Tokenization tokenization = tokenizer.tokenize(text);
         List<String> tokens = tokensOf(tokenization.sequence());
@@ -380,6 +420,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
         return new Prepared<>(
                 tokenization,
                 builder.position(sequenceNumber, totalSequences)
+                        .progress(sessionProgress)
                         .features(features)
                         .verboseFeatures(verboseFeatures)
                         .build()
@@ -411,9 +452,11 @@ public final class AnnotationSession<T extends Comparable<T>> {
             return true;
         }
 
+        // Outside the try, so that wrong counts are not reported as a failure of this sequence.
+        SessionProgress sessionProgress = progress.sessionProgress();
         Prepared<T> prepared;
         try {
-            prepared = prepare(entry, index + 1, totalSequences);
+            prepared = prepare(entry, index + 1, totalSequences, sessionProgress);
         } catch (RuntimeException exception) {
             requireSequenceFailure(exception);
             fail(progress, entry, index + 1, exception, listener);
@@ -514,7 +557,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
         // Opened after selecting, so that a failing setup leaves no new file, and before the first
         // presentation, so that an unwritable output fails before any tagging is lost.
         try (TrainingEntryWriter<T> writer = files.openWriter(); Stream<TrainingEntry<T>> stream = files.readInput()) {
-            Progress<T> progress = new Progress<>(writer, counts.settled());
+            Progress<T> progress = new Progress<>(writer, counts, selection);
             int index = 0;
             for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); index++) {
                 TrainingEntry<T> entry = entries.next();
@@ -541,6 +584,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
                     selected.set(index, filter.test(entry));
                 } catch (RuntimeException exception) {
                     requireSequenceFailure(exception);
+                    selected.set(index);
                     failures.put(index, exception);
                 }
             }

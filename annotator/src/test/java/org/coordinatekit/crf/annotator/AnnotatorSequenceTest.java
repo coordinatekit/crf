@@ -36,6 +36,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -113,6 +114,7 @@ class AnnotatorSequenceTest {
 
     private static final List<Set<Feature>> KEY_FEATURES = List
             .of(Set.of(createFeature("k1")), Set.of(createFeature("k2a"), createFeature("k2b")));
+    private static final SessionProgress PROGRESS = SessionProgress.builder().accepted(1).left(2).skipped(3).build();
     private static final List<Set<Feature>> VERBOSE_FEATURES = List.of(Set.of(createFeature("v1")), Set.of());
 
     private static void assertToken(
@@ -314,6 +316,12 @@ class AnnotatorSequenceTest {
                         () -> AnnotatorSequence.builder(singleTokenTagging()).initialTags(null),
                         NullPointerException.class,
                         "initialTags must not be null"
+                ),
+                new ExceptionParameters(
+                        "progress_null",
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).progress(null),
+                        NullPointerException.class,
+                        "progress must not be null"
                 ),
                 new ExceptionParameters(
                         "tagged_with_provider_null_tagging",
@@ -670,6 +678,21 @@ class AnnotatorSequenceTest {
                         false
                 ),
                 new EqualsAnnotatorSequenceParameters(
+                        "equal_progress",
+                        AnnotatorSequence.builder(tagged).position(1, 2).progress(PROGRESS).build(),
+                        AnnotatorSequence.builder(tagged)
+                                .position(1, 2)
+                                .progress(SessionProgress.builder().accepted(1).left(2).skipped(3).build())
+                                .build(),
+                        true
+                ),
+                new EqualsAnnotatorSequenceParameters(
+                        "different_progress",
+                        baseline,
+                        AnnotatorSequence.builder(tagged).position(1, 2).progress(PROGRESS).build(),
+                        false
+                ),
+                new EqualsAnnotatorSequenceParameters(
                         "different_sequenceNumber",
                         baseline,
                         AnnotatorSequence.builder(tagged).position(2, 2).build(),
@@ -850,6 +873,27 @@ class AnnotatorSequenceTest {
         assertEquals(0.25, sequence.probabilityOf(initialTags));
     }
 
+    @Test
+    void progress__emptyByDefault() {
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = immutableSequence();
+
+        // ASSERT //
+        assertEquals(Optional.empty(), sequence.progress());
+    }
+
+    @Test
+    void progress__returnsTheOneSet() {
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(singleTokenTagging())
+                .position(1, 1)
+                .progress(PROGRESS)
+                .build();
+
+        // ASSERT //
+        assertEquals(Optional.of(PROGRESS), sequence.progress());
+    }
+
     private static TaggedTokenization<TestTag> singleTokenTagging() {
         return singleTokenTagging(tags -> 1.0);
     }
@@ -955,6 +999,7 @@ class AnnotatorSequenceTest {
         AnnotatorSequence<TestTag> original = AnnotatorSequence.builder(twoTokenTagging())
                 .position(2, 5)
                 .features(KEY_FEATURES)
+                .progress(PROGRESS)
                 .build();
         List<TestTag> tags = new ArrayList<>(List.of(TestTag.GAMMA, TestTag.GAMMA));
 
@@ -968,6 +1013,7 @@ class AnnotatorSequenceTest {
         assertEquals(original.tokens(), changed.tokens());
         assertEquals(original.surface(), changed.surface());
         assertEquals(original.featureAvailability(), changed.featureAvailability());
+        assertEquals(Optional.of(PROGRESS), changed.progress());
         assertEquals(original.sequenceNumber(), changed.sequenceNumber());
         assertEquals(original.totalSequences(), changed.totalSequences());
         assertEquals(original, changed.withCurrentTags(original.currentTags()));

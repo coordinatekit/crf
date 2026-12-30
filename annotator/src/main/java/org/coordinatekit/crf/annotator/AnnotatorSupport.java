@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.ObjIntConsumer;
 import java.util.stream.Stream;
 
 /**
@@ -63,10 +64,12 @@ final class AnnotatorSupport {
     private AnnotatorSupport() {}
 
     /**
-     * Counts the entries in a training data file, tagged or not, parsing every one of them.
+     * Counts the entries in a training data file, tagged or not, parsing every one of them and passing
+     * each one to an action.
      *
      * @param reader the reader of the file's format
      * @param path the file to count
+     * @param action receives each entry with its zero-based position
      * @param <T> the tag type
      * @return the number of entries in the file
      * @throws IOException if the file cannot be opened or closed, or the reader fails to read it
@@ -75,13 +78,17 @@ final class AnnotatorSupport {
      *         {@link org.coordinatekit.crf.core.CrfInputException}
      * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
-    static <T extends Comparable<T>> int countEntries(TrainingDataReader<T> reader, Path path) throws IOException {
+    static <T extends Comparable<T>> int countEntries(
+            TrainingDataReader<T> reader,
+            Path path,
+            ObjIntConsumer<TrainingEntry<T>> action
+    ) throws IOException {
         try (Stream<TrainingEntry<T>> stream = reader.readEntries(path)) {
             // Not Stream.count(), which may skip the pipeline of a sized source and so parse nothing. Every
             // entry has to be parsed here, so malformed input fails before anything is written.
             int count = 0;
-            for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); entries.next()) {
-                count++;
+            for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); count++) {
+                action.accept(entries.next(), count);
             }
             return count;
         }
