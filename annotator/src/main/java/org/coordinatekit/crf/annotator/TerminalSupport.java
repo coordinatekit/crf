@@ -34,6 +34,10 @@ import java.io.PrintWriter;
  * here so each runner only supplies its command-specific labels and the action to run.
  *
  * <p>
+ * {@link AnnotationSessionRunner} maps its own failures, because it checks its files before it
+ * opens a terminal. It shares {@link TerminalSupplier} and {@link #rejectDumbTerminal}.
+ *
+ * <p>
  * This class imports no command-line parser; the picocli commands in the {@code cli} module own all
  * parsing. {@link #runInteractive} owns the terminal lifecycle for the common case, while
  * {@link #runInTerminal} runs the precondition and the action against a terminal the caller already
@@ -68,6 +72,23 @@ final class TerminalSupport {
 
     private TerminalSupport() {
         throw new UnsupportedOperationException("TerminalSupport is a utility class and cannot be instantiated");
+    }
+
+    /**
+     * Reports a JLine "dumb" terminal type, which cannot run an interactive command.
+     *
+     * @param commandLabel the command name that starts the message
+     * @param terminal the open terminal to check
+     * @param err the writer for the message
+     * @return {@code true} when the terminal is rejected
+     */
+    static boolean rejectDumbTerminal(String commandLabel, Terminal terminal, PrintWriter err) {
+        String type = terminal.getType();
+        if (Terminal.TYPE_DUMB.equals(type) || Terminal.TYPE_DUMB_COLOR.equals(type)) {
+            err.println(commandLabel + " requires an interactive terminal; got terminal type: " + type);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -128,9 +149,7 @@ final class TerminalSupport {
             PrintWriter err,
             InteractiveAction action
     ) throws IOException {
-        String type = terminal.getType();
-        if (Terminal.TYPE_DUMB.equals(type) || Terminal.TYPE_DUMB_COLOR.equals(type)) {
-            err.println(commandLabel + " requires an interactive terminal; got terminal type: " + type);
+        if (rejectDumbTerminal(commandLabel, terminal, err)) {
             return 1;
         }
         try {

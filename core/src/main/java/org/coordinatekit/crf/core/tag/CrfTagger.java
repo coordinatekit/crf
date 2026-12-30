@@ -16,6 +16,7 @@
 package org.coordinatekit.crf.core.tag;
 
 import org.coordinatekit.crf.core.preprocessing.InvalidInputException;
+import org.coordinatekit.crf.core.preprocessing.NoTokensException;
 import org.jspecify.annotations.NullMarked;
 
 import java.util.Set;
@@ -54,6 +55,7 @@ public interface CrfTagger<T extends Comparable<T>> {
      * @param input the raw text to tag
      * @return the tagged tokens paired with the tokenization they came from
      * @throws InvalidInputException if the input string is empty or blank
+     * @throws NoTokensException if the input holds no token
      * @throws NullPointerException if the input string is null
      */
     TaggedTokenization<T> tag(String input);

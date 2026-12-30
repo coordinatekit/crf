@@ -1008,6 +1008,40 @@ class RetokenizeReviewerTest {
         );
     }
 
+    @Test
+    void untokenizable__sequenceWithNoTokensCopiedThroughWithWarning(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, words(List.of("---"), List.of("NN")));
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+
+        // ACT //
+        try (Terminal terminal = capturingTerminal(captured)) {
+            RetokenizeReviewer.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
+                    .taggingInterface(tagging)
+                    .terminal(terminal)
+                    .tokenizer(input -> new Tokenization(List.of(Segments.excluded(input))))
+                    .build()
+                    .review(inputFile, outputFile);
+            terminal.flush();
+        }
+
+        // ASSERT //
+        assertUntokenizableWarning(
+                captured.toString(StandardCharsets.UTF_8),
+                1,
+                "was copied through unchanged",
+                "The tokenizer found no tokens."
+        );
+        assertEquals(
+                List.of(List.of("---")),
+                readOutput(outputFile).stream().map(AnnotatorTestSupport::tokensOf).toList()
+        );
+    }
+
     /**
      * A tokenizer that emits the whole surface as a single token, to force a token-count disagreement.
      */

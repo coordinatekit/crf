@@ -34,6 +34,8 @@ import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
+import org.coordinatekit.crf.core.preprocessing.Segments;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.CrfTagger;
@@ -67,6 +69,7 @@ import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertUntokenizableWarning;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.capturingTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
@@ -1026,6 +1029,44 @@ class AnnotatorTest {
                 2,
                 "was skipped",
                 "The input string contains an unsupported '?' character"
+        );
+    }
+
+    @Test
+    void untokenizable__lineWithNoTokensIsSkippedWithWarning(@TempDir Path tempDirectory) throws Exception {
+        // ARRANGE //
+        Path inputFile = writeInput(tempDirectory, List.of("---", "one more line"));
+        Path outputFile = tempDirectory.resolve("output.xml");
+        ScriptedTaggingInterface<String> tagging = new ScriptedTaggingInterface<>();
+        tagging.results.add(accept("DT", "NN", "NN"));
+        Tokenizer delegate = new AnnotatorTestSupport.PunctuationTokenizer();
+        Tokenizer tokenizer = input -> input.equals("---") ? new Tokenization(List.of(Segments.excluded(input)))
+                : delegate.tokenize(input);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        // ACT //
+        try (Terminal terminal = capturingTerminal(out)) {
+            Annotator.<String>builder()
+                    .tagProvider(TAG_PROVIDER)
+                    .trainingData(new XmlTrainingData<>(TAG_PROVIDER))
+                    .taggingInterface(tagging)
+                    .terminal(terminal)
+                    .tokenizer(tokenizer)
+                    .build()
+                    .annotate(inputFile, outputFile);
+            terminal.flush();
+        }
+
+        // ASSERT //
+        assertUntokenizableWarning(
+                out.toString(StandardCharsets.UTF_8),
+                1,
+                "was skipped",
+                "The tokenizer found no tokens."
+        );
+        assertEquals(
+                List.of(List.of("one", "more", "line")),
+                readOutput(outputFile).stream().map(AnnotatorTest::tokensOf).toList()
         );
     }
 

@@ -75,7 +75,7 @@ Training data is read lazily. The `XmlTrainingData.readEntries` and `readSequenc
 
 ### Runners and application components
 
-The `AnnotatorRunner.run`, `RetokenizeRunner.run`, and `ReviewRunner.run` methods print an expected failure to standard error and return `1`. Any other exception propagates.
+The `AnnotationSessionRunner.run`, `AnnotatorRunner.run`, `RetokenizeRunner.run`, and `ReviewRunner.run` methods print an expected failure to standard error and return `1`. Any other exception propagates.
 
 Components supplied by the application, such as a `Tokenizer` or a `FeatureExtractor`, can throw exceptions of their own. The library does not translate them, except for an `IllegalArgumentException` from a `FeatureExtractorFactory`, which becomes a `FeatureConfigurationException` that names the feature extractor's type. A component can implement `CrfInputException` or `CrfConfigurationException` on its own unchecked exceptions, and code that tests for the markers, including the runners, then reports them as expected failures.
 

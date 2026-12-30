@@ -48,7 +48,8 @@ import java.util.stream.Stream;
 
 /**
  * Helpers shared by the orchestrators in this package: {@link AnnotationSession},
- * {@link Annotator}, {@link RetokenizeReviewer}, and {@link TrainingDataReviewer}.
+ * {@link Annotator}, {@link RetokenizeReviewer}, and {@link TrainingDataReviewer}. The session's
+ * files and runner use some of them too.
  *
  * <p>
  * Each method is stateless: it derives its result from its arguments and the files they name, with
@@ -105,6 +106,18 @@ final class AnnotatorSupport {
             features.add(extractor.extractAt(positionedTokens, position));
         }
         return features;
+    }
+
+    /**
+     * Returns an exception's message on one line.
+     *
+     * @param exception the exception to describe
+     * @return the message with its line breaks replaced by spaces, or the exception's
+     *         {@code toString()} when it has no message
+     */
+    static String oneLineMessage(Throwable exception) {
+        String message = exception.getMessage();
+        return message == null ? exception.toString() : message.replaceAll("\\R+", " ");
     }
 
     /**

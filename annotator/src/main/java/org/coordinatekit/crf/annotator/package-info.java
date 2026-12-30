@@ -30,8 +30,10 @@
  * file: {@link org.coordinatekit.crf.annotator.RetokenizeReviewer} brings stored sequences in line
  * with a tokenizer, and {@link org.coordinatekit.crf.annotator.TrainingDataReviewer} corrects
  * labels that a model disagrees with. The {@link org.coordinatekit.crf.annotator.AnnotationSession}
- * presents the entries of an input file that a rule selects, and continues an unfinished output.
- * The default presentation implementation is
+ * presents the entries of an input file that a rule selects, and continues an unfinished output. It
+ * is run through {@link org.coordinatekit.crf.annotator.AnnotationSessionRunner}, with an
+ * {@link org.coordinatekit.crf.annotator.AnnotationSessionConfiguration} that names the files and
+ * their formats. The default presentation implementation is
  * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
  * JLine terminal and lives in the {@code terminal} subpackage.
  */

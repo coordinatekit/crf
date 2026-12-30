@@ -502,6 +502,33 @@ public final class AnnotatorTestSupport {
         };
     }
 
+    /**
+     * Returns a tagger that reports {@code tagNames} and scores every token of its input as {@code NN}.
+     */
+    public static CrfTagger<String> taggerWithTagNames(Set<String> tagNames) {
+        return new CrfTagger<>() {
+            @Override
+            public TaggedTokenization<String> tag(String input) {
+                Tokenization tokenization = new WhitespaceTokenizer().tokenize(input);
+                List<String> tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
+                return TaggedTokenizations.of(
+                        new TaggedSequence<>(
+                                tokens,
+                                tokens.stream().map(unused -> Set.<Feature>of()).toList(),
+                                tokens.stream().map(unused -> Map.of("NN", 1.0)).toList()
+                        ),
+                        tokenization,
+                        tags -> 0.0
+                );
+            }
+
+            @Override
+            public Set<String> tagNames() {
+                return tagNames;
+            }
+        };
+    }
+
     public static List<String> tagsOf(TrainingSequence<String> sequence) {
         return sequence.stream().map(TrainingPositionedToken::tag).toList();
     }
