@@ -44,6 +44,12 @@ final class TrainingSequenceFixtures {
             </crf:Collection>
             """;
 
+    // language=XML
+    static final String NON_COLLECTION_ROOT = """
+            <crf:TrainingData xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+            </crf:TrainingData>
+            """;
+
     private TrainingSequenceFixtures() {}
 
     static void assertBrownFox(TrainingSequence<String> sequence) {

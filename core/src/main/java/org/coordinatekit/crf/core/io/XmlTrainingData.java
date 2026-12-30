@@ -52,7 +52,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.io.UnsupportedEncodingException;
-import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -72,6 +71,7 @@ import java.util.stream.StreamSupport;
  * <li>Writing training entries to output streams or files, with optional append to existing
  * files</li>
  * <li>Reading and writing the optional provenance header of a training data file</li>
+ * <li>Recovering a training data file that an interrupted session left unfinished</li>
  * <li>Generating XSD schemas that define valid tag elements</li>
  * <li>Validating documents against the fixed structural grammar and the generated tag
  * vocabulary</li>
@@ -114,9 +114,9 @@ import java.util.stream.StreamSupport;
  *
  * <p>
  * Whitespace in token, excluded, and untagged text is part of the text. A carriage return is
- * written as {@code &#xD;} so that it reads back as written. A raw one in a file, as in a document
- * saved with Windows line endings, is read as a line feed, as XML requires. An entry with a
- * character that XML 1.0 does not allow, such as a form feed, is refused with
+ * written as <code>&amp;#xD;</code> so that it reads back as written. A raw one in a file, as in a
+ * document saved with Windows line endings, is read as a line feed, as XML requires. An entry with
+ * a character that XML 1.0 does not allow, such as a form feed, is refused with
  * {@link InvalidTrainingDataException} before any of it is written. A sequence with an empty token
  * is refused the same way, because reading would drop the token.
  *
@@ -718,9 +718,9 @@ public class XmlTrainingData<T extends Comparable<T>>
     private static final String XML_SCHEMA_NAMESPACE_URI = "http://www.w3.org/2001/XMLSchema";
 
     private final byte[] closeTagBytes;
-    private final byte[] closeTagNeedle;
     private final XmlTrainingDataConfiguration configuration;
     private final byte[] openDocumentBytes;
+    private final XmlRecovery recovery;
     private final TagProvider<T> tagProvider;
     private volatile @Nullable Schema validationSchema;
 
@@ -755,7 +755,7 @@ public class XmlTrainingData<T extends Comparable<T>>
                 + " xmlns:crf=\"" + CRF_SCHEMA_NAMESPACE_URI + "\"" + defaultNamespaceDeclaration + ">\n")
                         .getBytes(StandardCharsets.UTF_8);
         this.closeTagBytes = ("</crf:" + rootElementName + ">\n").getBytes(StandardCharsets.UTF_8);
-        this.closeTagNeedle = ("</crf:" + rootElementName + ">").getBytes(StandardCharsets.UTF_8);
+        this.recovery = new XmlRecovery(rootElementName, openDocumentBytes, closeTagBytes);
     }
 
     /**
@@ -774,38 +774,23 @@ public class XmlTrainingData<T extends Comparable<T>>
     }
 
     /**
-     * Translates a reader's failure while checking a file for appending.
-     *
-     * @param path the file being checked, used in the error message
-     * @param exception the reader's failure
-     * @return the exception to throw when the file is malformed
-     * @throws IOException if the file could not be read
-     */
-    private static InvalidTrainingDataException appendFailure(Path path, XMLStreamException exception)
-            throws IOException {
-        IOException inputFailure = nestedInputFailure(exception);
-        if (inputFailure != null) {
-            throw inputFailure;
-        }
-        return new InvalidTrainingDataException("Cannot append to '" + path + "': malformed XML.", exception);
-    }
-
-    /**
      * Opens a training entry writer that appends to the given file.
      *
      * <p>
-     * If the file is missing or empty, a fresh document with the configured root element is written. If
-     * the file already exists, its first start element is validated against the configured
-     * {@link XmlTrainingDataConfiguration#rootElementName() root local name} in the CRF schema
-     * namespace; an {@link InvalidTrainingDataException} is thrown without modifying the file if
-     * validation fails. A matching root close tag, if present, is dropped so subsequent writes append
-     * in the right position. A file that lacks a close tag, for example because a previous session
-     * crashed before {@link TrainingEntryWriter#close()} ran, is appended to in place.
+     * If the file is missing or empty, a fresh document with the configured root element is written. An
+     * existing file is first {@link #recover(Path) recovered}, which checks that its root is the
+     * configured {@link XmlTrainingDataConfiguration#rootElementName() root local name} in the CRF
+     * schema namespace and its encoding is UTF-8, and drops a partly written last entry. The root close
+     * tag is then dropped so subsequent writes append in the right position. An
+     * {@link InvalidTrainingDataException} is thrown without modifying the file if it cannot be
+     * recovered, or if it does not end with that close tag. Only whitespace may follow the tag, so a
+     * comment after it is rejected, as is a root written with a default namespace or one that closes
+     * itself.
      *
      * <p>
      * The file is a valid XML document only after {@link TrainingEntryWriter#close()} returns. If the
      * JVM dies before {@code close} runs, the file will be missing a root close tag; passing it back to
-     * this method on the next session resumes appending.
+     * this method, or to {@link #recover(Path)}, completes it.
      *
      * <p>
      * The returned writer's {@link TrainingEntryWriter#write(TrainingEntry) write} throws
@@ -815,20 +800,24 @@ public class XmlTrainingData<T extends Comparable<T>>
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new entries
      * @throws IOException if the file cannot be opened, read, or prepared for append
-     * @throws InvalidTrainingDataException if the existing file fails validation
+     * @throws InvalidTrainingDataException if the existing file cannot be recovered or appended to
      */
     @Override
     public TrainingEntryWriter<T> appendingWriter(Path output) throws IOException {
+        recover(output);
         if (isAbsentOrEmpty(output)) {
             return openNewFile(output);
         }
 
-        validateAppendable(output, configuration.rootElementName());
         try (FileChannel channel = FileChannel.open(output, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            long closeTagOffset = findLastCloseTagOffset(channel, closeTagNeedle);
-            if (closeTagOffset >= 0) {
-                channel.truncate(closeTagOffset);
+            long closeTagOffset = recovery.findFinalRootCloseTag(channel);
+            if (closeTagOffset < 0) {
+                throw new InvalidTrainingDataException(
+                        "Cannot append to '" + output + "': expected it to end with </crf:"
+                                + configuration.rootElementName() + ">."
+                );
             }
+            channel.truncate(closeTagOffset);
         }
         OutputStream stream = Files.newOutputStream(output, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
         return openWriterClosingOnFailure(stream, null);
@@ -839,7 +828,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * @param reader the reader to close
      */
-    private static void closeReader(XMLStreamReader reader) {
+    static void closeReader(XMLStreamReader reader) {
         try {
             reader.close();
         } catch (XMLStreamException e) {
@@ -848,61 +837,6 @@ public class XmlTrainingData<T extends Comparable<T>>
                     new IOException(e)
             );
         }
-    }
-
-    /**
-     * Locates the byte offset of the last configured root close tag occurrence in the file.
-     *
-     * <p>
-     * Scans the file from the tail in fixed-size chunks so memory usage is bounded regardless of file
-     * size. Chunks overlap by {@code needle.length - 1} bytes so a close tag straddling a chunk
-     * boundary is still detected.
-     *
-     * @param channel the readable file channel to scan
-     * @param needle the UTF-8 bytes of the close tag to search for
-     * @return the byte offset where the close tag begins, or {@code -1} if no close tag is found
-     * @throws IOException if reading from the channel fails
-     */
-    private static long findLastCloseTagOffset(FileChannel channel, byte[] needle) throws IOException {
-        long fileSize = channel.size();
-        if (fileSize < needle.length) {
-            return -1;
-        }
-        final int chunkSize = 8192;
-        final int overlap = needle.length - 1;
-        long chunkEnd = fileSize;
-
-        while (chunkEnd >= needle.length) {
-            long chunkStart = Math.max(0L, chunkEnd - chunkSize);
-            int length = (int) (chunkEnd - chunkStart);
-            ByteBuffer buffer = ByteBuffer.allocate(length);
-            long readPosition = chunkStart;
-            while (buffer.hasRemaining()) {
-                int read = channel.read(buffer, readPosition);
-                if (read < 0) {
-                    break;
-                }
-                readPosition += read;
-            }
-            byte[] bytes = buffer.array();
-            for (int i = length - needle.length; i >= 0; i--) {
-                boolean matched = true;
-                for (int j = 0; j < needle.length; j++) {
-                    if (bytes[i + j] != needle[j]) {
-                        matched = false;
-                        break;
-                    }
-                }
-                if (matched) {
-                    return chunkStart + i;
-                }
-            }
-            if (chunkStart == 0) {
-                break;
-            }
-            chunkEnd = chunkStart + overlap;
-        }
-        return -1;
     }
 
     /**
@@ -1064,7 +998,7 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
     }
 
-    private static boolean isAbsentOrEmpty(Path path) throws IOException {
+    static boolean isAbsentOrEmpty(Path path) throws IOException {
         return !Files.exists(path) || Files.size(path) == 0;
     }
 
@@ -1132,7 +1066,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      * @param exception the reader's failure
      * @return the I/O failure, or {@code null} if the document itself is at fault
      */
-    private static @Nullable IOException nestedInputFailure(XMLStreamException exception) {
+    static @Nullable IOException nestedInputFailure(XMLStreamException exception) {
         Throwable nested = exception.getNestedException();
         if (nested instanceof IOException failure && !(failure instanceof CharConversionException)
                 && !(failure instanceof UnsupportedEncodingException)) {
@@ -1162,7 +1096,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * @return a hardened StAX input factory
      */
-    private static XMLInputFactory newHardenedInputFactory() {
+    static XMLInputFactory newHardenedInputFactory() {
         XMLInputFactory factory = XMLInputFactory.newInstance();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
@@ -1349,8 +1283,7 @@ public class XmlTrainingData<T extends Comparable<T>>
      *
      * <p>
      * The whole document is read, so the cost grows with its size. A file that an interrupted session
-     * left without its root close tag is rejected until {@link #appendingWriter(Path)} has resumed and
-     * closed it.
+     * left without its root close tag is rejected until {@link #recover(Path)} has completed it.
      *
      * <p>
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
@@ -1409,6 +1342,35 @@ public class XmlTrainingData<T extends Comparable<T>>
         return readEntries(input).flatMap(entry -> entry.sequence().stream());
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>
+     * An unfinished file is cut after its last whole {@code <crf:Sequence>} or
+     * {@code <crf:SkippedSequence>}, or else after its header or its root's opening tag, and the root
+     * close tag is written there. A file with no whole entry or header is cut after the root's opening
+     * tag only if nothing follows that tag but whitespace, NUL bytes, and the start of an entry. So a
+     * file cut inside its {@code <crf:Provenance>} header is rejected, because it holds no entries and
+     * recovering it would drop the header. A file cut inside its root's opening tag is rejected too. So
+     * is a file whose part to be cut holds the root close tag or more than one entry, since a killed
+     * run leaves at most one partly written entry there.
+     *
+     * <p>
+     * Entries are written in UTF-8, so a file in any other encoding is rejected, even a complete one.
+     *
+     * <p>
+     * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
+     * declaration is rejected.
+     *
+     * @throws InvalidTrainingDataException if the root is not the configured one, the file is not
+     *         encoded in UTF-8 or carries a {@code DOCTYPE} declaration, or it is damaged somewhere
+     *         other than its unfinished end
+     */
+    @Override
+    public void recover(Path output) throws IOException {
+        recovery.recover(output);
+    }
+
     private TrainingEntryWriter<T> startDocument(OutputStream output, byte[] prolog) throws IOException {
         output.write(prolog);
         return new StreamEntryWriter<>(tagProvider, output, closeTagBytes);
@@ -1463,71 +1425,6 @@ public class XmlTrainingData<T extends Comparable<T>>
             throw new UncheckedIOException("Could not read the training data: " + e.getMessage(), e);
         }
         errorHandler.throwIfInvalid();
-    }
-
-    /**
-     * Validates that the file's first start element matches the configured root local name in the CRF
-     * schema namespace.
-     *
-     * <p>
-     * Content past the first start element is not inspected; a file whose tail is missing or truncated
-     * — for example, a previous session that crashed before writing the root close tag — is accepted so
-     * the writer can resume appending.
-     *
-     * <p>
-     * The file is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>} declaration
-     * is rejected before any DTD-based XXE or entity-expansion ("billion laughs") attack can resolve.
-     *
-     * @param path the file path to validate, also used in error messages
-     * @param rootElementName the expected root element local name
-     * @throws IOException if the file cannot be read
-     * @throws InvalidTrainingDataException if the file is malformed before reaching a start element,
-     *         carries a DOCTYPE declaration, contains no start element, or has an unexpected root
-     *         element
-     */
-    private static void validateAppendable(Path path, String rootElementName) throws IOException {
-        XMLInputFactory factory = newHardenedInputFactory();
-        try (InputStream input = Files.newInputStream(path)) {
-            XMLStreamReader reader;
-            try {
-                reader = factory.createXMLStreamReader(input);
-            } catch (XMLStreamException e) {
-                throw appendFailure(path, e);
-            }
-            try {
-                while (reader.hasNext()) {
-                    int event = reader.next();
-                    if (event == XMLStreamConstants.DTD) {
-                        throw new InvalidTrainingDataException(
-                                "Cannot append to '" + path + "': DOCTYPE declarations are not allowed."
-                        );
-                    }
-                    if (event == XMLStreamConstants.START_ELEMENT) {
-                        String namespace = reader.getNamespaceURI();
-                        String localName = reader.getLocalName();
-                        if (!CRF_SCHEMA_NAMESPACE_URI.equals(namespace) || !rootElementName.equals(localName)) {
-                            String namespacePart = (namespace == null || namespace.isEmpty()) ? ""
-                                    : "{" + namespace + "}";
-                            throw new InvalidTrainingDataException(
-                                    "Cannot append to '" + path + "': expected root <crf:" + rootElementName
-                                            + "> in namespace '" + CRF_SCHEMA_NAMESPACE_URI + "' but found <"
-                                            + namespacePart + localName + ">."
-                            );
-                        }
-                        return;
-                    }
-                }
-                throw new InvalidTrainingDataException("Cannot append to '" + path + "': no root element found.");
-            } catch (XMLStreamException e) {
-                throw appendFailure(path, e);
-            } finally {
-                try {
-                    reader.close();
-                } catch (XMLStreamException ignored) {
-                    // Close failures during validation are not actionable.
-                }
-            }
-        }
     }
 
     /**

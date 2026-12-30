@@ -21,14 +21,14 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Opens training entry writers that append to existing training data files.
+ * Appends to training data files, and recovers one that a killed run left unfinished.
  *
  * <p>
  * Implementations of this interface support adding new training entries to a file on disk without
  * rewriting the existing content. Fresh files are initialized with the appropriate envelope (such
- * as an XML prolog and root element); existing files are validated, their close marker is removed
- * if present, and subsequent writes are appended in place. The close marker is restored when the
- * returned writer is closed.
+ * as an XML prolog and root element); existing files are {@link #recover(Path) recovered}, their
+ * close marker is removed, and subsequent writes are appended in place. The close marker is
+ * restored when the returned writer is closed.
  *
  * <p>
  * The writers it opens follow the {@link TrainingEntryWriter} contract, so a format that cannot
@@ -38,7 +38,7 @@ import java.nio.file.Path;
  * An implementation reports a file it cannot use with an unchecked exception that implements
  * {@link CrfInputException}, such as {@link InvalidTrainingDataException}. Callers may rely on
  * {@link TrainingEntryWriter#flush()} to keep appended entries in the file if the process dies
- * before the writer is closed.
+ * before the writer is closed, and on {@link #recover(Path)} to make that file complete again.
  *
  * @param <T> the type of tag used in training sequences
  * @see TrainingEntryWriter
@@ -49,9 +49,10 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      * Opens a training entry writer that appends to the given file.
      *
      * <p>
-     * If the file is missing or empty, the implementation initializes it with the format's envelope. If
-     * the file already exists, it is validated against the expected format; an
-     * {@link InvalidTrainingDataException} is thrown without modifying the file if validation fails.
+     * If the file is missing or empty, the implementation initializes it with the format's envelope. An
+     * existing file is first {@link #recover(Path) recovered}, so new entries never follow a partly
+     * written one. An {@link InvalidTrainingDataException} is thrown without modifying the file if it
+     * cannot be recovered or appended to.
      *
      * <p>
      * The returned writer must be closed to finalize the file. The file is a valid document only after
@@ -60,7 +61,32 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      * @param output the path of the training data file to append to
      * @return a writer positioned to append new entries
      * @throws IOException if the file cannot be opened, read, or prepared for append
-     * @throws InvalidTrainingDataException if the existing file fails validation
+     * @throws InvalidTrainingDataException if the existing file cannot be recovered or appended to
      */
     TrainingEntryWriter<T> appendingWriter(Path output) throws IOException;
+
+    /**
+     * Completes a training data file that a killed run left unfinished.
+     *
+     * <p>
+     * A partly written last entry is dropped, and the file is completed. Every whole entry is kept. A
+     * complete file is left as it is, byte for byte, and a missing or empty file is left alone too. A
+     * file damaged anywhere else is rejected and is not changed.
+     *
+     * <p>
+     * Call this before reading a file that is going to be continued, and read the recovered file.
+     * Otherwise a partly written entry that still parses is read, and then dropped when the file is
+     * appended to.
+     *
+     * <p>
+     * An empty method body is correct only for a format that can never leave a partial entry. A format
+     * with one entry per line is not one: a last line cut in the middle of a token can still parse, and
+     * would count as a finished entry.
+     *
+     * @param output the path of the training data file to recover
+     * @throws IOException if the file cannot be read or rewritten
+     * @throws InvalidTrainingDataException if the file is damaged somewhere other than its unfinished
+     *         end, or is one the implementation cannot append to
+     */
+    void recover(Path output) throws IOException;
 }
