@@ -204,7 +204,7 @@ class SessionFilesTest {
                     output,
                     new LineFormat(true),
                     InvalidTrainingDataException.class,
-                    "A segment has no '=' separator: bad"
+                    "Cannot append to 'output.lines': A segment has no '=' separator: bad"
             );
         }), new CheckExceptionParameters("malformed_output", directory -> {
             Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");

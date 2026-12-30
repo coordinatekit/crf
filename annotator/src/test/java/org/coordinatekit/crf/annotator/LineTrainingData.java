@@ -148,7 +148,13 @@ final class LineTrainingData
             length--;
         }
         // Parsing the kept lines rejects damage before anything is changed.
-        new String(content, 0, length, StandardCharsets.UTF_8).lines().forEach(LineTrainingData::parse);
+        try {
+            new String(content, 0, length, StandardCharsets.UTF_8).lines().forEach(LineTrainingData::parse);
+        } catch (InvalidTrainingDataException exception) {
+            throw new InvalidTrainingDataException(
+                    "Cannot append to '" + output.getFileName() + "': " + exception.getMessage()
+            );
+        }
         if (length < content.length) {
             try (FileChannel channel = FileChannel.open(output, StandardOpenOption.WRITE)) {
                 channel.truncate(length);

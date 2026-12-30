@@ -71,7 +71,8 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      * <p>
      * A partly written last entry is dropped, and the file is completed. Every whole entry is kept. A
      * complete file is left as it is, byte for byte, and a missing or empty file is left alone too. A
-     * file damaged anywhere else is rejected and is not changed.
+     * file damaged anywhere else is rejected and is not changed. The message of the exception names the
+     * file, because callers print it as it is.
      *
      * <p>
      * Call this before reading a file that is going to be continued, and read the recovered file.
