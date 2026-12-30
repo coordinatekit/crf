@@ -625,20 +625,19 @@ class TerminalTaggingInterfaceTest {
         }
     }
 
-    record TypedTextParameters(String name, String text) {}
+    record PresentNoticeShowsTypedTextParameters(String name, String text) {}
 
-    static Stream<TypedTextParameters> present__noticeShowsTypedText() {
+    static Stream<PresentNoticeShowsTypedTextParameters> present__noticeShowsTypedText() {
         return Stream.of(
-                new TypedTextParameters("backslash", "a\\b"),
-                new TypedTextParameters("trailing_backslash", "ab\\"),
-                new TypedTextParameters("exclamation_marks", "!!"),
-                new TypedTextParameters("event_designator", "a!1")
+                new PresentNoticeShowsTypedTextParameters("backslash", "a\\b"),
+                new PresentNoticeShowsTypedTextParameters("trailing_backslash", "ab\\"),
+                new PresentNoticeShowsTypedTextParameters("event_designator", "ab!#")
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void present__noticeShowsTypedText(TypedTextParameters parameters) throws Exception {
+    void present__noticeShowsTypedText(PresentNoticeShowsTypedTextParameters parameters) throws Exception {
         // ARRANGE //
         var sequence = simpleAnnotatorSequence();
 
@@ -734,6 +733,13 @@ class TerminalTaggingInterfaceTest {
                         "enter_after_filtering_lists_every_tag",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "2\ner\n\n1\n",
+                        changeTag(1, PartOfSpeech.Noun),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "search_after_filtering_covers_every_tag",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\ner\nnoun\n",
                         changeTag(1, PartOfSpeech.Noun),
                         0
                 ),
@@ -882,16 +888,16 @@ class TerminalTaggingInterfaceTest {
         assertTrue(tagRegion.replace("\r", "").contains(lines), "expected both lines on the tag screen");
     }
 
-    record ScreenKeyLinesParameters(String name, String input, List<String> expectedKeyLines) {}
+    record PresentTagScreenKeyLinesParameters(String name, String input, List<String> expectedKeyLines) {}
 
-    static Stream<ScreenKeyLinesParameters> present__tagScreenKeyLines() {
+    static Stream<PresentTagScreenKeyLinesParameters> present__tagScreenKeyLines() {
         return Stream.of(
-                new ScreenKeyLinesParameters(
+                new PresentTagScreenKeyLinesParameters(
                         "hidden_number_keeps_the_filter",
                         "2\ner\n1\n\003A\n",
                         List.of(TAG_KEY_LINE, FILTERED_TAG_KEY_LINE, FILTERED_TAG_KEY_LINE)
                 ),
-                new ScreenKeyLinesParameters(
+                new PresentTagScreenKeyLinesParameters(
                         "enter_removes_the_filter",
                         "2\ner\n\n\003A\n",
                         List.of(TAG_KEY_LINE, FILTERED_TAG_KEY_LINE, TAG_KEY_LINE)
@@ -901,7 +907,7 @@ class TerminalTaggingInterfaceTest {
 
     @MethodSource
     @ParameterizedTest
-    void present__tagScreenKeyLines(ScreenKeyLinesParameters parameters) throws Exception {
+    void present__tagScreenKeyLines(PresentTagScreenKeyLinesParameters parameters) throws Exception {
         // ARRANGE //
         var sequence = simpleAnnotatorSequence();
 

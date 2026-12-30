@@ -615,6 +615,25 @@ class TaggingViewModelsTest {
         assertEquals(Map.of(1, "DT", 2, "NN", 3, "VB"), screen.tagsByNumber());
     }
 
+    @Test
+    void tagScreen__listsScoredTagsByConfidenceBeforeUnscoredTags() {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = taggedSequence(null, null);
+
+        // ACT //
+        TagScreenViewModel viewModel = tagScreen(sequence, ONE_SEQUENCE_PROGRESS, 0, TAG_PROVIDER, null).viewModel();
+
+        // ASSERT //
+        assertEquals(
+                List.of(
+                        new TagScreenViewModel.TagRow("1", "DT", "0.9000"),
+                        new TagScreenViewModel.TagRow("2", "NN", "0.1000"),
+                        new TagScreenViewModel.TagRow("3", "VB", "—")
+                ),
+                viewModel.tagRows()
+        );
+    }
+
     record TagScreenSearchParameters(
             String name,
             @Nullable TagSearch<String> search,

@@ -45,11 +45,13 @@ import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.tagScre
  * <p>
  * Each call to {@link #present(AnnotatorSequence, SessionProgress)} runs a render, read, and parse
  * loop over its collaborators until the input asks for a {@link TaggingAction}: a
- * {@link TerminalScreen} owns the terminal I/O, an {@link InputParser} maps input to a
- * {@link TaggingCommand}, and a {@link SequenceScreenRenderer} (or {@link TagScreenRenderer}) lays
- * out a view model built by {@link TaggingViewModels}. The tags come from the sequence, and the
- * only state this class keeps between calls is the chosen feature view. The terminal supplied at
- * construction is borrowed for the duration of the call; this class never closes it.
+ * {@link TerminalScreen} owns the terminal I/O, an {@link InputParser} maps input on the sequence
+ * screen to a {@link TaggingCommand}, a {@link TagInputParser} maps input on the tag screen to a
+ * {@link TagCommand}, a {@link TagSearch} finds tags by name, and a {@link SequenceScreenRenderer}
+ * (or {@link TagScreenRenderer}) lays out a view model built by {@link TaggingViewModels}. The tags
+ * come from the sequence, and the only state this class keeps between calls is the chosen feature
+ * view. The terminal supplied at construction is borrowed for the duration of the call; this class
+ * never closes it.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}. The builder validates that the supplied
@@ -236,8 +238,10 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
             SessionProgress progress,
             int position
     ) {
-        TagScreen<T> tagScreen = tagScreen(sequence, progress, position, tagProvider, null);
+        List<T> tags = List.copyOf(sequence.tokens().get(position).alternativeTagScores().keySet());
+        TagSearch<T> search = null;
         while (true) {
+            TagScreen<T> tagScreen = tagScreen(sequence, progress, position, tagProvider, search);
             screen.render(tagScreenRenderer, tagScreen.viewModel());
 
             String input = screen.readLine();
@@ -248,12 +252,10 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
             TagCommand command = tagInputParser.parse(input, tagScreen.tagsByNumber().keySet());
             switch (command.kind()) {
                 case FIND_TAGS -> {
-                    List<T> tags = List.copyOf(sequence.tokens().get(position).alternativeTagScores().keySet());
-                    TagSearch<T> search = tagSearch(command.text(), tags, tagProvider);
+                    search = tagSearch(command.text(), tags, tagProvider);
                     if (search.matches().size() == 1) {
                         return changeTag(position, search.matches().getFirst());
                     }
-                    tagScreen = tagScreen(sequence, progress, position, tagProvider, search);
                 }
                 // A number that is not listed: the loop redraws the tag screen as it is.
                 case NOOP -> {
@@ -261,7 +263,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
                 case SELECT_TAG -> {
                     return changeTag(position, Objects.requireNonNull(tagScreen.tagsByNumber().get(command.number())));
                 }
-                case SHOW_ALL -> tagScreen = tagScreen(sequence, progress, position, tagProvider, null);
+                case SHOW_ALL -> search = null;
             }
         }
     }

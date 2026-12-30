@@ -19,9 +19,9 @@
  * <p>
  * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface} is the only public type
  * here; it implements {@link org.coordinatekit.crf.annotator.TaggingInterface} by driving a JLine
- * terminal. Everything else (the feature view state, view models, input parsers, screen renderers,
- * and the terminal screen and table primitives) is package-private and exists solely to support
- * that implementation.
+ * terminal. Everything else (the feature view state, view models, input parsers, the tag search,
+ * screen renderers, and the terminal screen and table primitives) is package-private and exists
+ * solely to support that implementation.
  */
 @NullMarked
 package org.coordinatekit.crf.annotator.terminal;
