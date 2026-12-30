@@ -312,16 +312,16 @@ class AnnotatorSequenceTest {
                         "initialTags must have one entry per token, got: initialTags=2, tokens=1"
                 ),
                 new ExceptionParameters(
-                        "progress_null",
-                        () -> AnnotatorSequence.builder(singleTokenTagging()).progress(null),
-                        NullPointerException.class,
-                        "progress must not be null"
-                ),
-                new ExceptionParameters(
                         "initialTags_null",
                         () -> AnnotatorSequence.builder(singleTokenTagging()).initialTags(null),
                         NullPointerException.class,
                         "initialTags must not be null"
+                ),
+                new ExceptionParameters(
+                        "progress_null",
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).progress(null),
+                        NullPointerException.class,
+                        "progress must not be null"
                 ),
                 new ExceptionParameters(
                         "tagged_with_provider_null_tagging",

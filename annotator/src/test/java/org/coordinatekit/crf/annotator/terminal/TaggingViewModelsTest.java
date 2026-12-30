@@ -272,6 +272,15 @@ class TaggingViewModelsTest {
                         progress,
                         header,
                         "a [31mb"
+                ),
+                new HeaderAndSurfaceLineParameters(
+                        "c1_control_character_inside_a_token",
+                        List.of(token("a\u009b31mb")),
+                        1,
+                        60,
+                        progress,
+                        header,
+                        "a 31mb"
                 )
         );
     }
