@@ -15,6 +15,7 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.coordinatekit.crf.core.CrfInputException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.TrainingDataAppender;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
@@ -35,6 +36,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.countEntries;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.oneLineMessage;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.provenanceWriterOf;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.requireProvenanceWriter;
 
@@ -107,25 +109,40 @@ final class SessionFiles<T extends Comparable<T>> {
     }
 
     /**
-     * Counts the entries of the input and then of the output, first recovering an output that a killed
-     * run left unfinished. An input that cannot be counted leaves the output untouched.
+     * Checks that a session can run on the two files, and counts their entries.
+     *
+     * <p>
+     * The checks that need no parsing come first: each file can be used as what it is, and the two are
+     * different files. The input is counted next, so that an input that cannot be read leaves the
+     * output untouched. An output that a killed run left unfinished is then recovered and counted.
      *
      * @return the counts
-     * @throws SessionFileException if the output holds more entries than the input
-     * @throws IOException if either file cannot be read, or the output cannot be recovered
-     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if either file is malformed; a
-     *         format may report this with a different
+     * @throws SessionFileException if the input does not exist, is a directory, or cannot be read; if
+     *         the output is a directory, cannot be read, or is absent along with its directory; if both
+     *         paths name the same file; if either file is malformed; if the output holds more entries
+     *         than the input; or if an unfinished output cannot be written
+     * @throws IOException if reading a file fails, or the output cannot be recovered
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the output is damaged
+     *         beyond recovery; a format may report this with a different
      *         {@link org.coordinatekit.crf.core.CrfInputException}
      * @throws java.io.UncheckedIOException if reading a file fails after it is opened
      */
     Counts check() throws IOException {
+        requireReadableInput();
+        requireUsableOutput();
+        // Also catches a link to the input and another spelling of its path.
+        if (Files.exists(output) && Files.isSameFile(input, output)) {
+            throw new SessionFileException(
+                    String.format("The input %s and the output %s are the same file.", input, output)
+            );
+        }
         // The input comes first, so that an input that cannot be read leaves the output as it was.
-        int total = countEntries(inputReader, input);
+        int total = count(inputReader, input, "input");
         int settled = 0;
         if (!isOutputAbsentOrEmpty()) {
             // Before counting, or a partly written entry that still parses would count as settled.
             outputAppender.recover(output);
-            settled = countEntries(outputReader, output);
+            settled = count(outputReader, output, "output");
         }
         if (settled > total) {
             throw new SessionFileException(
@@ -139,7 +156,27 @@ final class SessionFiles<T extends Comparable<T>> {
                     )
             );
         }
-        return new Counts(settled, total);
+        Counts counts = new Counts(settled, total);
+        // A complete output is only read, so it may be read-only.
+        if (!counts.complete() && Files.exists(output) && !Files.isWritable(output)) {
+            throw new SessionFileException(String.format("The output %s cannot be written.", output));
+        }
+        return counts;
+    }
+
+    /** Counts the entries of a file, and names the file when its content is at fault. */
+    private int count(TrainingDataReader<T> reader, Path path, String role) throws IOException {
+        try {
+            return countEntries(reader, path);
+        } catch (RuntimeException exception) {
+            if (!(exception instanceof CrfInputException)) {
+                throw exception;
+            }
+            throw new SessionFileException(
+                    String.format("Cannot read the %s %s: %s", role, path, oneLineMessage(exception)),
+                    exception
+            );
+        }
     }
 
     /**
@@ -176,6 +213,15 @@ final class SessionFiles<T extends Comparable<T>> {
     }
 
     /**
+     * Returns the file that entries are written to.
+     *
+     * @return the output file
+     */
+    Path output() {
+        return output;
+    }
+
+    /**
      * Reads the entries of the input.
      *
      * @return every entry in document order, in a stream that the caller closes
@@ -183,6 +229,29 @@ final class SessionFiles<T extends Comparable<T>> {
      */
     Stream<TrainingEntry<T>> readInput() throws IOException {
         return inputReader.readEntries(input);
+    }
+
+    private void requireReadableInput() {
+        if (Files.notExists(input)) {
+            throw new SessionFileException(String.format("The input %s does not exist.", input));
+        } else if (Files.isDirectory(input)) {
+            throw new SessionFileException(String.format("The input %s is a directory.", input));
+        } else if (!Files.isReadable(input)) {
+            throw new SessionFileException(String.format("The input %s cannot be read.", input));
+        }
+    }
+
+    private void requireUsableOutput() {
+        if (Files.notExists(output)) {
+            Path parent = output.toAbsolutePath().getParent();
+            if (parent != null && !Files.isDirectory(parent)) {
+                throw new SessionFileException(String.format("The directory of the output %s does not exist.", output));
+            }
+        } else if (Files.isDirectory(output)) {
+            throw new SessionFileException(String.format("The output %s is a directory.", output));
+        } else if (!Files.isReadable(output)) {
+            throw new SessionFileException(String.format("The output %s cannot be read.", output));
+        }
     }
 
     /** Creates the output as a complete document that holds the provenance and no entries. */

@@ -21,8 +21,8 @@ import org.jspecify.annotations.NullMarked;
 import java.io.Serial;
 
 /**
- * Thrown when the files given to an {@link AnnotationSession} cannot be used together, such as an
- * output file that holds more entries than the input file.
+ * Thrown when the files given to an {@link AnnotationSession} cannot be used, such as an input file
+ * that does not exist or an output file that holds more entries than the input file.
  */
 @NullMarked
 public final class SessionFileException extends RuntimeException implements CrfInputException {
@@ -36,5 +36,15 @@ public final class SessionFileException extends RuntimeException implements CrfI
      */
     SessionFileException(String message) {
         super(message);
+    }
+
+    /**
+     * Constructs the exception for a file that failed to be read.
+     *
+     * @param message the detail message
+     * @param cause the failure of the read
+     */
+    SessionFileException(String message, Throwable cause) {
+        super(message, cause);
     }
 }

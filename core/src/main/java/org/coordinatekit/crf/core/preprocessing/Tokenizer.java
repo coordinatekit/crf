@@ -41,6 +41,7 @@ public interface Tokenizer {
      * @param input the raw text to tokenize
      * @return the tokenization, carrying the tokens and excluded runs as ordered segments
      * @throws InvalidInputException if the input string is empty or blank
+     * @throws NoTokensException if the tokenizer finds no token in the input
      * @throws NullPointerException if the input string is null
      */
     Tokenization tokenize(String input);

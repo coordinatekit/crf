@@ -18,6 +18,8 @@ package org.coordinatekit.crf.annotator;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
+import org.coordinatekit.crf.core.io.TrainingDataAppender;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -28,6 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -43,10 +46,32 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeWithProv
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SessionFilesTest {
     private static final XmlTrainingData<String> XML = new XmlTrainingData<>(TAG_PROVIDER);
+
+    /** The line format, which can leave damage in its output for the count to find. */
+    record LineFormat(boolean recovers) implements TrainingDataAppender<String>, TrainingDataReader<String> {
+        @Override
+        public TrainingEntryWriter<String> appendingWriter(Path output) throws IOException {
+            return new LineTrainingData().appendingWriter(output);
+        }
+
+        @Override
+        public Stream<TrainingEntry<String>> readEntries(InputStream input) throws IOException {
+            return new LineTrainingData().readEntries(input);
+        }
+
+        @Override
+        public void recover(Path output) throws IOException {
+            if (recovers) {
+                new LineTrainingData().recover(output);
+            }
+        }
+    }
 
     record CheckParameters(
             String name,
@@ -87,12 +112,139 @@ class SessionFilesTest {
     }
 
     @Test
+    void check__completeOutputMayBeReadOnly(@TempDir Path directory) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = lineFiles(directory, "=a\n", "=a\n");
+        makeReadOnly(directory.resolve("output.lines"));
+
+        // ACT //
+        SessionFiles.Counts actual = files.check();
+
+        // ASSERT //
+        assertEquals(new SessionFiles.Counts(1, 1), actual);
+    }
+
+    @Test
     void check__countsInputByParsingEveryEntry(@TempDir Path directory) throws IOException {
         // ARRANGE //
         SessionFiles<String> files = lineFiles(directory, "=a\nmalformed\n", null);
 
-        // ACT + ASSERT //
-        assertThrows(InvalidTrainingDataException.class, files::check);
+        // ACT //
+        SessionFileException exception = assertThrows(SessionFileException.class, files::check);
+
+        // ASSERT //
+        assertInstanceOf(InvalidTrainingDataException.class, exception.getCause());
+    }
+
+    /** The paths of files that fail a check, and how the check reports them. */
+    record FailingFiles(
+            Path input,
+            Path output,
+            LineFormat outputFormat,
+            Class<? extends Exception> expectedClass,
+            String expectedMessage
+    ) {}
+
+    /** Writes files under a directory that fail a check. */
+    @FunctionalInterface
+    interface Arrangement {
+        FailingFiles arrange(Path directory) throws IOException;
+    }
+
+    record CheckExceptionParameters(String name, Arrangement arrangement) {}
+
+    static Stream<CheckExceptionParameters> check__exception() {
+        return Stream.of(new CheckExceptionParameters("missing_input", directory -> {
+            Path input = directory.resolve("input.lines");
+            return failing(input, directory.resolve("output.lines"), "The input " + input + " does not exist.");
+        }), new CheckExceptionParameters("input_is_a_directory", directory -> {
+            Path input = Files.createDirectory(directory.resolve("input.lines"));
+            return failing(input, directory.resolve("output.lines"), "The input " + input + " is a directory.");
+        }), new CheckExceptionParameters("unreadable_input", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            makeUnreadable(input);
+            return failing(input, directory.resolve("output.lines"), "The input " + input + " cannot be read.");
+        }), new CheckExceptionParameters("output_is_a_directory", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            Path output = Files.createDirectory(directory.resolve("output.lines"));
+            return failing(input, output, "The output " + output + " is a directory.");
+        }), new CheckExceptionParameters("unreadable_output", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            Path output = Files.writeString(directory.resolve("output.lines"), "=a\n");
+            makeUnreadable(output);
+            return failing(input, output, "The output " + output + " cannot be read.");
+        }), new CheckExceptionParameters("missing_output_directory", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            Path output = directory.resolve("absent").resolve("output.lines");
+            return failing(input, output, "The directory of the output " + output + " does not exist.");
+        }), new CheckExceptionParameters("same_file_spelled_differently", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            Path output = directory.resolve(".").resolve("input.lines");
+            return failing(input, output, "The input " + input + " and the output " + output + " are the same file.");
+        }), new CheckExceptionParameters("same_file_through_a_link", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            Path output = Files.createSymbolicLink(directory.resolve("output.lines"), input);
+            return failing(input, output, "The input " + input + " and the output " + output + " are the same file.");
+        }), new CheckExceptionParameters("malformed_input", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "bad\n");
+            return failing(
+                    input,
+                    directory.resolve("output.lines"),
+                    "Cannot read the input " + input + ": A segment has no '=' separator: bad"
+            );
+        }), new CheckExceptionParameters("unrecoverable_output", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            Path output = Files.writeString(directory.resolve("output.lines"), "bad\n");
+            return new FailingFiles(
+                    input,
+                    output,
+                    new LineFormat(true),
+                    InvalidTrainingDataException.class,
+                    "A segment has no '=' separator: bad"
+            );
+        }), new CheckExceptionParameters("malformed_output", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n");
+            Path output = Files.writeString(directory.resolve("output.lines"), "bad\n");
+            return new FailingFiles(
+                    input,
+                    output,
+                    new LineFormat(false),
+                    SessionFileException.class,
+                    "Cannot read the output " + output + ": A segment has no '=' separator: bad"
+            );
+        }), new CheckExceptionParameters("too_many_entries", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n=b\n");
+            Path output = Files.writeString(directory.resolve("output.lines"), "=a\n=b\n=c\n");
+            return failing(
+                    input,
+                    output,
+                    "The output " + output + " holds 3 entries, more than the 2 in the input " + input + "."
+            );
+        }), new CheckExceptionParameters("unwritable_output", directory -> {
+            Path input = Files.writeString(directory.resolve("input.lines"), "=a\n=b\n");
+            Path output = Files.writeString(directory.resolve("output.lines"), "=a\n");
+            makeReadOnly(output);
+            return failing(input, output, "The output " + output + " cannot be written.");
+        }));
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void check__exception(CheckExceptionParameters parameters, @TempDir Path directory) throws IOException {
+        // ARRANGE //
+        FailingFiles failing = parameters.arrangement().arrange(directory);
+        SessionFiles<String> files = new SessionFiles<>(
+                failing.input(),
+                new LineTrainingData(),
+                failing.output(),
+                failing.outputFormat()
+        );
+
+        // ACT //
+        Exception exception = assertThrows(failing.expectedClass(), files::check);
+
+        // ASSERT //
+        assertEquals(failing.expectedMessage(), exception.getMessage());
     }
 
     @Test
@@ -101,7 +253,7 @@ class SessionFilesTest {
         SessionFiles<String> files = lineFiles(directory, "bad\n", "=a\nNN=b");
 
         // ACT //
-        assertThrows(InvalidTrainingDataException.class, files::check);
+        assertThrows(SessionFileException.class, files::check);
 
         // ASSERT //
         assertEquals("=a\nNN=b", Files.readString(directory.resolve("output.lines")));
@@ -131,26 +283,10 @@ class SessionFilesTest {
         SessionFiles<String> files = new SessionFiles<>(file, XML, file, XML);
 
         // ACT //
-        assertThrows(InvalidTrainingDataException.class, files::check);
+        assertThrows(SessionFileException.class, files::check);
 
         // ASSERT //
         assertEquals(cutOff, Files.readString(file));
-    }
-
-    @Test
-    void check__tooManyEntries(@TempDir Path directory) throws IOException {
-        // ARRANGE //
-        SessionFiles<String> files = lineFiles(directory, "=a\n=b\n", "=a\n=b\n=c\n");
-
-        // ACT //
-        SessionFileException exception = assertThrows(SessionFileException.class, files::check);
-
-        // ASSERT //
-        assertEquals(
-                "The output " + directory.resolve("output.lines") + " holds 3 entries, more than the 2 in the input "
-                        + directory.resolve("input.lines") + ".",
-                exception.getMessage()
-        );
     }
 
     @Test
@@ -170,6 +306,10 @@ class SessionFilesTest {
         assertMessageContains(exception, "the input reader can read provenance", "the output format cannot write it");
     }
 
+    private static FailingFiles failing(Path input, Path output, String expectedMessage) {
+        return new FailingFiles(input, output, new LineFormat(true), SessionFileException.class, expectedMessage);
+    }
+
     private static SessionFiles<String> lineFiles(Path directory, String input, @Nullable String output)
             throws IOException {
         Path inputFile = Files.writeString(directory.resolve("input.lines"), input);
@@ -178,6 +318,16 @@ class SessionFilesTest {
             Files.writeString(outputFile, output);
         }
         return new SessionFiles<>(inputFile, new LineTrainingData(), outputFile, new LineTrainingData());
+    }
+
+    /** Takes away write permission, and skips the test where that has no effect. */
+    private static void makeReadOnly(Path file) {
+        assumeTrue(file.toFile().setWritable(false) && !Files.isWritable(file), "permissions are not enforced");
+    }
+
+    /** Takes away read permission, and skips the test where that has no effect. */
+    private static void makeUnreadable(Path file) {
+        assumeTrue(file.toFile().setReadable(false) && !Files.isReadable(file), "permissions are not enforced");
     }
 
     @Test

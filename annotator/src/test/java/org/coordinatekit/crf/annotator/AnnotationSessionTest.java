@@ -62,7 +62,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
@@ -73,6 +72,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.skip;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerOf;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerWithTagNames;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
@@ -84,7 +84,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnnotationSessionTest {
     /** The line format, with a writer that cannot store the text {@code unstorable}. */
@@ -266,7 +265,8 @@ class AnnotationSessionTest {
     }
 
     private SessionSummary run(AnnotationSession<String> session, SessionFiles<String> files) throws IOException {
-        return session.run(files, (sequenceNumber, reason) -> failures.add(sequenceNumber + ": " + reason));
+        return session
+                .run(files, files.check(), (sequenceNumber, reason) -> failures.add(sequenceNumber + ": " + reason));
     }
 
     record RunParameters(
@@ -984,6 +984,20 @@ class AnnotationSessionTest {
     }
 
     @Test
+    void run__textWithNoTokensFailsTheSequence() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        Tokenizer excludingEverything = input -> new Tokenization(List.of(Segments.excluded(input)));
+
+        // ACT //
+        run(builder().tokenizer(excludingEverything).build(), files);
+
+        // ASSERT //
+        assertEquals(List.of("1: The tokenizer found no tokens."), failures);
+        assertEquals(List.of(), logAppender.list);
+    }
+
+    @Test
     void run__tokenizerMismatchKeepsTheEntriesAlreadyWritten() throws IOException {
         // ARRANGE //
         SessionFiles<String> files = files(lines("a", "b?", "x,"));
@@ -1152,5 +1166,48 @@ class AnnotationSessionTest {
 
     private static List<String> tokens(AnnotatorSequence<String> sequence) {
         return sequence.tokens().stream().map(AnnotatorToken::token).toList();
+    }
+
+    record UndefinedModelTagsParameters(
+            String name,
+            @Nullable Set<String> tagNames,
+            String prefix,
+            List<String> expected
+    ) {}
+
+    static Stream<UndefinedModelTagsParameters> undefinedModelTags() {
+        return Stream.of(
+                new UndefinedModelTagsParameters("no_tagger", null, "", List.of()),
+                new UndefinedModelTagsParameters("all_defined", Set.of("DT", "NN"), "", List.of()),
+                new UndefinedModelTagsParameters(
+                        "undefined_in_sorted_order",
+                        Set.of("Floor", "NN", "Building"),
+                        "",
+                        List.of("Building", "Floor")
+                ),
+                new UndefinedModelTagsParameters("compared_by_encoded_name", Set.of("x-NN", "NN"), "x-", List.of("NN"))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void undefinedModelTags(UndefinedModelTagsParameters parameters) {
+        // ARRANGE //
+        StringTagProvider tagProvider = new StringTagProvider(TAG_PROVIDER.tags(), TAG_PROVIDER.startingTag()) {
+            @Override
+            public String encode(String rawTag) {
+                return parameters.prefix() + rawTag;
+            }
+        };
+        Set<String> tagNames = parameters.tagNames();
+        AnnotationSession<String> session = builder().tagProvider(tagProvider)
+                .tagger(tagNames == null ? null : taggerWithTagNames(tagNames))
+                .build();
+
+        // ACT //
+        List<String> actual = session.undefinedModelTags();
+
+        // ASSERT //
+        assertEquals(parameters.expected(), actual);
     }
 }

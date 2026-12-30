@@ -53,7 +53,7 @@ public final class Tokenization {
      *
      * @param segments the ordered segments, mixing {@link SegmentKind#TOKEN} and
      *        {@link SegmentKind#EXCLUDED} segments; must contain at least one token segment
-     * @throws IllegalArgumentException if no token segment is present
+     * @throws NoTokensException if no token segment is present
      * @throws NullPointerException if {@code segments} or any segment is null
      */
     public Tokenization(List<Segment> segments) {
@@ -66,7 +66,7 @@ public final class Tokenization {
             }
         }
         if (tokenTexts.isEmpty()) {
-            throw new IllegalArgumentException("There must be one or more tokens provided to a tokenization.");
+            throw new NoTokensException();
         }
         this.tokens = new InputSequence(tokenTexts);
     }

@@ -34,13 +34,13 @@ class TokenizationTest {
     @Test
     void constructor__rejectsNoTokenSegments() {
         // ACT //
-        IllegalArgumentException exception = assertThrows(
-                IllegalArgumentException.class,
+        NoTokensException exception = assertThrows(
+                NoTokensException.class,
                 () -> new Tokenization(List.of(excluded("  ")))
         );
 
         // ASSERT //
-        assertEquals("There must be one or more tokens provided to a tokenization.", exception.getMessage());
+        assertEquals("The tokenizer found no tokens.", exception.getMessage());
     }
 
     @Test

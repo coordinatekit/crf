@@ -51,9 +51,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFeatures;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.oneLineMessage;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.requireTags;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
@@ -89,7 +91,9 @@ import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
  * or of a read or write, ends the session instead.
  *
  * <p>
- * Instances are constructed via the nested {@link Builder}.
+ * Instances are constructed via the nested {@link Builder}. A caller outside this package runs one
+ * through {@link AnnotationSessionRunner}, with an {@link AnnotationSessionConfiguration} that
+ * names the files.
  *
  * @param <T> the tag type
  * @see Builder
@@ -334,11 +338,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
         if (!(exception instanceof CrfInputException)) {
             LOG.warn("Could not process sequence {}.", sequenceNumber, exception);
         }
-        String message = exception.getMessage();
-        listener.sequenceFailed(
-                sequenceNumber,
-                message == null ? exception.toString() : message.replaceAll("\\R+", " ")
-        );
+        listener.sequenceFailed(sequenceNumber, oneLineMessage(exception));
         progress.failed++;
         progress.hold(untagged(entry.surface()));
     }
@@ -493,11 +493,11 @@ public final class AnnotationSession<T extends Comparable<T>> {
      * When the output already holds every entry, the rule is not asked and no writer is opened.
      *
      * @param files the input and output of the session
+     * @param counts the result of {@link SessionFiles#check()} on {@code files}
      * @param listener hears of each sequence that fails
      * @return the counts of the run
      * @throws IllegalArgumentException if the tagging interface changes the tag of a position past the
      *         last token, or to a tag that the tag provider does not define
-     * @throws SessionFileException if the output holds more entries than the input
      * @throws TokenizerMismatchException if the tagger and the tokenizer split an entry differently
      * @throws IOException if either file cannot be read, or the output cannot be written
      * @throws InvalidTrainingDataException if either file is malformed, an entry holds text that the
@@ -506,8 +506,7 @@ public final class AnnotationSession<T extends Comparable<T>> {
      * @throws java.io.UncheckedIOException if reading a file fails after it is opened, or the rule or
      *         the preparation of a sequence throws one
      */
-    SessionSummary run(SessionFiles<T> files, SessionListener listener) throws IOException {
-        SessionFiles.Counts counts = files.check();
+    SessionSummary run(SessionFiles<T> files, SessionFiles.Counts counts, SessionListener listener) throws IOException {
         if (counts.complete()) {
             return new SessionSummary(0, 0, 0, 0, counts.settled(), 0, counts.total(), 0);
         }
@@ -551,5 +550,23 @@ public final class AnnotationSession<T extends Comparable<T>> {
 
     private static List<String> tokensOf(Sequence<? extends PositionedToken> sequence) {
         return sequence.stream().map(PositionedToken::token).toList();
+    }
+
+    /**
+     * Returns the names of the model's tags that the tag provider does not define, whose scores the
+     * session ignores.
+     *
+     * @return the encoded names in sorted order, empty when there is no tagger
+     */
+    List<String> undefinedModelTags() {
+        if (tagger == null) {
+            return List.of();
+        }
+        Set<String> definedNames = tagProvider.tags()
+                .stream()
+                .map(tagProvider::encode)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        return tagger.tagNames().stream().filter(name -> !definedNames.contains(name)).sorted().toList();
     }
 }
