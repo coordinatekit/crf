@@ -20,6 +20,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.stream.Stream;
 
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.accept;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editToken;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.exit;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.noop;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.skip;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.toggleAllFeatures;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.toggleKeyFeatures;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.undo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class InputParserTest {
@@ -27,28 +35,28 @@ class InputParserTest {
 
     static Stream<ParseParameters> parse() {
         return Stream.of(
-                new ParseParameters("accept", "A", 3, new TaggingCommand.Accept()),
-                new ParseParameters("accept_lowercase", "a", 3, new TaggingCommand.Accept()),
-                new ParseParameters("accept_trimmed", " a ", 3, new TaggingCommand.Accept()),
-                new ParseParameters("skip", "S", 3, new TaggingCommand.Skip()),
-                new ParseParameters("skip_lowercase", "s", 3, new TaggingCommand.Skip()),
-                new ParseParameters("exit", "X", 3, new TaggingCommand.Exit()),
-                new ParseParameters("exit_lowercase", "x", 3, new TaggingCommand.Exit()),
-                new ParseParameters("undo", "U", 3, new TaggingCommand.Undo()),
-                new ParseParameters("undo_lowercase", "u", 3, new TaggingCommand.Undo()),
-                new ParseParameters("toggle_key_features", "F", 3, new TaggingCommand.ToggleKeyFeatures()),
-                new ParseParameters("toggle_key_features_lowercase", "f", 3, new TaggingCommand.ToggleKeyFeatures()),
-                new ParseParameters("toggle_all_features", "FA", 3, new TaggingCommand.ToggleAllFeatures()),
-                new ParseParameters("toggle_all_features_lowercase", "fa", 3, new TaggingCommand.ToggleAllFeatures()),
-                new ParseParameters("toggle_all_features_trimmed", " fa ", 3, new TaggingCommand.ToggleAllFeatures()),
-                new ParseParameters("empty_is_noop", "", 3, new TaggingCommand.Noop()),
-                new ParseParameters("blank_is_noop", "   ", 3, new TaggingCommand.Noop()),
-                new ParseParameters("first_token", "1", 3, new TaggingCommand.EditToken(0)),
-                new ParseParameters("last_token", "3", 3, new TaggingCommand.EditToken(2)),
-                new ParseParameters("token_trimmed", " 2 ", 3, new TaggingCommand.EditToken(1)),
-                new ParseParameters("zero_is_noop", "0", 3, new TaggingCommand.Noop()),
-                new ParseParameters("above_range_is_noop", "4", 3, new TaggingCommand.Noop()),
-                new ParseParameters("non_numeric_is_noop", "abc", 3, new TaggingCommand.Noop())
+                new ParseParameters("accept", "A", 3, accept()),
+                new ParseParameters("accept_lowercase", "a", 3, accept()),
+                new ParseParameters("accept_trimmed", " a ", 3, accept()),
+                new ParseParameters("skip", "S", 3, skip()),
+                new ParseParameters("skip_lowercase", "s", 3, skip()),
+                new ParseParameters("exit", "X", 3, exit()),
+                new ParseParameters("exit_lowercase", "x", 3, exit()),
+                new ParseParameters("undo", "U", 3, undo()),
+                new ParseParameters("undo_lowercase", "u", 3, undo()),
+                new ParseParameters("toggle_key_features", "F", 3, toggleKeyFeatures()),
+                new ParseParameters("toggle_key_features_lowercase", "f", 3, toggleKeyFeatures()),
+                new ParseParameters("toggle_all_features", "FA", 3, toggleAllFeatures()),
+                new ParseParameters("toggle_all_features_lowercase", "fa", 3, toggleAllFeatures()),
+                new ParseParameters("toggle_all_features_trimmed", " fa ", 3, toggleAllFeatures()),
+                new ParseParameters("empty_is_noop", "", 3, noop()),
+                new ParseParameters("blank_is_noop", "   ", 3, noop()),
+                new ParseParameters("first_token", "1", 3, editToken(0)),
+                new ParseParameters("last_token", "3", 3, editToken(2)),
+                new ParseParameters("token_trimmed", " 2 ", 3, editToken(1)),
+                new ParseParameters("zero_is_noop", "0", 3, noop()),
+                new ParseParameters("above_range_is_noop", "4", 3, noop()),
+                new ParseParameters("non_numeric_is_noop", "abc", 3, noop())
         );
     }
 

@@ -353,10 +353,10 @@ public final class Annotator<T extends Comparable<T>> {
      * Walks {@code inputFile} line-by-line, skipping blank lines and any line whose token list is
      * already present in {@code outputFile}. Each remaining line is tokenized by the configured
      * {@link Tokenizer}, built into an {@link AnnotatorSequence}, and presented via the configured
-     * {@link TaggingInterface}. On {@link TaggingAction#ACCEPT ACCEPT} the tokens, the user-chosen
+     * {@link TaggingInterface}. On {@link TaggingAction#accept() accept} the tokens, the user-chosen
      * tags, and the tokenizer's excluded runs are written and flushed to the output file. On
-     * {@link TaggingAction#SKIP SKIP} the line is left unwritten and will be re-presented on the next
-     * run. On {@link TaggingAction#EXIT EXIT} the writer is closed and this method returns.
+     * {@link TaggingAction#skip() skip} the line is left unwritten and will be re-presented on the next
+     * run. On {@link TaggingAction#exit() exit} the writer is closed and this method returns.
      *
      * <p>
      * A one-line "Resumed: skipped K of N input lines already present in output." message is written to
@@ -365,6 +365,8 @@ public final class Annotator<T extends Comparable<T>> {
      *
      * @param inputFile the file to read input lines from, UTF-8 encoded, one sequence per line
      * @param outputFile the training data file to append accepted sequences to
+     * @throws IllegalArgumentException if the tagging interface changes the tag of a position past the
+     *         last token, or to a tag that the tag provider does not define
      * @throws IOException if reading the input, reading the existing output, or writing the output
      *         fails
      * @throws InvalidInputFileException if the input is not valid UTF-8
@@ -492,13 +494,13 @@ public final class Annotator<T extends Comparable<T>> {
 
     /**
      * Processes a single input line: tokenizes it, skips it if its fingerprint is already in the
-     * output, otherwise presents it through the {@link TaggingInterface} and applies the user's action.
-     * Emits the resume message on first presentation if not already emitted.
+     * output, otherwise presents it through the {@link TaggingInterface} and writes the sequence if the
+     * user accepts it. Emits the resume message on first presentation if not already emitted.
      *
      * @param state the mutable per-call state tracking counters, seen hashes, and the writer
      * @param line the raw input line (blank lines are ignored)
      * @return {@code true} to continue processing further lines, {@code false} when the user has
-     *         requested {@link TaggingAction#EXIT EXIT}
+     *         requested {@link TaggingAction#exit() exit}
      * @throws IOException if writing the accepted sequence to the output fails
      */
     private boolean processLine(AnnotationState<T> state, String line) throws IOException {
@@ -542,19 +544,22 @@ public final class Annotator<T extends Comparable<T>> {
 
         ++state.presentationNumber;
         int currentPresentation = state.skipped + state.untokenizable + state.presentationNumber;
-        AnnotatorSequence.Builder<T> sequenceBuilder = tagged != null
-                ? AnnotatorSequence.builder(tagged.taggedSequence()).probabilityFunction(tagged::probabilityOf)
-                : AnnotatorSequence.builder(tokens, tagProvider);
+        AnnotatorSequence.Builder<T> sequenceBuilder = tagged != null ? AnnotatorSequence.builder(tagged)
+                : AnnotatorSequence.builder(tokenized, tagProvider);
         AnnotatorSequence<T> displaySequence = sequenceBuilder.position(currentPresentation, state.totalSequences)
                 .features(features)
                 .verboseFeatures(verboseFeatures)
                 .build();
 
-        TaggingResult<T> result = taggingInterface.present(displaySequence);
+        SequencePresenter.Decision<T> decision = new SequencePresenter<>(
+                taggingInterface,
+                displaySequence,
+                tagProvider.tags()
+        ).present();
 
-        return switch (result.action()) {
+        return switch (decision.outcome()) {
             case ACCEPT -> {
-                state.writer.write(tagged(TrainingSequence.ofSegments(toSegments(tokenized, result.finalTags()))));
+                state.writer.write(tagged(TrainingSequence.ofSegments(toSegments(tokenized, decision.tags()))));
                 state.writer.flush();
                 state.seenHashes.add(tokenHash);
                 yield true;

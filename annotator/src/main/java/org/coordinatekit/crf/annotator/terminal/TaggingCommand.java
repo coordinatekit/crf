@@ -15,40 +15,115 @@
  */
 package org.coordinatekit.crf.annotator.terminal;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 /**
  * A parsed sequence-screen command: the result of mapping one line of user input to an intention,
  * independent of how it is rendered or applied.
+ *
+ * <p>
+ * Commands are values, so two commands of the same kind with the same position are equal.
  */
-sealed interface TaggingCommand {
-    /** Accept the current tags for the sequence. */
-    record Accept() implements TaggingCommand {}
+final class TaggingCommand {
+    enum Kind {
+        ACCEPT, EDIT_TOKEN, EXIT, NOOP, SKIP, TOGGLE_ALL_FEATURES, TOGGLE_KEY_FEATURES, UNDO
+    }
 
-    /** Open the edit screen for the token at the given zero-based position. */
-    record EditToken(int position) implements TaggingCommand {}
+    private final Kind kind;
+    private final int position;
 
-    /** Exit the annotation session. */
-    record Exit() implements TaggingCommand {}
+    private TaggingCommand(Kind kind) {
+        this(kind, 0);
+    }
 
-    /** Unrecognized or empty input: redraw without changing anything. */
-    record Noop() implements TaggingCommand {}
+    private TaggingCommand(Kind kind, int position) {
+        this.kind = kind;
+        this.position = position;
+    }
+
+    /** Returns the command that accepts the current tags for the sequence. */
+    static TaggingCommand accept() {
+        return new TaggingCommand(Kind.ACCEPT);
+    }
 
     /**
-     * A command that reduces the session state in place rather than ending the loop. These are the only
-     * commands {@link TaggingSession#apply(Reducer)} accepts, so the reducer never has to handle the
-     * control-flow commands ({@link Accept}, {@link Skip}, {@link Exit}, {@link EditToken},
-     * {@link Noop}).
+     * Returns the command that opens the edit screen for one token.
+     *
+     * @param position the zero-based position of the token
+     * @return the edit token command
+     * @throws IllegalArgumentException if {@code position} is negative
      */
-    sealed interface Reducer extends TaggingCommand {}
+    static TaggingCommand editToken(int position) {
+        if (position < 0) {
+            throw new IllegalArgumentException("position must not be negative, got: " + position);
+        }
+        return new TaggingCommand(Kind.EDIT_TOKEN, position);
+    }
 
-    /** Skip the sequence without recording any tags. */
-    record Skip() implements TaggingCommand {}
+    @Override
+    public boolean equals(@Nullable Object other) {
+        if (this == other) {
+            return true;
+        }
+        return other instanceof TaggingCommand command && kind == command.kind && position == command.position;
+    }
 
-    /** Toggle the all-features (key + verbose union) view. */
-    record ToggleAllFeatures() implements Reducer {}
+    /** Returns the command that exits the annotation session. */
+    static TaggingCommand exit() {
+        return new TaggingCommand(Kind.EXIT);
+    }
 
-    /** Toggle the key-features view. */
-    record ToggleKeyFeatures() implements Reducer {}
+    @Override
+    public int hashCode() {
+        return Objects.hash(kind, position);
+    }
 
-    /** Undo the most recent tag change. */
-    record Undo() implements Reducer {}
+    Kind kind() {
+        return kind;
+    }
+
+    /** Returns the command for unrecognized or empty input, which redraws without changing anything. */
+    static TaggingCommand noop() {
+        return new TaggingCommand(Kind.NOOP);
+    }
+
+    /**
+     * Returns the zero-based position of the token to edit.
+     *
+     * @return the position
+     * @throws IllegalStateException if this is not an edit token command
+     */
+    int position() {
+        if (kind != Kind.EDIT_TOKEN) {
+            throw new IllegalStateException("only EDIT_TOKEN has a position, not " + kind);
+        }
+        return position;
+    }
+
+    /** Returns the command that skips the sequence without recording any tags. */
+    static TaggingCommand skip() {
+        return new TaggingCommand(Kind.SKIP);
+    }
+
+    /** Returns the command that toggles the all-features (key and verbose union) view. */
+    static TaggingCommand toggleAllFeatures() {
+        return new TaggingCommand(Kind.TOGGLE_ALL_FEATURES);
+    }
+
+    /** Returns the command that toggles the key-features view. */
+    static TaggingCommand toggleKeyFeatures() {
+        return new TaggingCommand(Kind.TOGGLE_KEY_FEATURES);
+    }
+
+    @Override
+    public String toString() {
+        return "TaggingCommand[kind=" + kind + ", position=" + position + "]";
+    }
+
+    /** Returns the command that undoes the most recent tag change. */
+    static TaggingCommand undo() {
+        return new TaggingCommand(Kind.UNDO);
+    }
 }

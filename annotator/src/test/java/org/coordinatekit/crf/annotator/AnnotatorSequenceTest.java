@@ -16,11 +16,14 @@
 package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
-import org.coordinatekit.crf.core.Sequence;
+import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
-import org.coordinatekit.crf.core.tag.TaggedPositionedToken;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
+import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
+import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -31,7 +34,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -42,8 +44,8 @@ import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -61,7 +63,7 @@ class AnnotatorSequenceTest {
             String name,
             Executable action,
             Class<? extends Exception> expectedClass,
-            String expectedMessage
+            @Nullable String expectedMessage
     ) {}
 
     record ImmutabilityParameters(String name, Executable action) {}
@@ -136,7 +138,7 @@ class AnnotatorSequenceTest {
         TestTagProvider tagProvider = new TestTagProvider(TestTag.BETA, TestTag.GAMMA);
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(List.of("a"), tagProvider)
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tokenization(List.of("a")), tagProvider)
                 .position(1, 1)
                 .build();
 
@@ -152,7 +154,7 @@ class AnnotatorSequenceTest {
                 new DefensiveCopyParameters(
                         "withoutTagger",
                         (features, verboseFeatures) -> AnnotatorSequence
-                                .builder(List.of("a"), new TestTagProvider(TestTag.values()))
+                                .builder(tokenization(List.of("a")), new TestTagProvider(TestTag.values()))
                                 .position(1, 1)
                                 .features(features)
                                 .verboseFeatures(verboseFeatures)
@@ -160,7 +162,7 @@ class AnnotatorSequenceTest {
                 ),
                 new DefensiveCopyParameters(
                         "withTagger",
-                        (features, verboseFeatures) -> AnnotatorSequence.builder(singleTokenTaggedSequence())
+                        (features, verboseFeatures) -> AnnotatorSequence.builder(singleTokenTagging())
                                 .position(1, 1)
                                 .features(features)
                                 .verboseFeatures(verboseFeatures)
@@ -190,7 +192,7 @@ class AnnotatorSequenceTest {
     void builder__defensivelyCopiesInitialTags() {
         // ARRANGE //
         List<TestTag> initialTags = new ArrayList<>(List.of(TestTag.BETA));
-        AnnotatorSequence.Builder<TestTag> builder = AnnotatorSequence.builder(singleTokenTaggedSequence())
+        AnnotatorSequence.Builder<TestTag> builder = AnnotatorSequence.builder(singleTokenTagging())
                 .position(1, 1)
                 .initialTags(initialTags);
 
@@ -202,65 +204,49 @@ class AnnotatorSequenceTest {
         assertEquals(TestTag.BETA, sequence.tokens().getFirst().initialTag());
     }
 
-    @Test
-    void builder__defensivelyCopiesTokens() {
-        // ARRANGE //
-        List<String> tokens = new ArrayList<>(List.of("a"));
-        AnnotatorSequence.Builder<TestTag> builder = AnnotatorSequence
-                .builder(tokens, new TestTagProvider(TestTag.values()))
-                .position(1, 1);
-
-        // ACT //
-        tokens.set(0, "late");
-        AnnotatorSequence<TestTag> sequence = builder.build();
-
-        // ASSERT //
-        assertEquals("a", sequence.tokens().getFirst().token());
-    }
-
     @SuppressWarnings({"DataFlowIssue", "NullAway"})
     static Stream<ExceptionParameters> builder__exception() {
         TestTagProvider provider = new TestTagProvider(TestTag.values());
         return Stream.of(
                 new ExceptionParameters(
                         "position_sequenceNumberZero",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence()).position(0, 1),
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).position(0, 1),
                         IllegalArgumentException.class,
                         "sequenceNumber must be at least 1, got: 0"
                 ),
                 new ExceptionParameters(
                         "position_sequenceNumberNegative",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence()).position(-1, 1),
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).position(-1, 1),
                         IllegalArgumentException.class,
                         "sequenceNumber must be at least 1, got: -1"
                 ),
                 new ExceptionParameters(
                         "position_totalSequencesNegative",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence()).position(1, -1),
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).position(1, -1),
                         IllegalArgumentException.class,
                         "totalSequences must be at least sequenceNumber, got: totalSequences=-1, sequenceNumber=1"
                 ),
                 new ExceptionParameters(
                         "position_totalSequencesLessThanSequenceNumber",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence()).position(3, 2),
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).position(3, 2),
                         IllegalArgumentException.class,
                         "totalSequences must be at least sequenceNumber, got: totalSequences=2, sequenceNumber=3"
                 ),
                 new ExceptionParameters(
                         "position_notSet",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence()).build(),
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).build(),
                         IllegalStateException.class,
                         "position must be set"
                 ),
                 new ExceptionParameters(
-                        "withTagger_nullTaggedSequence",
-                        () -> AnnotatorSequence.builder((TaggedSequence<TestTag>) null),
+                        "withTagger_nullTaggedTokenization",
+                        () -> AnnotatorSequence.builder((TaggedTokenization<TestTag>) null),
                         NullPointerException.class,
-                        "taggedSequence must not be null"
+                        "taggedTokenization must not be null"
                 ),
                 new ExceptionParameters(
                         "withTagger_featuresSizeMismatch",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence())
+                        () -> AnnotatorSequence.builder(singleTokenTagging())
                                 .position(1, 1)
                                 .features(List.of(Set.of(createFeature("f1")), Set.of(createFeature("f2"))))
                                 .build(),
@@ -269,7 +255,7 @@ class AnnotatorSequenceTest {
                 ),
                 new ExceptionParameters(
                         "withTagger_verboseFeaturesSizeMismatch",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence())
+                        () -> AnnotatorSequence.builder(singleTokenTagging())
                                 .position(1, 1)
                                 .features(List.of(Set.of(createFeature("f1"))))
                                 .verboseFeatures(List.of(Set.of(createFeature("v1")), Set.of(createFeature("v2"))))
@@ -278,38 +264,26 @@ class AnnotatorSequenceTest {
                         "verboseFeatures must have one entry per token, got: verboseFeatures=2, tokens=1"
                 ),
                 new ExceptionParameters(
-                        "withTagger_emptyTaggedSequence",
-                        () -> AnnotatorSequence.builder(emptyTaggedSequence()),
-                        IllegalArgumentException.class,
-                        "taggedSequence must not be empty"
-                ),
-                new ExceptionParameters(
-                        "withoutTagger_emptyTokens",
-                        () -> AnnotatorSequence.builder(List.of(), provider),
-                        IllegalArgumentException.class,
-                        "tokens must not be empty"
-                ),
-                new ExceptionParameters(
                         "withoutTagger_emptyTags",
-                        () -> AnnotatorSequence.builder(List.of("a"), new TestTagProvider()),
+                        () -> AnnotatorSequence.builder(tokenization(List.of("a")), new TestTagProvider()),
                         IllegalArgumentException.class,
                         "tagProvider.tags() must not be empty"
                 ),
                 new ExceptionParameters(
-                        "withoutTagger_nullTokens",
-                        () -> AnnotatorSequence.builder(null, provider),
+                        "withoutTagger_nullTokenization",
+                        () -> AnnotatorSequence.builder((Tokenization) null, provider),
                         NullPointerException.class,
-                        "tokens must not be null"
+                        "tokenization must not be null"
                 ),
                 new ExceptionParameters(
                         "withoutTagger_nullTagProvider",
-                        () -> AnnotatorSequence.builder(List.of("a"), null),
+                        () -> AnnotatorSequence.builder(tokenization(List.of("a")), null),
                         NullPointerException.class,
                         "tagProvider must not be null"
                 ),
                 new ExceptionParameters(
                         "withoutTagger_featuresSizeMismatch",
-                        () -> AnnotatorSequence.builder(List.of("a"), provider)
+                        () -> AnnotatorSequence.builder(tokenization(List.of("a")), provider)
                                 .position(1, 1)
                                 .features(List.of(Set.of(createFeature("f1")), Set.of(createFeature("f2"))))
                                 .build(),
@@ -318,7 +292,7 @@ class AnnotatorSequenceTest {
                 ),
                 new ExceptionParameters(
                         "withoutTagger_verboseFeaturesSizeMismatch",
-                        () -> AnnotatorSequence.builder(List.of("a"), provider)
+                        () -> AnnotatorSequence.builder(tokenization(List.of("a")), provider)
                                 .position(1, 1)
                                 .features(List.of(Set.of(createFeature("f1"))))
                                 .verboseFeatures(List.of(Set.of(createFeature("v1")), Set.of(createFeature("v2"))))
@@ -327,17 +301,8 @@ class AnnotatorSequenceTest {
                         "verboseFeatures must have one entry per token, got: verboseFeatures=2, tokens=1"
                 ),
                 new ExceptionParameters(
-                        "withoutTagger_probabilityFunction",
-                        () -> AnnotatorSequence.builder(List.of("a"), provider)
-                                .position(1, 1)
-                                .probabilityFunction(tags -> 1.0)
-                                .build(),
-                        IllegalStateException.class,
-                        "probabilityFunction must not be set without a tagged sequence"
-                ),
-                new ExceptionParameters(
                         "initialTags_sizeMismatch",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence())
+                        () -> AnnotatorSequence.builder(singleTokenTagging())
                                 .position(1, 1)
                                 .initialTags(List.of(TestTag.ALPHA, TestTag.BETA))
                                 .build(),
@@ -346,7 +311,7 @@ class AnnotatorSequenceTest {
                 ),
                 new ExceptionParameters(
                         "initialTags_null",
-                        () -> AnnotatorSequence.builder(singleTokenTaggedSequence()).initialTags(null),
+                        () -> AnnotatorSequence.builder(singleTokenTagging()).initialTags(null),
                         NullPointerException.class,
                         "initialTags must not be null"
                 )
@@ -419,7 +384,7 @@ class AnnotatorSequenceTest {
         );
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tagged)
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tagging(tagged))
                 .position(1, 1)
                 .initialTags(List.of(parameters.initialTag()))
                 .build();
@@ -437,7 +402,7 @@ class AnnotatorSequenceTest {
         TestTagProvider tagProvider = new TestTagProvider(TestTag.ALPHA, TestTag.GAMMA);
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(List.of("a", "b"), tagProvider)
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tokenization(List.of("a", "b")), tagProvider)
                 .position(1, 1)
                 .initialTags(List.of(TestTag.BETA, TestTag.ALPHA))
                 .build();
@@ -481,7 +446,8 @@ class AnnotatorSequenceTest {
     @ParameterizedTest
     void builder__initialTagsWithoutTagger(InitialTagsWithoutTaggerParameters parameters) {
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(List.of("a"), parameters.tagProvider())
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence
+                .builder(tokenization(List.of("a")), parameters.tagProvider())
                 .position(1, 1)
                 .initialTags(List.of(parameters.initialTag()))
                 .build();
@@ -525,7 +491,7 @@ class AnnotatorSequenceTest {
         );
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tagged).position(1, 1).build();
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tagging(tagged)).position(1, 1).build();
 
         // ASSERT //
         assertEquals(
@@ -540,7 +506,7 @@ class AnnotatorSequenceTest {
         TestTagProvider tagProvider = new TestTagProvider(TestTag.values());
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(List.of("a"), tagProvider)
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tokenization(List.of("a")), tagProvider)
                 .position(1, 1)
                 .build();
 
@@ -553,28 +519,17 @@ class AnnotatorSequenceTest {
         annotatorToken.alternativeTagScores().values().forEach(Assertions::assertNull);
     }
 
-    private static Sequence<TaggedPositionedToken<TestTag>> emptyTaggedSequence() {
-        return new Sequence<>() {
-            @Override
-            public TaggedPositionedToken<TestTag> get(int position) {
-                throw new IndexOutOfBoundsException(position);
-            }
+    @Test
+    void currentTags__equalInitialTagsWhenBuilt() {
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence
+                .builder(tokenization(List.of("a", "b")), new TestTagProvider(TestTag.values()))
+                .position(1, 1)
+                .initialTags(List.of(TestTag.GAMMA, TestTag.BETA))
+                .build();
 
-            @Override
-            public Iterator<TaggedPositionedToken<TestTag>> iterator() {
-                return Collections.emptyIterator();
-            }
-
-            @Override
-            public int size() {
-                return 0;
-            }
-
-            @Override
-            public Stream<TaggedPositionedToken<TestTag>> stream() {
-                return Stream.empty();
-            }
-        };
+        // ASSERT //
+        assertEquals(List.of(TestTag.GAMMA, TestTag.BETA), sequence.currentTags());
     }
 
     record EqualsAnnotatorSequenceParameters(
@@ -585,15 +540,31 @@ class AnnotatorSequenceTest {
     ) {}
 
     static Stream<EqualsAnnotatorSequenceParameters> equals__annotatorSequence() {
-        ToDoubleFunction<List<TestTag>> probabilityFunction = List::size;
-        TaggedSequence<TestTag> tagged = singleTokenTaggedSequence();
+        TestTagProvider provider = new TestTagProvider(TestTag.values());
+        TaggedTokenization<TestTag> tagged = singleTokenTagging();
         AnnotatorSequence<TestTag> baseline = AnnotatorSequence.builder(tagged).position(1, 2).build();
+        AnnotatorSequence<TestTag> untagged = AnnotatorSequence.builder(tokenization(List.of("a", "b")), provider)
+                .position(1, 2)
+                .build();
         return Stream.of(
                 new EqualsAnnotatorSequenceParameters(
                         "equal",
                         baseline,
                         AnnotatorSequence.builder(tagged).position(1, 2).build(),
                         true
+                ),
+                new EqualsAnnotatorSequenceParameters("same_instance", baseline, baseline, true),
+                new EqualsAnnotatorSequenceParameters(
+                        "equal_separate_tokenizations",
+                        untagged,
+                        AnnotatorSequence.builder(tokenization(List.of("a", "b")), provider).position(1, 2).build(),
+                        true
+                ),
+                new EqualsAnnotatorSequenceParameters(
+                        "different_currentTags",
+                        baseline,
+                        baseline.withCurrentTags(List.of(TestTag.BETA)),
+                        false
                 ),
                 new EqualsAnnotatorSequenceParameters(
                         "different_featureAvailability",
@@ -602,18 +573,23 @@ class AnnotatorSequenceTest {
                         false
                 ),
                 new EqualsAnnotatorSequenceParameters(
-                        "different_probabilityFunction",
+                        "different_sequenceNumber",
                         baseline,
-                        AnnotatorSequence.builder(tagged)
+                        AnnotatorSequence.builder(tagged).position(2, 2).build(),
+                        false
+                ),
+                new EqualsAnnotatorSequenceParameters(
+                        "different_surface",
+                        untagged,
+                        AnnotatorSequence.builder(new WhitespaceTokenizer().tokenize("a  b"), provider)
                                 .position(1, 2)
-                                .probabilityFunction(probabilityFunction)
                                 .build(),
                         false
                 ),
                 new EqualsAnnotatorSequenceParameters(
-                        "different_sequenceNumber",
+                        "different_taggedTokenization",
                         baseline,
-                        AnnotatorSequence.builder(tagged).position(2, 2).build(),
+                        AnnotatorSequence.builder(singleTokenTagging(tags -> 0.5)).position(1, 2).build(),
                         false
                 ),
                 new EqualsAnnotatorSequenceParameters(
@@ -713,9 +689,7 @@ class AnnotatorSequenceTest {
     record EqualsNullOrOtherTypeParameters(String name, Object value, @Nullable Object other) {}
 
     static Stream<EqualsNullOrOtherTypeParameters> equals__nullOrOtherType() {
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(singleTokenTaggedSequence())
-                .position(1, 1)
-                .build();
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(singleTokenTagging()).position(1, 1).build();
         AnnotatorToken<TestTag> token = sequence.tokens().getFirst();
         return Stream.of(
                 new EqualsNullOrOtherTypeParameters("annotatorSequence_null", sequence, null),
@@ -734,7 +708,7 @@ class AnnotatorSequenceTest {
     }
 
     private static AnnotatorSequence<TestTag> immutableFeaturedSequence() {
-        return AnnotatorSequence.builder(List.of("a"), new TestTagProvider(TestTag.values()))
+        return AnnotatorSequence.builder(tokenization(List.of("a")), new TestTagProvider(TestTag.values()))
                 .position(1, 1)
                 .features(List.of(Set.of(createFeature("k1"))))
                 .verboseFeatures(List.of(Set.of(createFeature("v1"))))
@@ -742,32 +716,25 @@ class AnnotatorSequenceTest {
     }
 
     private static AnnotatorSequence<TestTag> immutableSequence() {
-        return AnnotatorSequence.builder(List.of("a"), new TestTagProvider(TestTag.values())).position(1, 1).build();
+        return AnnotatorSequence.builder(tokenization(List.of("a")), new TestTagProvider(TestTag.values()))
+                .position(1, 1)
+                .build();
     }
 
     @Test
-    void probabilityOf__carriedOnWithTaggerPathAndNullOtherwise() {
+    void probabilityOf__delegatesToTaggingAndNullWithoutTagger() {
         // ARRANGE //
-        ToDoubleFunction<List<TestTag>> probabilityFunction = List::size;
         List<TestTag> tags = List.of(TestTag.ALPHA);
 
         // ACT //
-        AnnotatorSequence<TestTag> withScorer = AnnotatorSequence.builder(singleTokenTaggedSequence())
-                .position(1, 1)
-                .probabilityFunction(probabilityFunction)
-                .build();
-        AnnotatorSequence<TestTag> withoutScorer = AnnotatorSequence.builder(singleTokenTaggedSequence())
+        AnnotatorSequence<TestTag> tagged = AnnotatorSequence.builder(singleTokenTagging(candidate -> 0.5))
                 .position(1, 1)
                 .build();
-        AnnotatorSequence<TestTag> noTagger = AnnotatorSequence
-                .builder(List.of("a"), new TestTagProvider(TestTag.values()))
-                .position(1, 1)
-                .build();
+        AnnotatorSequence<TestTag> untagged = immutableSequence();
 
         // ASSERT //
-        assertEquals(1.0, withScorer.probabilityOf(tags));
-        Assertions.assertNull(withoutScorer.probabilityOf(tags));
-        Assertions.assertNull(noTagger.probabilityOf(tags));
+        assertEquals(0.5, tagged.probabilityOf(tags));
+        Assertions.assertNull(untagged.probabilityOf(tags));
     }
 
     @Test
@@ -776,10 +743,9 @@ class AnnotatorSequenceTest {
         ToDoubleFunction<List<TestTag>> probabilityFunction = tags -> tags.equals(List.of(TestTag.BETA)) ? 0.25 : 0.75;
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(singleTokenTaggedSequence())
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(singleTokenTagging(probabilityFunction))
                 .position(1, 1)
                 .initialTags(List.of(TestTag.BETA))
-                .probabilityFunction(probabilityFunction)
                 .build();
 
         // ASSERT //
@@ -787,46 +753,98 @@ class AnnotatorSequenceTest {
         assertEquals(0.25, sequence.probabilityOf(initialTags));
     }
 
-    private static TaggedSequence<TestTag> singleTokenTaggedSequence() {
-        return new TaggedSequence<>(List.of("a"), List.of(Set.of()), List.of(Map.of(TestTag.ALPHA, 1.0)));
+    private static TaggedTokenization<TestTag> singleTokenTagging() {
+        return singleTokenTagging(tags -> 1.0);
     }
 
-    @Test
-    void taggingResult__defensivelyCopiesFinalTags() {
-        // ARRANGE //
-        List<TestTag> source = new ArrayList<>(List.of(TestTag.ALPHA, TestTag.BETA));
-
-        // ACT //
-        TaggingResult<TestTag> result = taggingResult(TaggingAction.ACCEPT, source);
-        source.add(TestTag.GAMMA);
-
-        // ASSERT //
-        assertEquals(TaggingAction.ACCEPT, result.action());
-        assertEquals(List.of(TestTag.ALPHA, TestTag.BETA), result.finalTags());
-        assertThrowsExactly(UnsupportedOperationException.class, () -> result.finalTags().add(TestTag.GAMMA));
+    private static TaggedTokenization<TestTag> singleTokenTagging(ToDoubleFunction<List<TestTag>> probabilityFunction) {
+        TaggedSequence<TestTag> tagged = new TaggedSequence<>(
+                List.of("a"),
+                List.of(Set.of()),
+                List.of(Map.of(TestTag.ALPHA, 1.0))
+        );
+        return TaggedTokenizations.of(tagged, tokenization(List.of("a")), probabilityFunction);
     }
 
-    @SuppressWarnings({"DataFlowIssue", "NullAway"})
-    static Stream<ExceptionParameters> taggingResult__exception() {
+    record SurfaceParameters(String name, AnnotatorSequence<TestTag> sequence) {}
+
+    static Stream<SurfaceParameters> surface() {
+        Tokenization irregular = new WhitespaceTokenizer().tokenize("Smith,  Jones .");
+        TaggedSequence<TestTag> tagged = new TaggedSequence<>(
+                irregular.sequence().stream().map(PositionedToken::token).toList(),
+                List.of(Set.of(), Set.of(), Set.of()),
+                Collections.nCopies(3, Map.of(TestTag.ALPHA, 1.0))
+        );
         return Stream.of(
-                new ExceptionParameters(
-                        "nullAction",
-                        () -> taggingResult(null, List.of(TestTag.ALPHA)),
-                        NullPointerException.class,
-                        "action must not be null"
+                new SurfaceParameters(
+                        "withTagger",
+                        AnnotatorSequence.builder(TaggedTokenizations.of(tagged, irregular, tags -> 1.0))
+                                .position(1, 1)
+                                .build()
                 ),
-                new ExceptionParameters(
-                        "nullFinalTags",
-                        () -> taggingResult(TaggingAction.ACCEPT, null),
-                        NullPointerException.class,
-                        "finalTags must not be null"
+                new SurfaceParameters(
+                        "withoutTagger",
+                        AnnotatorSequence.builder(irregular, new TestTagProvider(TestTag.values()))
+                                .position(1, 1)
+                                .build()
                 )
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void taggingResult__exception(ExceptionParameters parameters) {
+    void surface(SurfaceParameters parameters) {
+        // ACT //
+        String surface = parameters.sequence().surface();
+
+        // ASSERT //
+        assertEquals("Smith,  Jones .", surface);
+    }
+
+    private static TaggedTokenization<TestTag> tagging(TaggedSequence<TestTag> tagged) {
+        List<String> tokens = tagged.stream().map(PositionedToken::token).toList();
+        return TaggedTokenizations.of(tagged, tokenization(tokens), tags -> 1.0);
+    }
+
+    private static TaggedTokenization<TestTag> twoTokenTagging() {
+        return tagging(
+                new TaggedSequence<>(
+                        List.of("the", "fox"),
+                        List.of(Set.of(createFeature("e1")), Set.of(createFeature("e2"))),
+                        List.of(Map.of(TestTag.ALPHA, 1.0), Map.of(TestTag.BETA, 1.0))
+                )
+        );
+    }
+
+    // The null cases pass null on purpose to check the documented contract.
+    @SuppressWarnings({"DataFlowIssue", "NullAway"})
+    static Stream<ExceptionParameters> withCurrentTags__exception() {
+        return Stream.of(
+                new ExceptionParameters(
+                        "size_mismatch",
+                        () -> immutableSequence().withCurrentTags(List.of(TestTag.ALPHA, TestTag.BETA)),
+                        IllegalArgumentException.class,
+                        "currentTags must have one entry per token, got: currentTags=2, tokens=1"
+                ),
+                new ExceptionParameters(
+                        "null_list",
+                        () -> immutableSequence().withCurrentTags(null),
+                        NullPointerException.class,
+                        "currentTags must not be null"
+                ),
+                // List.copyOf rejects the null element without a message.
+                new ExceptionParameters(
+                        "null_tag",
+                        () -> immutableSequence().withCurrentTags(Collections.singletonList(null)),
+                        NullPointerException.class,
+                        null
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void withCurrentTags__exception(ExceptionParameters parameters) {
         // ACT //
         Exception exception = assertThrows(parameters.expectedClass(), parameters.action());
 
@@ -834,12 +852,28 @@ class AnnotatorSequenceTest {
         assertEquals(parameters.expectedMessage(), exception.getMessage());
     }
 
-    private static TaggedSequence<TestTag> twoTokenTaggedSequence() {
-        return new TaggedSequence<>(
-                List.of("the", "fox"),
-                List.of(Set.of(createFeature("e1")), Set.of(createFeature("e2"))),
-                List.of(Map.of(TestTag.ALPHA, 1.0), Map.of(TestTag.BETA, 1.0))
-        );
+    @Test
+    void withCurrentTags__sharesEverythingElse() {
+        // ARRANGE //
+        AnnotatorSequence<TestTag> original = AnnotatorSequence.builder(twoTokenTagging())
+                .position(2, 5)
+                .features(KEY_FEATURES)
+                .build();
+        List<TestTag> tags = new ArrayList<>(List.of(TestTag.GAMMA, TestTag.GAMMA));
+
+        // ACT //
+        AnnotatorSequence<TestTag> changed = original.withCurrentTags(tags);
+        tags.set(0, TestTag.ALPHA);
+
+        // ASSERT //
+        assertEquals(List.of(TestTag.GAMMA, TestTag.GAMMA), changed.currentTags());
+        assertEquals(List.of(TestTag.ALPHA, TestTag.BETA), original.currentTags());
+        assertEquals(original.tokens(), changed.tokens());
+        assertEquals(original.surface(), changed.surface());
+        assertEquals(original.featureAvailability(), changed.featureAvailability());
+        assertEquals(original.sequenceNumber(), changed.sequenceNumber());
+        assertEquals(original.totalSequences(), changed.totalSequences());
+        assertEquals(original, changed.withCurrentTags(original.currentTags()));
     }
 
     static Stream<WithFeaturesParameters> withFeatures__populatesTokensAndAvailability() {
@@ -848,7 +882,7 @@ class AnnotatorSequenceTest {
         return Stream.of(
                 new WithFeaturesParameters(
                         "withTagger_keyOnly",
-                        () -> AnnotatorSequence.builder(twoTokenTaggedSequence())
+                        () -> AnnotatorSequence.builder(twoTokenTagging())
                                 .position(1, 1)
                                 .features(KEY_FEATURES)
                                 .build(),
@@ -859,7 +893,7 @@ class AnnotatorSequenceTest {
                 ),
                 new WithFeaturesParameters(
                         "withTagger_keyAndVerbose",
-                        () -> AnnotatorSequence.builder(twoTokenTaggedSequence())
+                        () -> AnnotatorSequence.builder(twoTokenTagging())
                                 .position(1, 1)
                                 .features(KEY_FEATURES)
                                 .verboseFeatures(VERBOSE_FEATURES)
@@ -871,7 +905,7 @@ class AnnotatorSequenceTest {
                 ),
                 new WithFeaturesParameters(
                         "withTagger_verboseOnly",
-                        () -> AnnotatorSequence.builder(twoTokenTaggedSequence())
+                        () -> AnnotatorSequence.builder(twoTokenTagging())
                                 .position(1, 1)
                                 .verboseFeatures(VERBOSE_FEATURES)
                                 .build(),
@@ -882,7 +916,7 @@ class AnnotatorSequenceTest {
                 ),
                 new WithFeaturesParameters(
                         "withoutTagger_keyOnly",
-                        () -> AnnotatorSequence.builder(List.of("the", "fox"), provider)
+                        () -> AnnotatorSequence.builder(tokenization(List.of("the", "fox")), provider)
                                 .position(1, 1)
                                 .features(KEY_FEATURES)
                                 .build(),
@@ -893,7 +927,7 @@ class AnnotatorSequenceTest {
                 ),
                 new WithFeaturesParameters(
                         "withoutTagger_keyAndVerbose",
-                        () -> AnnotatorSequence.builder(List.of("the", "fox"), provider)
+                        () -> AnnotatorSequence.builder(tokenization(List.of("the", "fox")), provider)
                                 .position(1, 1)
                                 .features(KEY_FEATURES)
                                 .verboseFeatures(VERBOSE_FEATURES)
@@ -905,7 +939,7 @@ class AnnotatorSequenceTest {
                 ),
                 new WithFeaturesParameters(
                         "withoutTagger_verboseOnly",
-                        () -> AnnotatorSequence.builder(List.of("the", "fox"), provider)
+                        () -> AnnotatorSequence.builder(tokenization(List.of("the", "fox")), provider)
                                 .position(1, 1)
                                 .verboseFeatures(VERBOSE_FEATURES)
                                 .build(),
@@ -940,7 +974,9 @@ class AnnotatorSequenceTest {
         var tagProvider = new TestTagProvider(TestTag.values());
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tokens, tagProvider).position(1, 1).build();
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tokenization(tokens), tagProvider)
+                .position(1, 1)
+                .build();
 
         // ASSERT //
         assertEquals(3, sequence.tokens().size());
@@ -957,6 +993,10 @@ class AnnotatorSequenceTest {
 
     static Stream<ImmutabilityParameters> withoutTagger__resultIsImmutable() {
         return Stream.of(
+                new ImmutabilityParameters(
+                        "currentTags_set",
+                        () -> immutableSequence().currentTags().set(0, TestTag.BETA)
+                ),
                 new ImmutabilityParameters(
                         "tokens_add",
                         () -> immutableSequence().tokens().add(immutableSequence().tokens().getFirst())
@@ -1016,7 +1056,7 @@ class AnnotatorSequenceTest {
         TaggedSequence<TestTag> tagged = new TaggedSequence<>(tokens, features, List.of(firstScores, secondScores));
 
         // ACT //
-        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tagged).position(2, 5).build();
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence.builder(tagging(tagged)).position(2, 5).build();
 
         // ASSERT //
         assertEquals(2, sequence.sequenceNumber());

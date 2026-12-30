@@ -179,22 +179,22 @@ final class AnnotatorSupport {
      * the result reproduces the tokenizer's input exactly.
      *
      * @param tokenized the authoritative tokenization, carrying tokens and excluded runs as segments
-     * @param finalTags the per-token tags chosen by the user, one per token in order
+     * @param tags the per-token tags chosen by the user, one per token in order
      * @param <T> the tag type
      * @return the segments in document order
-     * @throws IllegalArgumentException if {@code finalTags} does not have one tag per token segment
+     * @throws IllegalArgumentException if {@code tags} does not have one tag per token segment
      */
-    static <T> List<TrainingSegment<T>> toSegments(Tokenization tokenized, List<T> finalTags) {
+    static <T> List<TrainingSegment<T>> toSegments(Tokenization tokenized, List<T> tags) {
         long tokenSegmentCount = tokenized.segments()
                 .stream()
                 .filter(segment -> segment.kind() == SegmentKind.TOKEN)
                 .count();
-        requireTagPerToken(finalTags.size(), tokenSegmentCount);
+        requireTagPerToken(tags.size(), tokenSegmentCount);
         List<TrainingSegment<T>> segments = new ArrayList<>();
         int tokenIndex = 0;
         for (Segment segment : tokenized.segments()) {
             if (segment.kind() == SegmentKind.TOKEN) {
-                segments.add(token(finalTags.get(tokenIndex++), segment.text()));
+                segments.add(token(tags.get(tokenIndex++), segment.text()));
             } else {
                 segments.add(excluded(segment.text()));
             }

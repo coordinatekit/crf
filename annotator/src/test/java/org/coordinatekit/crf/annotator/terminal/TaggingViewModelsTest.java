@@ -18,9 +18,12 @@ package org.coordinatekit.crf.annotator.terminal;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.FeatureAvailability;
+import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.feature.DefaultFeatureFormat;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
+import org.coordinatekit.crf.core.tag.TaggedTokenization;
+import org.coordinatekit.crf.core.tag.TaggedTokenizations;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,9 +35,10 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
-import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.sequenceWith;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.withCurrentTags;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.ALL_VIEW_PROMPT;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_FEATURES_PROMPT;
 import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_ONLY_VIEW_PROMPT;
@@ -71,7 +75,8 @@ class TaggingViewModelsTest {
     @Test
     void editScreen__listsCandidateTagsInCanonicalOrder() {
         // ARRANGE //
-        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(List.of("the", "fox"), TAG_PROVIDER)
+        AnnotatorSequence<String> sequence = AnnotatorSequence
+                .builder(tokenization(List.of("the", "fox")), TAG_PROVIDER)
                 .position(1, 1)
                 .build();
 
@@ -155,7 +160,6 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
-                initialTagsOf(sequence),
                 parameters.effectiveView(),
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -176,7 +180,6 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
-                initialTagsOf(sequence),
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -224,7 +227,6 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
-                initialTagsOf(sequence),
                 parameters.effectiveView(),
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -242,7 +244,7 @@ class TaggingViewModelsTest {
     @Test
     void sequenceViewModel__formatsPlaceholdersForEmptyFeaturesAndAbsentConfidence() {
         // ARRANGE //
-        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(TOKENS, TAG_PROVIDER)
+        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(tokenization(TOKENS), TAG_PROVIDER)
                 .position(1, 1)
                 .features(List.of(Set.of(createFeature("CAP")), Set.of()))
                 .build();
@@ -250,7 +252,6 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
-                initialTagsOf(sequence),
                 FeatureView.KEY,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -273,8 +274,7 @@ class TaggingViewModelsTest {
 
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
-                sequence,
-                List.of("VB"),
+                withCurrentTags(sequence, List.of("VB")),
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -308,8 +308,7 @@ class TaggingViewModelsTest {
 
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
-                sequence,
-                List.of("NN", "NN"),
+                withCurrentTags(sequence, List.of("NN", "NN")),
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -362,7 +361,6 @@ class TaggingViewModelsTest {
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
                 sequence,
-                initialTagsOf(sequence),
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -405,8 +403,7 @@ class TaggingViewModelsTest {
 
         // ACT //
         TaggingViewModel viewModel = sequenceViewModel(
-                sequence,
-                parameters.currentTags(),
+                withCurrentTags(sequence, parameters.currentTags()),
                 FeatureView.NONE,
                 TAG_PROVIDER,
                 new DefaultFeatureFormat(),
@@ -421,7 +418,7 @@ class TaggingViewModelsTest {
 
     private static AnnotatorSequence<String> storedTagSequence(Map<String, Double> scores, String storedTag) {
         TaggedSequence<String> tagged = new TaggedSequence<>(List.of("jumps"), List.of(Set.of()), List.of(scores));
-        return AnnotatorSequence.builder(tagged).position(1, 1).initialTags(List.of(storedTag)).build();
+        return AnnotatorSequence.builder(tagging(tagged)).position(1, 1).initialTags(List.of(storedTag)).build();
     }
 
     private static AnnotatorSequence<String> taggedSequence(
@@ -435,6 +432,11 @@ class TaggingViewModelsTest {
                 List.of(Set.of(), Set.of()),
                 List.of(firstScores, secondScores)
         );
-        return AnnotatorSequence.builder(tagged).position(1, 1).features(key).verboseFeatures(verbose).build();
+        return AnnotatorSequence.builder(tagging(tagged)).position(1, 1).features(key).verboseFeatures(verbose).build();
+    }
+
+    private static TaggedTokenization<String> tagging(TaggedSequence<String> tagged) {
+        List<String> tokens = tagged.stream().map(PositionedToken::token).toList();
+        return TaggedTokenizations.of(tagged, tokenization(tokens), tags -> 0.0);
     }
 }

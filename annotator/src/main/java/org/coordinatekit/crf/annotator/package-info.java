@@ -17,6 +17,12 @@
  * Interactive annotation: the public tagging contract and the orchestrators that drive it.
  *
  * <p>
+ * The contract is {@link org.coordinatekit.crf.annotator.TaggingInterface}, which shows one state
+ * of an {@link org.coordinatekit.crf.annotator.AnnotatorSequence} and returns one
+ * {@link org.coordinatekit.crf.annotator.TaggingAction}. The orchestrators apply each action and
+ * keep the tags and the undo history, so an implementation holds neither.
+ *
+ * <p>
  * Three orchestrators tie the I/O surface from {@code core} (tokenization, the training data format
  * interfaces) to the {@link org.coordinatekit.crf.annotator.TaggingInterface} presentation
  * contract. The {@link org.coordinatekit.crf.annotator.Annotator} reads plain text line by line and

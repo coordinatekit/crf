@@ -15,6 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.exit;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.skip;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.FixedTagger;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
@@ -49,7 +51,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.assertMessageContains;
@@ -65,9 +66,6 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeEntries;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeInput;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.writeSequences;
-import static org.coordinatekit.crf.annotator.TaggingAction.ACCEPT;
-import static org.coordinatekit.crf.annotator.TaggingAction.EXIT;
-import static org.coordinatekit.crf.annotator.TaggingAction.SKIP;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -260,10 +258,6 @@ class RetokenizeReviewerTest {
             }
             return delegate.tokenize(input);
         };
-    }
-
-    private static TaggingResult<String> exit() {
-        return taggingResult(EXIT, List.of());
     }
 
     @Test
@@ -647,10 +641,6 @@ class RetokenizeReviewerTest {
                 .terminal(terminal)
                 .tokenizer(new PunctuationTokenizer())
                 .build();
-    }
-
-    private static TaggingResult<String> skip() {
-        return taggingResult(SKIP, List.of());
     }
 
     @Test

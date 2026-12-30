@@ -19,7 +19,6 @@ import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
 import org.coordinatekit.crf.annotator.TaggingAction;
 import org.coordinatekit.crf.annotator.TaggingInterface;
-import org.coordinatekit.crf.annotator.TaggingResult;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.FeatureFormat;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
@@ -30,7 +29,11 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Objects;
 
-import static org.coordinatekit.crf.annotator.AnnotatorModels.taggingResult;
+import static org.coordinatekit.crf.annotator.TaggingAction.accept;
+import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
+import static org.coordinatekit.crf.annotator.TaggingAction.exit;
+import static org.coordinatekit.crf.annotator.TaggingAction.skip;
+import static org.coordinatekit.crf.annotator.TaggingAction.undo;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.editScreen;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenceViewModel;
 
@@ -38,12 +41,13 @@ import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenc
  * A {@link TaggingInterface} implementation that drives a JLine-backed terminal.
  *
  * <p>
- * Each call to {@link #present(AnnotatorSequence)} runs a render, read, parse, and reduce/render
- * loop over its collaborators: a {@link TerminalScreen} owns the terminal I/O, an
- * {@link InputParser} maps input to a {@link TaggingCommand}, a {@link TaggingSession} owns the
- * tagging and undo state, and a {@link SequenceScreenRenderer} (or {@link EditScreenRenderer}) lays
- * out a view model built by {@link TaggingViewModels}. The terminal supplied at construction is
- * borrowed for the duration of the call; this class never closes it.
+ * Each call to {@link #present(AnnotatorSequence)} runs a render, read, and parse loop over its
+ * collaborators until the input asks for a {@link TaggingAction}: a {@link TerminalScreen} owns the
+ * terminal I/O, an {@link InputParser} maps input to a {@link TaggingCommand}, and a
+ * {@link SequenceScreenRenderer} (or {@link EditScreenRenderer}) lays out a view model built by
+ * {@link TaggingViewModels}. The tags come from the sequence, and the only state this class keeps
+ * between calls is the chosen feature view. The terminal supplied at construction is borrowed for
+ * the duration of the call; this class never closes it.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}. The builder validates that the supplied
@@ -216,31 +220,30 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
 
     /**
      * Runs the edit screen for the token at {@code position} until the annotator selects a tag, cancels,
-     * or the input stream closes, recording the change on {@code session} when a different tag is chosen.
+     * or the input stream closes.
      *
      * @param sequence the sequence being annotated
-     * @param session the session owning the tagging state
      * @param position the zero-based index of the token under edit
+     * @return the change to the chosen tag, or {@code null} when the edit was cancelled or the input
+     *         ended
      */
-    private void editToken(AnnotatorSequence<T> sequence, TaggingSession<T> session, int position) {
+    private @Nullable TaggingAction<T> editToken(AnnotatorSequence<T> sequence, int position) {
         EditScreen<T> editScreen = editScreen(sequence, position, tagProvider);
-        T previousTag = session.currentTags().get(position);
         while (true) {
             screen.render(editScreenRenderer, editScreen.viewModel());
 
             String input = screen.readLine();
             if (input == null) {
-                return;
+                return null;
             }
 
             EditCommand command = editInputParser.parse(input, editScreen.candidateTags().size());
             switch (command) {
                 case EditCommand.Cancel ignored -> {
-                    return;
+                    return null;
                 }
                 case EditCommand.SelectTag select -> {
-                    session.recordEdit(position, previousTag, editScreen.candidateTags().get(select.index()));
-                    return;
+                    return changeTag(position, editScreen.candidateTags().get(select.index()));
                 }
                 case EditCommand.Noop ignored -> {
                     // Unrecognized or empty input: the loop redraws the edit screen.
@@ -250,29 +253,27 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
     }
 
     /**
-     * Renders the sequence screen for {@code sequence} and processes input until the annotator accepts,
-     * skips, or exits, or the input stream closes. Typing a token number opens the edit screen for that
-     * token; {@code U} undoes the most recent tag change; {@code F} and {@code FA} toggle the feature
-     * sections when the sequence carries features.
+     * Renders the sequence screen for {@code sequence} and processes input until it asks for an action.
+     * {@code A}, {@code S}, and {@code X} accept, skip, and exit, {@code U} undoes the most recent tag
+     * change, and typing a token number opens the edit screen for that token. {@code F} and {@code FA}
+     * toggle the feature sections when the sequence carries features. The toggles, a cancelled edit,
+     * and unrecognized input redraw the screen without returning.
      *
      * @param sequence the sequence to present
-     * @return the chosen action together with, for {@link TaggingAction#ACCEPT}, the tag assigned to
-     *         each token
+     * @return the action, which is {@link TaggingAction#exit() exit} when the input stream closes
      */
     @Override
-    public TaggingResult<T> present(AnnotatorSequence<T> sequence) {
+    public TaggingAction<T> present(AnnotatorSequence<T> sequence) {
         Objects.requireNonNull(sequence, "sequence must not be null");
 
-        TaggingSession<T> session = TaggingSession.startingFrom(sequence, featureViewState);
         List<T> initialTags = sequence.tokens().stream().map(AnnotatorToken::initialTag).toList();
         Double originalTotal = sequence.probabilityOf(initialTags);
+        Double currentTotal = sequence.currentTags().equals(initialTags) ? originalTotal
+                : sequence.probabilityOf(sequence.currentTags());
         while (true) {
-            List<T> currentTags = session.currentTags();
-            Double currentTotal = sequence.probabilityOf(currentTags);
             TaggingViewModel viewModel = sequenceViewModel(
                     sequence,
-                    currentTags,
-                    session.effectiveFeatureView(),
+                    featureViewState.effectiveFeatureView(sequence.featureAvailability()),
                     tagProvider,
                     featureFormat,
                     threshold,
@@ -283,27 +284,29 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
 
             String input = screen.readLine();
             if (input == null) {
-                return taggingResult(TaggingAction.EXIT, List.of());
+                return exit();
             }
 
             TaggingCommand command = inputParser.parse(input, sequence.tokens().size());
-            switch (command) {
-                case TaggingCommand.Accept ignored -> {
-                    return taggingResult(TaggingAction.ACCEPT, session.currentTags());
+            TaggingAction<T> action = switch (command.kind()) {
+                case ACCEPT -> accept();
+                case EDIT_TOKEN -> editToken(sequence, command.position());
+                case EXIT -> exit();
+                // Unrecognized or empty input: the loop redraws the sequence screen.
+                case NOOP -> null;
+                case SKIP -> skip();
+                case TOGGLE_ALL_FEATURES -> {
+                    featureViewState.toggleAllFeatures(sequence.featureAvailability());
+                    yield null;
                 }
-                case TaggingCommand.Skip ignored -> {
-                    return taggingResult(TaggingAction.SKIP, List.of());
+                case TOGGLE_KEY_FEATURES -> {
+                    featureViewState.toggleKeyFeatures(sequence.featureAvailability());
+                    yield null;
                 }
-                case TaggingCommand.Exit ignored -> {
-                    return taggingResult(TaggingAction.EXIT, List.of());
-                }
-                case TaggingCommand.EditToken edit -> editToken(sequence, session, edit.position());
-                case TaggingCommand.ToggleAllFeatures toggle -> session.apply(toggle);
-                case TaggingCommand.ToggleKeyFeatures toggle -> session.apply(toggle);
-                case TaggingCommand.Undo undo -> session.apply(undo);
-                case TaggingCommand.Noop ignored -> {
-                    // Unrecognized or empty input: the loop redraws the sequence screen.
-                }
+                case UNDO -> undo();
+            };
+            if (action != null) {
+                return action;
             }
         }
     }

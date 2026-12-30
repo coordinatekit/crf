@@ -201,9 +201,10 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         }
 
         /**
-         * Sets the tag provider. The reviewer reads its {@link TagProvider#tags()} set only to reject an
-         * empty tag set in {@link #build()}. The tags offered to the user come from the tagging interface,
-         * and decoding is up to the training data format.
+         * Sets the tag provider. The reviewer reads its {@link TagProvider#tags()} set to reject an empty
+         * set in {@link #build()} and to reject a change to a tag that the set does not hold. The tags
+         * offered to the user come from the tagging interface, and decoding is up to the training data
+         * format.
          *
          * @param tagProvider the tag provider
          * @return this builder
@@ -365,6 +366,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
     private final @Nullable FeatureExtractor featureExtractor;
     private final CrfTagger<T> tagger;
     private final TaggingInterface<T> taggingInterface;
+    private final TagProvider<T> tagProvider;
     private final Terminal terminal;
     private final double threshold;
     private final TrainingDataReader<T> trainingDataReader;
@@ -375,6 +377,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         this.featureExtractor = builder.featureExtractor;
         this.tagger = Objects.requireNonNull(builder.tagger, "tagger must be set");
         this.taggingInterface = Objects.requireNonNull(builder.taggingInterface, "taggingInterface must be set");
+        this.tagProvider = Objects.requireNonNull(builder.tagProvider, "tagProvider must be set");
         this.terminal = Objects.requireNonNull(builder.terminal, "terminal must be set");
         this.threshold = builder.threshold;
         this.trainingDataReader = Objects.requireNonNull(builder.trainingDataReader, "trainingDataReader must be set");
@@ -455,7 +458,7 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
                 && sequence.segments().stream().noneMatch(segment -> segment.kind() == SegmentKind.EXCLUDED);
     }
 
-    private TaggingResult<T> present(
+    private SequencePresenter.Decision<T> present(
             TrainingSequence<T> sequence,
             List<T> storedTags,
             int sequenceNumber,
@@ -463,15 +466,13 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
     ) {
         TaggedTokenization<T> tagged = tagger.tag(sequence.surface());
         Sequence<TaggedPositionedToken<T>> taggedSequence = tagged.taggedSequence();
-        return taggingInterface.present(
-                AnnotatorSequence.builder(taggedSequence)
-                        .initialTags(storedTags)
-                        .probabilityFunction(tagged::probabilityOf)
-                        .position(sequenceNumber, totalSequences)
-                        .features(extractDisplayFeatures(featureExtractor, taggedSequence))
-                        .verboseFeatures(resolveVerboseFeatures(verboseFeatureExtractor, tagged, taggedSequence))
-                        .build()
-        );
+        AnnotatorSequence<T> displaySequence = AnnotatorSequence.builder(tagged)
+                .initialTags(storedTags)
+                .position(sequenceNumber, totalSequences)
+                .features(extractDisplayFeatures(featureExtractor, taggedSequence))
+                .verboseFeatures(resolveVerboseFeatures(verboseFeatureExtractor, tagged, taggedSequence))
+                .build();
+        return new SequencePresenter<>(taggingInterface, displaySequence, tagProvider.tags()).present();
     }
 
     /**
@@ -480,11 +481,11 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      * <p>
      * The input is read in full before anything is written, to check that every sequence can be scored
      * and to find the flagged ones. It is then rewritten. Each flagged sequence at or after
-     * {@code startAt} is presented through the {@link TaggingInterface}. On {@link TaggingAction#ACCEPT
-     * ACCEPT} with different tags it is written with the new tags and its stored excluded text. On
-     * {@code ACCEPT} with the stored tags, or on {@link TaggingAction#SKIP SKIP}, it is written as
-     * stored. On {@link TaggingAction#EXIT EXIT} it and every later entry are written as stored. Every
-     * written entry is flushed immediately.
+     * {@code startAt} is presented through the {@link TaggingInterface}. On
+     * {@link TaggingAction#accept() accept} with different tags it is written with the new tags and its
+     * stored excluded text. On accept with the stored tags, or on {@link TaggingAction#skip() skip}, it
+     * is written as stored. On {@link TaggingAction#exit() exit} it and every later entry are written
+     * as stored. Every written entry is flushed immediately.
      *
      * <p>
      * A one-line summary is written to the configured {@link Terminal} when the pass completes. After
@@ -500,7 +501,9 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
      *        {@code inputFile}
      * @param startAt the 1-based number of the first sequence to review, counting untagged entries;
      *        earlier entries are written as stored
-     * @throws IllegalArgumentException if {@code startAt} is less than {@code 1}
+     * @throws IllegalArgumentException if {@code startAt} is less than {@code 1}, or if the tagging
+     *         interface changes the tag of a position past the last token, or to a tag that the tag
+     *         provider does not define
      * @throws ReviewPreconditionException if {@code inputFile} and {@code outputFile} are the same
      *         path, {@code outputFile} already exists and is non-empty, or {@code startAt} is beyond
      *         the last entry; a {@code startAt} of {@code 1} is accepted for a file with no entries
@@ -587,14 +590,14 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
         }
 
         List<T> storedTags = sequence.stream().map(TrainingPositionedToken::tag).toList();
-        TaggingResult<T> result = present(sequence, storedTags, ++summary.presented, summary.toPresent);
-        return switch (result.action()) {
+        SequencePresenter.Decision<T> decision = present(sequence, storedTags, ++summary.presented, summary.toPresent);
+        return switch (decision.outcome()) {
             case ACCEPT -> {
-                if (result.finalTags().equals(storedTags)) {
+                if (decision.tags().equals(storedTags)) {
                     summary.confirmed++;
                     yield Outcome.proceed(sequence);
                 }
-                TrainingSequence<T> retagged = replaceTags(sequence, result.finalTags());
+                TrainingSequence<T> retagged = replaceTags(sequence, decision.tags());
                 summary.changed++;
                 yield Outcome.proceed(retagged);
             }

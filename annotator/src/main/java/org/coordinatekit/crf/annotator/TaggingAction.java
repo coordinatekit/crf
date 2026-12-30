@@ -15,37 +15,161 @@
  */
 package org.coordinatekit.crf.annotator;
 
+import org.jspecify.annotations.Nullable;
+
+import java.util.Objects;
+
 /**
- * The action selected by the user when presented with a sequence to tag.
+ * One thing the user asked for while looking at a sequence.
  *
+ * <p>
+ * A {@link TaggingInterface} shows one state of a sequence and returns an action. {@link #accept()
+ * Accept}, {@link #skip() skip}, and {@link #exit() exit} finish the sequence.
+ * {@link #changeTag(int, Comparable) Change tag} and {@link #undo() undo} revise it, after which
+ * the interface is asked to present the sequence again.
+ *
+ * <p>
+ * Actions are values, so two actions of the same kind with the same content are equal:
+ *
+ * <pre>
+ * {@code
+ * assertEquals(changeTag(1, "VB"), taggingInterface.present(sequence));
+ * }
+ * </pre>
+ *
+ * @param <T> the tag type
  * @see TaggingInterface
- * @see TaggingResult
  */
-public enum TaggingAction {
-    /**
-     * The user accepted the sequence's tags (possibly after editing).
-     *
-     * <p>
-     * The {@link TaggingResult#finalTags() finalTags} list on the result reflects the chosen tagging
-     * for every token in the presented sequence.
-     */
-    ACCEPT,
+public final class TaggingAction<T extends Comparable<T>> {
+    enum Kind {
+        ACCEPT, CHANGE_TAG, EXIT, SKIP, UNDO
+    }
+
+    private final Kind kind;
+    private final int position;
+    private final @Nullable T tag;
+
+    private TaggingAction(Kind kind) {
+        this(kind, 0, null);
+    }
+
+    private TaggingAction(Kind kind, int position, @Nullable T tag) {
+        this.kind = kind;
+        this.position = position;
+        this.tag = tag;
+    }
 
     /**
-     * The user chose to exit the tagging session entirely.
+     * Returns the action that accepts the sequence with its current tags.
      *
-     * <p>
-     * The orchestrator should treat this as a signal to stop presenting sequences. The
-     * {@link TaggingResult#finalTags() finalTags} list is empty.
+     * @param <T> the tag type
+     * @return the accept action
      */
-    EXIT,
+    public static <T extends Comparable<T>> TaggingAction<T> accept() {
+        return new TaggingAction<>(Kind.ACCEPT);
+    }
 
     /**
-     * The user chose to skip the current sequence without producing a tagging.
+     * Returns the action that gives one token a different tag.
      *
      * <p>
-     * The orchestrator should move to the next sequence (if any). The {@link TaggingResult#finalTags()
-     * finalTags} list is empty.
+     * Choosing the token's current tag changes nothing and adds nothing to undo. The sequence is
+     * presented again.
+     *
+     * @param position the zero-based position of the token
+     * @param tag the tag to give it
+     * @param <T> the tag type
+     * @return the change tag action
+     * @throws IllegalArgumentException if {@code position} is negative
+     * @throws NullPointerException if {@code tag} is {@code null}
      */
-    SKIP
+    public static <T extends Comparable<T>> TaggingAction<T> changeTag(int position, T tag) {
+        if (position < 0) {
+            throw new IllegalArgumentException("position must not be negative, got: " + position);
+        }
+        Objects.requireNonNull(tag, "tag must not be null");
+        return new TaggingAction<>(Kind.CHANGE_TAG, position, tag);
+    }
+
+    @Override
+    public boolean equals(@Nullable Object other) {
+        if (this == other) {
+            return true;
+        }
+        return other instanceof TaggingAction<?> action && kind == action.kind && position == action.position
+                && Objects.equals(tag, action.tag);
+    }
+
+    /**
+     * Returns the action that ends the whole session.
+     *
+     * @param <T> the tag type
+     * @return the exit action
+     */
+    public static <T extends Comparable<T>> TaggingAction<T> exit() {
+        return new TaggingAction<>(Kind.EXIT);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(kind, position, tag);
+    }
+
+    Kind kind() {
+        return kind;
+    }
+
+    /**
+     * Returns the zero-based position of the token whose tag changes.
+     *
+     * @return the position
+     * @throws IllegalStateException if this is not a change tag action
+     */
+    int position() {
+        if (kind != Kind.CHANGE_TAG) {
+            throw new IllegalStateException("only CHANGE_TAG has a position, not " + kind);
+        }
+        return position;
+    }
+
+    /**
+     * Returns the action that leaves the sequence without a tagging.
+     *
+     * @param <T> the tag type
+     * @return the skip action
+     */
+    public static <T extends Comparable<T>> TaggingAction<T> skip() {
+        return new TaggingAction<>(Kind.SKIP);
+    }
+
+    /**
+     * Returns the tag to give the token.
+     *
+     * @return the tag
+     * @throws IllegalStateException if this is not a change tag action
+     */
+    T tag() {
+        if (tag == null) {
+            throw new IllegalStateException("only CHANGE_TAG has a tag, not " + kind);
+        }
+        return tag;
+    }
+
+    @Override
+    public String toString() {
+        return "TaggingAction[kind=" + kind + ", position=" + position + ", tag=" + tag + "]";
+    }
+
+    /**
+     * Returns the action that reverts the most recent change to the sequence.
+     *
+     * <p>
+     * When there is no change to revert, the action does nothing and the sequence is presented again.
+     *
+     * @param <T> the tag type
+     * @return the undo action
+     */
+    public static <T extends Comparable<T>> TaggingAction<T> undo() {
+        return new TaggingAction<>(Kind.UNDO);
+    }
 }

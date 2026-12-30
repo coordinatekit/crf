@@ -16,22 +16,32 @@
 package org.coordinatekit.crf.annotator;
 
 /**
- * Presents a single sequence to a user for tagging and reports the outcome.
+ * Shows one state of a sequence to a user and reports the action they asked for.
  *
  * <p>
- * Implementations are responsible for rendering the sequence, accepting user input, and translating
- * that input into a {@link TaggingResult}. The orchestrator (a higher layer) is responsible for
- * deciding which sequences to present and what to do with each result.
+ * Implementations render the sequence, read the user's input, and translate it into a
+ * {@link TaggingAction}. The caller owns the tags and the undo history: it applies the action and
+ * calls {@link #present(AnnotatorSequence) present} again after each action other than
+ * {@link TaggingAction#accept() accept}, {@link TaggingAction#skip() skip}, and
+ * {@link TaggingAction#exit() exit}. The sequence passed in carries the
+ * {@link AnnotatorSequence#currentTags() current tags}, so an implementation keeps no tags or undo
+ * history of its own.
  *
  * @param <T> the tag type
  * @see org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface
  */
 public interface TaggingInterface<T extends Comparable<T>> {
     /**
-     * Presents the given sequence to the user and returns the chosen action.
+     * Presents the given sequence to the user and returns the action they asked for.
      *
-     * @param sequence the sequence to present
-     * @return the outcome of the user's interaction
+     * <p>
+     * A {@link TaggingAction#changeTag(int, Comparable) change tag} action must name the position of
+     * one of the sequence's {@link AnnotatorSequence#tokens() tokens}, and a tag that is in the tag
+     * provider's {@link org.coordinatekit.crf.core.TagProvider#tags() tags}. The annotator and
+     * reviewers reject any other with {@link IllegalArgumentException}.
+     *
+     * @param sequence the sequence to present, carrying its current tags
+     * @return the action, never {@code null}
      */
-    TaggingResult<T> present(AnnotatorSequence<T> sequence);
+    TaggingAction<T> present(AnnotatorSequence<T> sequence);
 }
