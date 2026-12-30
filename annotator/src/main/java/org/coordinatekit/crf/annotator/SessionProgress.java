@@ -24,9 +24,10 @@ import java.util.Objects;
  *
  * <p>
  * The counts cover every selected sequence of the whole input, including those settled by earlier
- * runs, and leave out the entries passed over. {@link #left()} includes the sequence on screen, so
- * it is at least 1, and the three counts add up to the number of selected sequences. For example,
- * 43 accepted, 3 skipped, and 14 left account for 60 selected sequences.
+ * runs and those that the selection rule failed on, and leave out the entries passed over.
+ * {@link #left()} includes the sequence on screen, so it is at least 1, and the three counts add up
+ * to the number of selected sequences. For example, 43 accepted, 3 skipped, and 14 left account for
+ * 60 selected sequences.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}.
@@ -92,7 +93,7 @@ public final class SessionProgress {
         }
 
         /**
-         * Sets the number of skipped sequences, including those that could not be prepared.
+         * Sets the number of skipped sequences, including those that failed before they could be presented.
          *
          * @param skipped the skipped sequences
          * @return this builder
@@ -159,7 +160,8 @@ public final class SessionProgress {
     }
 
     /**
-     * Returns the number of skipped sequences, including those that could not be prepared.
+     * Returns the number of skipped sequences, including those that failed before they could be
+     * presented.
      *
      * @return the skipped sequences
      */

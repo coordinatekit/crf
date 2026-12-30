@@ -76,7 +76,8 @@ import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
  *
  * <p>
  * Each presented sequence carries a {@link SessionProgress} that counts the selected sequences of
- * the whole input, so a later session shows the counts that an uninterrupted one would show.
+ * the whole input, so a later session shows the counts that an uninterrupted one would show. A
+ * sequence that fails counts as skipped from the time it is reached.
  *
  * <p>
  * The rule is a {@link Predicate} that is true for an entry to present, such as
@@ -166,6 +167,11 @@ public final class AnnotationSession<T extends Comparable<T>> {
 
         /**
          * Sets the rule that selects the entries to present.
+         *
+         * <p>
+         * Each session asks the rule about every entry again, so the rule has to give the same answer for
+         * the same entry each time. Otherwise the {@link SessionProgress} counts differ from one session to
+         * the next.
          *
          * @param filter the rule, true for an entry to present
          * @return this builder
@@ -267,11 +273,14 @@ public final class AnnotationSession<T extends Comparable<T>> {
         int skipped;
         private final TrainingEntryWriter<T> writer;
 
-        Progress(TrainingEntryWriter<T> writer, int settled, int earlierAccepted, int earlierSkipped, int selected) {
-            this.earlierAccepted = earlierAccepted;
-            this.earlierSkipped = earlierSkipped;
-            this.selected = selected;
-            this.settled = settled;
+        Progress(TrainingEntryWriter<T> writer, SessionFiles.Counts counts, Selection selection) {
+            BitSet settledSelected = selection.selected().get(0, counts.settled());
+            BitSet settledAccepted = (BitSet) settledSelected.clone();
+            settledAccepted.and(counts.tagged());
+            this.earlierAccepted = settledAccepted.cardinality();
+            this.earlierSkipped = settledSelected.cardinality() - earlierAccepted;
+            this.selected = selection.selected().cardinality();
+            this.settled = counts.settled();
             this.writer = writer;
         }
 
@@ -545,20 +554,10 @@ public final class AnnotationSession<T extends Comparable<T>> {
             return new SessionSummary(0, 0, 0, 0, counts.settled(), 0, counts.total(), 0);
         }
         Selection selection = select(files);
-        BitSet settledSelected = selection.selected().get(0, counts.settled());
-        int earlierSelected = settledSelected.cardinality();
-        settledSelected.and(counts.tagged());
-        int earlierAccepted = settledSelected.cardinality();
         // Opened after selecting, so that a failing setup leaves no new file, and before the first
         // presentation, so that an unwritable output fails before any tagging is lost.
         try (TrainingEntryWriter<T> writer = files.openWriter(); Stream<TrainingEntry<T>> stream = files.readInput()) {
-            Progress<T> progress = new Progress<>(
-                    writer,
-                    counts.settled(),
-                    earlierAccepted,
-                    earlierSelected - earlierAccepted,
-                    selection.selected().cardinality()
-            );
+            Progress<T> progress = new Progress<>(writer, counts, selection);
             int index = 0;
             for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); index++) {
                 TrainingEntry<T> entry = entries.next();
