@@ -191,7 +191,7 @@ class TaggingViewModelsTest {
         String header = "Sequence 1 of 60 (43 accepted, 3 skipped, 14 left)";
         List<Segment> dollars = List.of(token("$"), token("5"));
         return Stream.of(
-                new HeaderAndSurfaceLineParameters("with_progress_keeps_the_spacing", dollars, progress, header, "$5"),
+                new HeaderAndSurfaceLineParameters("keeps_the_spacing", dollars, progress, header, "$5"),
                 new HeaderAndSurfaceLineParameters(
                         "groups_every_number",
                         dollars,

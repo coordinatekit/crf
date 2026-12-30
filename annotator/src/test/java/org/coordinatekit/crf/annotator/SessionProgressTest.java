@@ -31,7 +31,7 @@ class SessionProgressTest {
     @Test
     void accessors() {
         // ACT //
-        SessionProgress progress = progress(43, 3, 14);
+        SessionProgress progress = progress(812, 5_000, 43, 3, 14);
 
         // ASSERT //
         assertEquals(43, progress.accepted());
@@ -132,25 +132,15 @@ class SessionProgressTest {
     record EqualsParameters(String name, SessionProgress first, @Nullable Object second, boolean expectedEqual) {}
 
     static Stream<EqualsParameters> equals() {
-        SessionProgress baseline = progress(1, 3, 2);
+        SessionProgress baseline = progress(812, 5_000, 1, 3, 2);
         return Stream.of(
                 new EqualsParameters("same_instance", baseline, baseline, true),
-                new EqualsParameters("same_counts", baseline, progress(1, 3, 2), true),
-                new EqualsParameters("different_accepted", baseline, progress(4, 3, 2), false),
-                new EqualsParameters("different_left", baseline, progress(1, 3, 4), false),
-                new EqualsParameters("different_skipped", baseline, progress(1, 4, 3), false),
-                new EqualsParameters(
-                        "different_sequence_number",
-                        baseline,
-                        SessionProgress.builder().accepted(1).left(2).position(813, 5_000).skipped(3).build(),
-                        false
-                ),
-                new EqualsParameters(
-                        "different_total_sequences",
-                        baseline,
-                        SessionProgress.builder().accepted(1).left(2).position(812, 5_001).skipped(3).build(),
-                        false
-                ),
+                new EqualsParameters("same_counts", baseline, progress(812, 5_000, 1, 3, 2), true),
+                new EqualsParameters("different_accepted", baseline, progress(812, 5_000, 4, 3, 2), false),
+                new EqualsParameters("different_left", baseline, progress(812, 5_000, 1, 3, 4), false),
+                new EqualsParameters("different_skipped", baseline, progress(812, 5_000, 1, 4, 3), false),
+                new EqualsParameters("different_sequence_number", baseline, progress(813, 5_000, 1, 3, 2), false),
+                new EqualsParameters("different_total_sequences", baseline, progress(812, 5_001, 1, 3, 2), false),
                 new EqualsParameters("null", baseline, null, false),
                 new EqualsParameters("other_type", baseline, "progress", false)
         );
@@ -169,14 +159,26 @@ class SessionProgressTest {
         }
     }
 
-    private static SessionProgress progress(int accepted, int skipped, int left) {
-        return SessionProgress.builder().accepted(accepted).left(left).position(812, 5_000).skipped(skipped).build();
+    /** Returns the progress with its values in the order the header shows them. */
+    private static SessionProgress progress(
+            int sequenceNumber,
+            int totalSequences,
+            int accepted,
+            int skipped,
+            int left
+    ) {
+        return SessionProgress.builder()
+                .accepted(accepted)
+                .left(left)
+                .position(sequenceNumber, totalSequences)
+                .skipped(skipped)
+                .build();
     }
 
     @Test
     void toString__namesEveryValue() {
         // ACT //
-        String actual = progress(43, 3, 14).toString();
+        String actual = progress(812, 5_000, 43, 3, 14).toString();
 
         // ASSERT //
         assertEquals(

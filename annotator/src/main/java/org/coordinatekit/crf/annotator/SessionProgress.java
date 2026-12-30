@@ -23,12 +23,12 @@ import java.util.Objects;
  * Where a session is in its input, and how many of the selected sequences it has settled.
  *
  * <p>
- * {@link #sequenceNumber()} and {@link #totalSequences()} count every entry of the input. The three
- * counts cover only the selected sequences of the whole input, including those settled by earlier
- * runs and those that the selection rule failed on, and leave out the entries passed over.
- * {@link #left()} includes the sequence on screen, so it is at least 1, and the three counts add up
- * to the number of selected sequences. For example, 43 accepted, 3 skipped, and 14 left account for
- * 60 selected sequences.
+ * {@link #sequenceNumber()} is a position among all entries of the input, and
+ * {@link #totalSequences()} is their number. The three counts cover only the selected sequences of
+ * the whole input, including those settled by earlier runs and those that the selection rule failed
+ * on, and leave out the entries passed over. {@link #left()} includes the sequence on screen, so it
+ * is at least 1, and the three counts add up to the number of selected sequences. For example, 43
+ * accepted, 3 skipped, and 14 left account for 60 selected sequences.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}.
@@ -223,7 +223,7 @@ public final class SessionProgress {
     /**
      * Returns the number of entries in the input.
      *
-     * @return the total number of sequences
+     * @return the number of entries, including those passed over
      */
     public int totalSequences() {
         return totalSequences;

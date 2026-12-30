@@ -27,6 +27,12 @@ package org.coordinatekit.crf.annotator;
  * {@link AnnotatorSequence#currentTags() current tags}, so an implementation keeps no tags or undo
  * history of its own.
  *
+ * <p>
+ * The {@link SessionProgress} passed in describes the session. Its
+ * {@link SessionProgress#sequenceNumber() sequence number} stays the same while one sequence is
+ * presented and differs for the next, so it tells a new sequence from a repeated one. Two sequences
+ * with the same text can be equal.
+ *
  * @param <T> the tag type
  * @see org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface
  */

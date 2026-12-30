@@ -264,6 +264,7 @@ class AnnotationSessionTest {
         return taggingInterface.presented.stream().map(AnnotatorSequence::surface).toList();
     }
 
+    /** Returns the progress with its values in the order the header shows them. */
     private static SessionProgress progress(
             int sequenceNumber,
             int totalSequences,
