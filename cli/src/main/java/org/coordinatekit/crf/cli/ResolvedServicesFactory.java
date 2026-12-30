@@ -62,8 +62,9 @@ import java.util.function.Function;
  * arguments instead of building the tagger over them.
  *
  * <p>
- * The {@code crf} command reads and writes XML only, so every assembler gives its builder an
- * {@link XmlTrainingData}, and a session command gives one to its configuration.
+ * The {@code crf} command stores training data as XML only, so the reviewer's builder and the
+ * output of every session command are given an {@link XmlTrainingData}. The raw text that
+ * {@code annotate} takes as input is read by {@link PlainTextReader}.
  */
 @NullMarked
 final class ResolvedServicesFactory {

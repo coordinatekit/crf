@@ -36,7 +36,7 @@ public final class InvalidTrainingDataException extends RuntimeException impleme
     private static final long serialVersionUID = 1L;
 
     /**
-     * Constructs the exception with a message describing what is wrong with the document.
+     * Constructs the exception with a message describing what is wrong with the training data.
      *
      * @param message the detail message
      */
@@ -45,11 +45,11 @@ public final class InvalidTrainingDataException extends RuntimeException impleme
     }
 
     /**
-     * Constructs the exception with a message describing what is wrong with the document and the
+     * Constructs the exception with a message describing what is wrong with the training data and the
      * failure that caused it.
      *
      * @param message the detail message
-     * @param cause the parse failure
+     * @param cause the failure that made the data unusable
      */
     public InvalidTrainingDataException(String message, Throwable cause) {
         super(message, cause);

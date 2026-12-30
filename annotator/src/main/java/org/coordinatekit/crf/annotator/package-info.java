@@ -31,10 +31,11 @@
  * that a rule selects, and continues an unfinished output. It is run through
  * {@link org.coordinatekit.crf.annotator.AnnotationSessionRunner}, with an
  * {@link org.coordinatekit.crf.annotator.AnnotationSessionConfiguration} that names the files and
- * their formats. With the {@link org.coordinatekit.crf.annotator.EntryFilters#misaligned
- * EntryFilters.misaligned} rule, a session brings stored sequences in line with a tokenizer. The
- * default presentation implementation is
- * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
+ * their formats. With {@link org.coordinatekit.crf.annotator.EntryFilters#all EntryFilters.all} and
+ * a reader that returns each line as an untagged entry, a session tags raw text. With the
+ * {@link org.coordinatekit.crf.annotator.EntryFilters#misaligned EntryFilters.misaligned} rule, a
+ * session brings stored sequences in line with a tokenizer. The default presentation implementation
+ * is {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
  * JLine terminal and lives in the {@code terminal} subpackage.
  */
 @NullMarked

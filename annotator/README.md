@@ -43,15 +43,18 @@ does, through `trainingData`, as shown under
 [Reviewing labels](#reviewing-labels).
 
 A session configuration takes a format beside each file instead, so an
-annotation session can read one format and write another. The `crf retokenize`
-command runs such a session over the sequences that the tokenizer now splits
-differently. Here `lineFormat` stands for an application's own
-`TrainingDataReader`, and the output is XML:
+annotation session can read one format and write another. To tag raw text, the
+input format is a reader that returns each line as an untagged entry. The library
+has no public reader for raw text, so the application supplies one, such as
+`rawText` below, which reads UTF-8 and leaves out blank lines. The output is XML:
 
 ```java
+TrainingDataReader<String> rawText = input -> new BufferedReader(
+        new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder())
+).lines().filter(line -> !line.isBlank()).map(TrainingEntry::untagged);
 AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfiguration.<String>builder()
-        .commandName("retokenize")
-        .input(inputFile, lineFormat)
+        .commandName("annotate")
+        .input(inputFile, rawText)
         .output(outputFile, new XmlTrainingData<>(tagProvider))
         .build();
 int exitCode = AnnotationSessionRunner.run(
@@ -59,7 +62,7 @@ int exitCode = AnnotationSessionRunner.run(
         terminal -> AnnotationSession.<String>builder()
                 .tagProvider(tagProvider)
                 .tokenizer(tokenizer)
-                .filter(EntryFilters.misaligned(tokenizer, AlignmentModels.exactMatchStrategy()))
+                .filter(EntryFilters.all())
                 .taggingInterface(
                         TerminalTaggingInterface.<String>builder()
                                 .tagProvider(tagProvider)
@@ -69,6 +72,10 @@ int exitCode = AnnotationSessionRunner.run(
                 .build()
 );
 ```
+
+The `crf retokenize` command runs the same kind of session with the
+`EntryFilters.misaligned` rule, which selects the stored sequences that the
+tokenizer now splits differently.
 
 A session carries provenance over to a new output when the input format can read
 it, as `XmlTrainingData` can. The output format must then be able to write it, or

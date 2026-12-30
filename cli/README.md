@@ -130,7 +130,7 @@ crf annotate --input lines.txt --output labeled.xml --model pos.crf
 | Flag                      | Required | Default  | Notes                                                                                   |
 | ------------------------- | -------- | -------- | --------------------------------------------------------------------------------------- |
 | `--input`, `-i`           | yes      | —        | Plain-text UTF-8 input file, one sequence per line.                                     |
-| `--output`, `-o`          | yes      | —        | XML output. An existing output is continued. Flushed after every entry.                 |
+| `--output`, `-o`          | yes      | —        | XML output, a different file from the input. An existing output is continued.           |
 | `--model`, `-m`           | no       | none     | Path to a serialized model. Without it, the sequences are tagged without suggestions.   |
 | `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
 | `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
