@@ -460,13 +460,15 @@ public final class AnnotationSession<T extends Comparable<T>> {
         }
         for (TrainingPositionedToken<T> token : stored) {
             if (!tagProvider.tags().contains(token.tag())) {
+                // The name the file holds. A provider may not encode a tag that it does not define.
+                String encoded = tagProvider.encode(token.tag());
                 throw new InvalidTrainingDataException(
                         String.format(
                                 Locale.getDefault(),
                                 "Sequence %,d in %s has the tag %s, which the tag provider does not define.",
                                 sequenceNumber,
                                 input,
-                                token.tag()
+                                encoded != null ? encoded : String.valueOf(token.tag())
                         )
                 );
             }

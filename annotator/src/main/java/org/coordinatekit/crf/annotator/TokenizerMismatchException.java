@@ -19,8 +19,11 @@ import org.coordinatekit.crf.core.CrfConfigurationException;
 import org.jspecify.annotations.NullMarked;
 
 import java.io.Serial;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Thrown when an {@link AnnotationSession} finds that its tokenizer and its tagger split the same
@@ -33,6 +36,7 @@ import java.util.Locale;
  */
 @NullMarked
 public final class TokenizerMismatchException extends RuntimeException implements CrfConfigurationException {
+    private static final Pattern LINE_BREAK = Pattern.compile("[\\n\\x0B\\f\\r\\x85\\u2028\\u2029]");
     @Serial
     private static final long serialVersionUID = 1L;
 
@@ -44,15 +48,33 @@ public final class TokenizerMismatchException extends RuntimeException implement
      * @param taggerTokens the tokens of the tagger
      */
     TokenizerMismatchException(int sequenceNumber, List<String> tokenizerTokens, List<String> taggerTokens) {
-        super(
-                String.format(
-                        Locale.getDefault(),
-                        "The tokenizer and the model split sequence %,d differently. Tokenizer: %s. Model: %s."
-                                + " Use the tokenizer that the model was trained with.",
-                        sequenceNumber,
-                        tokenizerTokens,
-                        taggerTokens
-                )
+        super(message(sequenceNumber, tokenizerTokens, taggerTokens));
+    }
+
+    // Names only the first difference, which keeps the message short however long the sequence is.
+    private static String message(int sequenceNumber, List<String> tokenizerTokens, List<String> taggerTokens) {
+        int index = Arrays.mismatch(tokenizerTokens.toArray(), taggerTokens.toArray());
+        return String.format(
+                Locale.getDefault(),
+                "The tokenizer and the model split sequence %,d differently, first at token %,d. Tokenizer: %s."
+                        + " Model: %s. Use the tokenizer that the model was trained with.",
+                sequenceNumber,
+                index + 1,
+                quote(tokenizerTokens, index),
+                quote(taggerTokens, index)
         );
+    }
+
+    // Line breaks are escaped, not removed, so that two different tokens never look the same.
+    private static String quote(List<String> tokens, int index) {
+        if (index >= tokens.size()) {
+            return "none";
+        }
+        String token = LINE_BREAK.matcher(tokens.get(index))
+                .replaceAll(
+                        match -> Matcher
+                                .quoteReplacement(String.format(Locale.ROOT, "\\u%04X", (int) match.group().charAt(0)))
+                );
+        return "`" + token + "`";
     }
 }

@@ -1004,8 +1004,8 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(
-                "The tokenizer and the model split sequence 3 differently. Tokenizer: [x, ,]. Model: [x,]."
-                        + " Use the tokenizer that the model was trained with.",
+                "The tokenizer and the model split sequence 3 differently, first at token 1. Tokenizer: `x`."
+                        + " Model: `x,`. Use the tokenizer that the model was trained with.",
                 exception.getMessage()
         );
         // The failure held for "b?" is not written, so the next run retries it.
@@ -1063,6 +1063,42 @@ class AnnotationSessionTest {
         } else {
             assertEquals(existingOutput, Files.readString(outputFile()));
         }
+    }
+
+    record UndefinedTagNameParameters(String name, @Nullable String encoded, String expectedName) {}
+
+    static Stream<UndefinedTagNameParameters> run__undefinedStoredTagName() {
+        return Stream.of(
+                new UndefinedTagNameParameters("encoded_name", "x-tag", "x-tag"),
+                new UndefinedTagNameParameters("not_encodable", null, "XX")
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__undefinedStoredTagName(UndefinedTagNameParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(List.of(tagged(words(List.of("a"), List.of("XX")))));
+        StringTagProvider tagProvider = new StringTagProvider(TAG_PROVIDER.tags(), TAG_PROVIDER.startingTag()) {
+            @Override
+            public @Nullable String encode(String rawTag) {
+                return parameters.encoded();
+            }
+        };
+        AnnotationSession<String> session = builder().tagProvider(tagProvider).build();
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> run(session, files)
+        );
+
+        // ASSERT //
+        assertEquals(
+                "Sequence 1 in " + directory.resolve("input.lines") + " has the tag " + parameters.expectedName()
+                        + ", which the tag provider does not define.",
+                exception.getMessage()
+        );
     }
 
     @Test
