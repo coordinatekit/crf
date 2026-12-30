@@ -402,7 +402,8 @@ The header is for people reading the file, and training ignores it.
 `crf` does not write one, so add it by hand after a session. It goes directly
 after the opening `<crf:Collection>` tag, ahead of every `<crf:Sequence>`.
 The `retokenize`, `review`, and `revisit` commands stop with an error if they
-find a header anywhere else, or a second one:
+find a header anywhere else, or a second one. `revisit` checks the header when it
+creates its output, so a run that continues an output does not check it again:
 
 ```xml
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
@@ -444,7 +445,7 @@ extractor it was trained with: load it without one and `crf` still runs but prin
 a warning, and its suggestions are not trustworthy. Finally, the model has to hold
 at least one of the tag provider's tags. A model trained for another task, or
 before the tags were renamed, can hold none of them, and `crf` then stops before
-the terminal opens. Pass the right model, or retrain it with the current tags.
+it shows a sequence. Pass the right model, or retrain it with the current tags.
 
 For exit codes and the full flag reference, see the `cli` module's README.
 

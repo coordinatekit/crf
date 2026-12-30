@@ -120,20 +120,18 @@ final class SubcommandOptions {
      * Rejects a highlighting threshold that is outside {@code [0.0, 1.0]}.
      *
      * @param threshold the parsed value of {@code --threshold}
-     * @return {@code threshold}
      * @throws ParameterException if {@code threshold} is outside {@code [0.0, 1.0]} or is {@code NaN}
      */
-    double requireThreshold(double threshold) {
+    void requireThreshold(double threshold) {
         if (Double.isNaN(threshold) || threshold < 0.0 || threshold > 1.0) {
             throw new ParameterException(commandLine(), "threshold must be in [0.0, 1.0], got: " + threshold);
         }
-        return threshold;
     }
 
     /**
      * Checks the named feature-configuration and model files, applies the shared options to the
-     * services builder, and resolves the services. A startup failure is printed to the command's error
-     * stream, after the command name.
+     * services builder, and resolves the services. A startup failure, including a model with no loader
+     * to read it, is printed as one line to the command's error stream, after the command name.
      *
      * <p>
      * The input is not checked here, because the session runner checks it after the services resolve.
@@ -144,9 +142,14 @@ final class SubcommandOptions {
     Optional<ResolvedServices> resolveServices(@Nullable Path model) {
         try {
             configureServices(model);
-            return Optional.of(servicesBuilder.resolve());
+            ResolvedServices services = servicesBuilder.resolve();
+            if (model != null) {
+                services.requireTaggerLoader(model);
+            }
+            return Optional.of(services);
         } catch (CrfStartupException exception) {
-            commandLine().getErr().println(commandName() + ": " + exception.getMessage());
+            commandLine().getErr()
+                    .println(commandName() + ": " + String.valueOf(exception.getMessage()).replaceAll("\\R+", " "));
             return Optional.empty();
         }
     }

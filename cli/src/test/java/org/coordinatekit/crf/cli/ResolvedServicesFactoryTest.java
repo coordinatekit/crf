@@ -93,7 +93,8 @@ import java.util.stream.Stream;
  * configured threshold reaches both the reviewer and the tagging interface. Behavioral coverage of
  * the flows lives in {@code AnnotatorRunnerTest}, {@code RetokenizeRunnerTest}, and
  * {@code ReviewRunnerTest}. The resolution precedence and the model-loading guards are covered by
- * {@link ResolvedServicesTest}.
+ * {@link ResolvedServicesTest}. {@link ResolvedServicesFactory#sessionBuilder} is covered by
+ * {@link RevisitCommandTest}.
  */
 class ResolvedServicesFactoryTest {
     /** Assembles a CLI component from a factory, given a terminal; mirrors {@code create}. */

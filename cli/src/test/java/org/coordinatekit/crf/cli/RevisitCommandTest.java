@@ -293,6 +293,44 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
     }
 
     @Test
+    void execute__missingTaggerLoaderLeavesOutputUnchanged(@TempDir Path tempDirectory) throws IOException {
+        // ARRANGE //
+        Path input = writeInput(tempDirectory);
+        Path model = Files.createFile(tempDirectory.resolve("model.bin"));
+        Path output = tempDirectory.resolve("out.xml");
+        String complete = document(tempDirectory, TAGGED, acceptedAddress("NN"));
+        // Cut off in the last entry, so that opening the output for the session would rewrite it.
+        String unfinished = complete.substring(0, complete.lastIndexOf("</crf:Sequence>"));
+        Files.writeString(output, unfinished);
+        terminal.script("");
+
+        // ACT //
+        int exitCode = ResolvedServicesTest.withoutTaggerLoaderService(
+                () -> crfRevisit(
+                        servicesBuilder(),
+                        "-i",
+                        input.toString(),
+                        "-o",
+                        output.toString(),
+                        "-m",
+                        model.toString()
+                )
+        );
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        assertEquals(
+                "crf revisit: a model was supplied (--model " + model
+                        + ") but no TaggerLoader service is available; the distribution bundles the mallet loader,"
+                        + " so this means it was stripped from the classpath — restore the mallet module (or another"
+                        + " TaggerLoader provider)" + System.lineSeparator(),
+                commandError.toString()
+        );
+        assertEquals(List.of(), standardErrorLines());
+        assertEquals(unfinished, Files.readString(output));
+    }
+
+    @Test
     void execute__modelLoadFailureReportsOneLine(@TempDir Path tempDirectory) throws IOException {
         // ARRANGE //
         Path input = writeInput(tempDirectory);
@@ -381,6 +419,28 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
         assertEquals(1, exitCode);
         assertEquals(
                 "crf revisit: model file does not exist or is not readable: " + model + System.lineSeparator(),
+                commandError.toString()
+        );
+    }
+
+    @Test
+    void execute__startupFailureReportsOneLine() {
+        // ACT //
+        int exitCode = crfRevisit(
+                servicesBuilder(),
+                "-i",
+                "in.xml",
+                "-o",
+                "out.xml",
+                "--tagger-loader",
+                "first\nsecond"
+        );
+
+        // ASSERT //
+        assertEquals(1, exitCode);
+        assertEquals(
+                "crf revisit: no CrfTaggerLoader named \"first second\" is on the classpath; available: mallet"
+                        + System.lineSeparator(),
                 commandError.toString()
         );
     }
