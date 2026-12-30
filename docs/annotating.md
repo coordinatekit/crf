@@ -156,8 +156,9 @@ Enter the number to select the correct tag or C to cancel.
 
 The edit screen lists every tag your tag provider defines. Type the number of the
 right one, `2` for `Determiner`, and you return to the sequence screen with token
-1 updated. A changed row also shows the confidence it had before, as
-`— (was —)`. `C` cancels and changes nothing.
+1 updated. While a token's tag differs from the one it started with, its row also
+shows the confidence of the starting tag, as `— (was —)`. `C` cancels and changes
+nothing.
 
 Work through the rest the same way. `U` undoes your last tag change if you pick
 the wrong one. `S` skips the whole line: it is written as a

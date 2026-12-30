@@ -23,9 +23,10 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.NUMBER_CO
 import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.TAG_COLUMN;
 
 /**
- * Lays out an {@link EditViewModel} into a JLine {@link AttributedStringBuilder}: the header, the
+ * Lays out an {@link EditViewModel} into a JLine {@link AttributedStringBuilder}: the header and
  * surface line, the token under edit, a table of candidate tags with their confidences, and the
- * selection prompt. All of the content it lays out is pre-derived on the view model.
+ * selection prompt. A blank line separates each of these parts. All of the content it lays out is
+ * pre-derived on the view model.
  */
 final class EditScreenRenderer {
     /**
