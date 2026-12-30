@@ -17,11 +17,15 @@ package org.coordinatekit.crf.cli;
 
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
+import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.excluded;
 import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.preprocessing.Segments;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
+import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,6 +64,39 @@ class RetokenizeCommandTest extends SessionCommandTestSupport {
         assertEquals(Files.readString(input), Files.readString(output));
         assertFalse(terminal.output().contains("Sequence 1 of 2"), "an aligned sequence is not presented");
         assertFalse(terminal.output().contains("Sequence 2 of 2"), "a skipped entry is not presented");
+    }
+
+    @Test
+    void execute__presentsSequencesThatTheRegisteredTokenizerSplitsDifferently(@TempDir Path tempDirectory)
+            throws IOException {
+        // ARRANGE //
+        // Whitespace splitting leaves the stored token whole, so only the registered tokenizer presents it.
+        Tokenizer hyphenTokenizer = text -> {
+            String[] parts = text.split("-", 2);
+            return new Tokenization(
+                    List.of(Segments.token(parts[0]), Segments.excluded("-"), Segments.token(parts[1]))
+            );
+        };
+        Path input = tempDirectory.resolve("in.xml");
+        Files.writeString(input, document(tempDirectory, List.of(misaligned("Winston-Salem"))));
+        Path output = tempDirectory.resolve("out.xml");
+        terminal.script("A\n");
+
+        // ACT //
+        int exitCode = runCommand(
+                servicesBuilder().tokenizer(hyphenTokenizer),
+                "-i",
+                input.toString(),
+                "-o",
+                output.toString()
+        );
+
+        // ASSERT //
+        assertEquals(0, exitCode);
+        TrainingEntry<String> retokenized = tagged(
+                TrainingSequence.ofSegments(List.of(token("NN", "Winston"), excluded("-"), token("NN", "Salem")))
+        );
+        assertEquals(document(tempDirectory, List.of(retokenized)), Files.readString(output));
     }
 
     @Override
