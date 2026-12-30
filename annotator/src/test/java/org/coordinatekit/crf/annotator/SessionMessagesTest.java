@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
@@ -153,7 +154,7 @@ class SessionMessagesTest {
     @Test
     void continuing() {
         // ACT //
-        String actual = SessionMessages.continuing(new SessionFiles.Counts(46, 5000));
+        String actual = SessionMessages.continuing(new SessionFiles.Counts(46, new BitSet(), 5000));
 
         // ASSERT //
         assertEquals("Continuing at sequence 47 of 5,000.", actual);
@@ -165,7 +166,7 @@ class SessionMessagesTest {
         Locale.setDefault(Locale.GERMANY);
 
         // ACT //
-        String actual = SessionMessages.continuing(new SessionFiles.Counts(1000, 5000));
+        String actual = SessionMessages.continuing(new SessionFiles.Counts(1000, new BitSet(), 5000));
 
         // ASSERT //
         assertEquals("Continuing at sequence 1.001 of 5.000.", actual);

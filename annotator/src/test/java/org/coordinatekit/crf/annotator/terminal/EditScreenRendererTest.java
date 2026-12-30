@@ -15,13 +15,16 @@
  */
 package org.coordinatekit.crf.annotator.terminal;
 
+import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStringBuilder;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EditScreenRendererTest {
@@ -47,6 +50,7 @@ class EditScreenRendererTest {
         // ARRANGE //
         EditViewModel viewModel = new EditViewModel(
                 "Sequence 1 of 1: the fox",
+                null,
                 "Token 1 of 2: the",
                 parameters.tagRows(),
                 "Enter the number to select the correct tag or C to cancel."
@@ -72,6 +76,39 @@ class EditScreenRendererTest {
         assertTrue(
                 output.contains("Enter the number to select the correct tag or C to cancel."),
                 "expected the selection prompt"
+        );
+    }
+
+    record SurfaceLineParameters(String name, @Nullable String surfaceLine, List<String> expectedLinesBelowHeader) {}
+
+    static Stream<SurfaceLineParameters> appendTo__surfaceLine() {
+        return Stream.of(
+                new SurfaceLineParameters("omitted_when_null", null, List.of("TOKEN LINE")),
+                new SurfaceLineParameters("printed_below_the_header", "$5", List.of("$5", "TOKEN LINE"))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void appendTo__surfaceLine(SurfaceLineParameters parameters) {
+        // ARRANGE //
+        EditViewModel viewModel = new EditViewModel(
+                "HEADER",
+                parameters.surfaceLine(),
+                "TOKEN LINE",
+                List.of(),
+                "PROMPT"
+        );
+
+        // ACT //
+        String output = render(viewModel);
+
+        // ASSERT //
+        List<String> lines = AttributedString.stripAnsi(output).lines().toList();
+        assertEquals("HEADER", lines.getFirst());
+        assertEquals(
+                parameters.expectedLinesBelowHeader(),
+                lines.subList(1, 1 + parameters.expectedLinesBelowHeader().size())
         );
     }
 

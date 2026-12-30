@@ -33,6 +33,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -83,17 +84,24 @@ class SessionFilesTest {
 
     static Stream<CheckParameters> check() {
         return Stream.of(
-                new CheckParameters("absent_output", "=a\n=b\n", null, new SessionFiles.Counts(0, 2), false),
-                new CheckParameters("empty_output", "=a\n=b\n", "", new SessionFiles.Counts(0, 2), false),
-                new CheckParameters("partial_output", "=a\n=b\n", "=a\n", new SessionFiles.Counts(1, 2), false),
+                new CheckParameters("absent_output", "=a\n=b\n", null, counts(0, 2), false),
+                new CheckParameters("empty_output", "=a\n=b\n", "", counts(0, 2), false),
+                new CheckParameters("partial_output", "=a\n=b\n", "=a\n", counts(1, 2), false),
                 new CheckParameters(
                         "complete_output_of_other_content",
                         "=a\n=b\n",
                         "=c\nNN=d\n",
-                        new SessionFiles.Counts(2, 2),
+                        counts(2, 2, 1),
                         true
                 ),
-                new CheckParameters("empty_input", "", null, new SessionFiles.Counts(0, 0), true)
+                new CheckParameters(
+                        "tagged_and_untagged_output",
+                        "=a\n=b\n=c\n=d\n=e\n",
+                        "NN=a\n=b\nVB=c\n=d\n",
+                        counts(4, 5, 0, 2),
+                        false
+                ),
+                new CheckParameters("empty_input", "", null, counts(0, 0), true)
         );
     }
 
@@ -121,7 +129,7 @@ class SessionFilesTest {
         SessionFiles.Counts actual = files.check();
 
         // ASSERT //
-        assertEquals(new SessionFiles.Counts(1, 1), actual);
+        assertEquals(counts(1, 1), actual);
     }
 
     @Test
@@ -282,14 +290,15 @@ class SessionFilesTest {
     void check__recoversOutputBeforeCounting(@TempDir Path directory) throws IOException {
         // ARRANGE //
         // The last line is cut short and still parses, so counting it first would count two entries.
-        SessionFiles<String> files = lineFiles(directory, "=a\n=b\n", "=a\nNN=b");
+        SessionFiles<String> files = lineFiles(directory, "=a\n=b\n", "NN=a\nNN=b");
 
         // ACT //
         SessionFiles.Counts actual = files.check();
 
         // ASSERT //
-        assertEquals(new SessionFiles.Counts(1, 2), actual);
-        assertEquals("=a\n", Files.readString(directory.resolve("output.lines")));
+        // The cut off entry is tagged, and only the complete one sets a bit.
+        assertEquals(counts(1, 2, 0), actual);
+        assertEquals("NN=a\n", Files.readString(directory.resolve("output.lines")));
     }
 
     @Test
@@ -324,6 +333,14 @@ class SessionFilesTest {
 
         // ASSERT //
         assertMessageContains(exception, "the input reader can read provenance", "the output format cannot write it");
+    }
+
+    private static SessionFiles.Counts counts(int settled, int total, int... taggedPositions) {
+        BitSet tagged = new BitSet();
+        for (int position : taggedPositions) {
+            tagged.set(position);
+        }
+        return new SessionFiles.Counts(settled, tagged, total);
     }
 
     private static FailingFiles failing(Path input, Path output, String expectedMessage) {

@@ -144,7 +144,7 @@ final class TrainingDataRewriter<T extends Comparable<T>> {
      * @throws java.io.UncheckedIOException if reading the file fails after it is opened
      */
     int count(Path input) throws IOException {
-        return countEntries(trainingDataReader, input);
+        return countEntries(trainingDataReader, input, (entry, position) -> {});
     }
 
     /**

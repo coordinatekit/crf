@@ -70,9 +70,9 @@ final class TaggingViewModels {
 
     /**
      * Builds the edit screen for the token at {@code position}: the terminal-free view model (header,
-     * the token under edit, and one row per candidate tag in canonical order) paired with the candidate
-     * tags in that same order. Building the display rows and the selectable tags in a single pass keeps
-     * them in lockstep, so the row a user picks indexes back to the right tag.
+     * surface line, the token under edit, and one row per candidate tag in canonical order) paired with
+     * the candidate tags in that same order. Building the display rows and the selectable tags in a
+     * single pass keeps them in lockstep, so the row a user picks indexes back to the right tag.
      *
      * @param sequence the sequence being annotated
      * @param position the zero-based index of the token under edit
@@ -102,7 +102,13 @@ final class TaggingViewModels {
             candidateTags.add(entry.getKey());
             number++;
         }
-        EditViewModel viewModel = new EditViewModel(sequenceHeaderLine(sequence), tokenLine, tagRows, EDIT_PROMPT);
+        EditViewModel viewModel = new EditViewModel(
+                sequenceHeaderLine(sequence),
+                surfaceLine(sequence),
+                tokenLine,
+                tagRows,
+                EDIT_PROMPT
+        );
         return new EditScreen<>(viewModel, candidateTags);
     }
 
@@ -208,22 +214,33 @@ final class TaggingViewModels {
     }
 
     /**
-     * Builds the header line shown above both screens: the sequence's position within the batch
-     * followed by its tokens joined with spaces.
+     * Builds the header line shown above both screens: the sequence's position within the batch,
+     * followed by the {@link AnnotatorSequence#progress() progress} counts, or by the tokens joined
+     * with spaces when the sequence carries no progress.
      *
      * @param sequence the sequence to describe
      * @param <T> the tag type
      * @return the header line
      */
     private static <T extends Comparable<T>> String sequenceHeaderLine(AnnotatorSequence<T> sequence) {
-        return "Sequence " + formatCount(sequence.sequenceNumber()) + " of " + formatCount(sequence.totalSequences())
-                + ": " + sequence.tokens().stream().map(AnnotatorToken::token).collect(Collectors.joining(" "));
+        String position = "Sequence " + formatCount(sequence.sequenceNumber()) + " of "
+                + formatCount(sequence.totalSequences());
+        return sequence.progress()
+                .map(
+                        progress -> position + " (" + formatCount(progress.accepted()) + " accepted, "
+                                + formatCount(progress.skipped()) + " skipped, " + formatCount(progress.left())
+                                + " left)"
+                )
+                .orElseGet(
+                        () -> position + ": "
+                                + sequence.tokens().stream().map(AnnotatorToken::token).collect(Collectors.joining(" "))
+                );
     }
 
     /**
-     * Builds the sequence-screen description: the header, one row per token, an optional feature
-     * section when {@code effectiveView} is not {@link FeatureView#NONE}, an optional total-likelihood
-     * line, and the footer prompt.
+     * Builds the sequence-screen description: the header, the surface line when the sequence carries
+     * progress, one row per token, an optional feature section when {@code effectiveView} is not
+     * {@link FeatureView#NONE}, an optional total-likelihood line, and the footer prompt.
      *
      * <p>
      * Each token's confidence reflects its {@link AnnotatorSequence#currentTags() current tag}, looked
@@ -300,6 +317,7 @@ final class TaggingViewModels {
 
         return new TaggingViewModel(
                 sequenceHeaderLine(sequence),
+                surfaceLine(sequence),
                 tokenRows,
                 featureRows,
                 totalLikelihoodText,
@@ -336,6 +354,20 @@ final class TaggingViewModels {
             return null;
         }
         return new TaggingViewModel.Suggestion(tagToString(tagProvider, top.getKey()), formatConfidence(topScore));
+    }
+
+    /**
+     * Returns the line shown below the header: the sequence's {@link AnnotatorSequence#surface()
+     * surface}, with each line break, tab, or other control character shown as one space. The pair
+     * {@code \r\n} is one line break.
+     *
+     * @param sequence the sequence to describe
+     * @param <T> the tag type
+     * @return the surface line, or {@code null} when the sequence carries no
+     *         {@link AnnotatorSequence#progress() progress} and the header holds its tokens
+     */
+    private static <T extends Comparable<T>> @Nullable String surfaceLine(AnnotatorSequence<T> sequence) {
+        return sequence.progress().isPresent() ? sequence.surface().replaceAll("\\R|\\p{Cc}", " ") : null;
     }
 
     /**

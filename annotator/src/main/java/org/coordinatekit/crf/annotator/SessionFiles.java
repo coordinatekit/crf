@@ -30,9 +30,11 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.ObjIntConsumer;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.countEntries;
@@ -56,9 +58,10 @@ final class SessionFiles<T extends Comparable<T>> {
      * How far the output has come through the input.
      *
      * @param settled the number of entries in the output
+     * @param tagged the zero-based positions of the output entries that have tags
      * @param total the number of entries in the input
      */
-    record Counts(int settled, int total) {
+    record Counts(int settled, BitSet tagged, int total) {
         /**
          * Returns whether the output holds every entry of the input.
          *
@@ -114,7 +117,8 @@ final class SessionFiles<T extends Comparable<T>> {
      * <p>
      * The checks that need no parsing come first: each file can be used as what it is, and the two are
      * different files. The input is counted next, so that an input that cannot be read leaves the
-     * output untouched. An output that a killed run left unfinished is then recovered and counted.
+     * output untouched. An output that a killed run left unfinished is then recovered and counted,
+     * noting which of its entries have tags.
      *
      * @return the counts
      * @throws SessionFileException if the input does not exist, is a directory, is not a regular file,
@@ -137,12 +141,18 @@ final class SessionFiles<T extends Comparable<T>> {
             );
         }
         // The input comes first, so that an input that cannot be read leaves the output as it was.
-        int total = count(inputReader, input, "input");
+        int total = count(inputReader, input, "input", (entry, position) -> {});
         int settled = 0;
+        BitSet tagged = new BitSet();
         if (!isOutputAbsentOrEmpty()) {
             // Before counting, or a partly written entry that still parses would count as settled.
             outputAppender.recover(output);
-            settled = count(outputReader, output, "output");
+            settled = count(
+                    outputReader,
+                    output,
+                    "output",
+                    (entry, position) -> tagged.set(position, entry.sequence().isPresent())
+            );
         }
         if (settled > total) {
             throw new SessionFileException(
@@ -156,7 +166,7 @@ final class SessionFiles<T extends Comparable<T>> {
                     )
             );
         }
-        Counts counts = new Counts(settled, total);
+        Counts counts = new Counts(settled, tagged, total);
         // A complete output is only read, so it may be read-only.
         if (!counts.complete() && Files.exists(output) && !Files.isWritable(output)) {
             throw new SessionFileException(String.format("The output %s cannot be written.", output));
@@ -165,9 +175,10 @@ final class SessionFiles<T extends Comparable<T>> {
     }
 
     /** Counts the entries of a file, and names the file when its content is at fault. */
-    private int count(TrainingDataReader<T> reader, Path path, String role) throws IOException {
+    private int count(TrainingDataReader<T> reader, Path path, String role, ObjIntConsumer<TrainingEntry<T>> action)
+            throws IOException {
         try {
-            return countEntries(reader, path);
+            return countEntries(reader, path, action);
         } catch (RuntimeException exception) {
             if (!(exception instanceof CrfInputException)) {
                 throw exception;

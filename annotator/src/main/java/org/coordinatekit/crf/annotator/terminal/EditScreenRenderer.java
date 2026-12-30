@@ -24,8 +24,9 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.TAG_COLUM
 
 /**
  * Lays out an {@link EditViewModel} into a JLine {@link AttributedStringBuilder}: the header, the
- * token under edit, a table of candidate tags with their confidences, and the selection prompt. All
- * of the content it lays out is pre-derived on the view model.
+ * surface line when there is one, the token under edit, a table of candidate tags with their
+ * confidences, and the selection prompt. All of the content it lays out is pre-derived on the view
+ * model.
  */
 final class EditScreenRenderer {
     /**
@@ -37,6 +38,11 @@ final class EditScreenRenderer {
     void appendTo(AttributedStringBuilder builder, EditViewModel viewModel) {
         builder.append(viewModel.headerLine());
         builder.append(System.lineSeparator());
+        String surfaceLine = viewModel.surfaceLine();
+        if (surfaceLine != null) {
+            builder.append(surfaceLine);
+            builder.append(System.lineSeparator());
+        }
         builder.append(viewModel.tokenLine());
         builder.append(System.lineSeparator());
 
