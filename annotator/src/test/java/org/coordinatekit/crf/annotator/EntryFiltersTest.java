@@ -74,7 +74,7 @@ class EntryFiltersTest {
                 new DoubtfulExceptionParameters(
                         "null_tagger",
                         () -> EntryFilters.<String>doubtful(null, 0.80),
-                        IllegalArgumentException.class,
+                        NullPointerException.class,
                         "tagger must not be null"
                 ),
                 new DoubtfulExceptionParameters(

@@ -17,9 +17,9 @@ package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.quote;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.quoteToken;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.tokensOf;
 
 import org.coordinatekit.crf.core.CrfConfigurationException;
-import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.jspecify.annotations.NullMarked;
@@ -66,7 +66,7 @@ public final class TokenMismatchException extends RuntimeException implements Cr
 
     // Names only the first difference, which keeps the message short however many tokens differ.
     private static String message(TrainingSequence<?> stored, List<String> taggerTokens) {
-        List<String> storedTokens = stored.stream().map(PositionedToken::token).toList();
+        List<String> storedTokens = tokensOf(stored);
         int index = Arrays.mismatch(storedTokens.toArray(), taggerTokens.toArray());
         String advice = isUnspaced(stored)
                 ? "The stored sequence has no text between its tokens. Check that the file kept its spacing, then"

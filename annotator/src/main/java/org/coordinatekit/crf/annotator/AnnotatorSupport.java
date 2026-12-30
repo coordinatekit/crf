@@ -243,6 +243,16 @@ final class AnnotatorSupport {
     }
 
     /**
+     * Returns the token at each position of a sequence, in order.
+     *
+     * @param sequence the sequence whose tokens to list
+     * @return the tokens, one per position
+     */
+    static List<String> tokensOf(Sequence<? extends PositionedToken> sequence) {
+        return sequence.stream().map(PositionedToken::token).toList();
+    }
+
+    /**
      * Assembles the ordered training segments for an accepted sequence by mapping each tokenizer
      * segment in document order: excluded runs pass through untagged, and each token segment is paired
      * with the user-chosen tag at the matching token index. The mapping is surface-preserving, so a

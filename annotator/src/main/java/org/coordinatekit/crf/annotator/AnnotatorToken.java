@@ -105,8 +105,8 @@ public final class AnnotatorToken<T extends Comparable<T>> {
 
     /**
      * Returns the key display features for this token, produced by the display feature extractor
-     * configured on the annotator. Empty when no display feature extractor is configured. These
-     * features are presentational only — they have no effect on tagging or training output.
+     * configured on the session. Empty when no display feature extractor is configured. These features
+     * are presentational only: they have no effect on tagging or training output.
      *
      * @return the key display features, empty when unconfigured
      */

@@ -58,6 +58,7 @@ import static org.coordinatekit.crf.annotator.AnnotatorSupport.extractDisplayFea
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.oneLineMessage;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.requireTags;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.resolveVerboseFeatures;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.tokensOf;
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.toSegments;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
 import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
@@ -542,6 +543,8 @@ public final class AnnotationSession<T extends Comparable<T>> {
      * @throws IllegalArgumentException if the tagging interface changes the tag of a position past the
      *         last token, or to a tag that the tag provider does not define
      * @throws TokenizerMismatchException if the tagger and the tokenizer split an entry differently
+     * @throws TokenMismatchException if the rule is {@link EntryFilters#doubtful} and the tagger splits
+     *         a stored sequence into other tokens
      * @throws IOException if either file cannot be read, or the output cannot be written
      * @throws InvalidTrainingDataException if either file is malformed, an entry holds text that the
      *         output format cannot store, or an input entry has a stored tag that the tag provider does
@@ -590,10 +593,6 @@ public final class AnnotationSession<T extends Comparable<T>> {
             }
         }
         return new Selection(selected, failures);
-    }
-
-    private static List<String> tokensOf(Sequence<? extends PositionedToken> sequence) {
-        return sequence.stream().map(PositionedToken::token).toList();
     }
 
     /**

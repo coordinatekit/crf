@@ -15,7 +15,8 @@
  */
 package org.coordinatekit.crf.annotator;
 
-import org.coordinatekit.crf.core.PositionedToken;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.tokensOf;
+
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
@@ -91,7 +92,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             this.scoreMaps = scoreMaps;
             this.taggedTokenization = taggedTokenization;
             this.tokenization = tokenization;
-            this.tokens = tokenization.sequence().stream().map(PositionedToken::token).toList();
+            this.tokens = tokensOf(tokenization.sequence());
         }
 
         /**

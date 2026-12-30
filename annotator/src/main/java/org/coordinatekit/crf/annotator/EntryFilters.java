@@ -15,12 +15,12 @@
  */
 package org.coordinatekit.crf.annotator;
 
-import org.coordinatekit.crf.core.PositionedToken;
+import static org.coordinatekit.crf.annotator.AnnotatorSupport.tokensOf;
+
 import org.coordinatekit.crf.core.Sequence;
 import org.coordinatekit.crf.core.align.AlignmentStrategy;
 import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
-import org.coordinatekit.crf.core.preprocessing.TrainingPositionedToken;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.tag.CrfTagger;
 import org.coordinatekit.crf.core.tag.TagScore;
@@ -85,16 +85,15 @@ public final class EntryFilters {
      * @param threshold the score below which a stored tag is doubtful, in {@code [0.0, 1.0]}
      * @param <T> the tag type
      * @return the rule
-     * @throws IllegalArgumentException if {@code tagger} is {@code null}, or {@code threshold} is
-     *         {@code NaN} or outside {@code [0.0, 1.0]}
+     * @throws IllegalArgumentException if {@code threshold} is {@code NaN} or outside
+     *         {@code [0.0, 1.0]}
+     * @throws NullPointerException if {@code tagger} is {@code null}
      */
     public static <T extends Comparable<T>> Predicate<TrainingEntry<T>> doubtful(
             CrfTagger<T> tagger,
             double threshold
     ) {
-        if (tagger == null) {
-            throw new IllegalArgumentException("tagger must not be null");
-        }
+        Objects.requireNonNull(tagger, "tagger must not be null");
         if (Double.isNaN(threshold) || threshold < 0.0 || threshold > 1.0) {
             throw new IllegalArgumentException("threshold must be in [0.0, 1.0], got: " + threshold);
         }
@@ -107,8 +106,8 @@ public final class EntryFilters {
             double threshold
     ) {
         Sequence<TaggedPositionedToken<T>> tagged = tagger.tag(sequence.surface()).taggedSequence();
-        List<String> taggerTokens = tagged.stream().map(PositionedToken::token).toList();
-        if (!taggerTokens.equals(sequence.stream().map(TrainingPositionedToken::token).toList())) {
+        List<String> taggerTokens = tokensOf(tagged);
+        if (!taggerTokens.equals(tokensOf(sequence))) {
             throw new TokenMismatchException(sequence, taggerTokens);
         }
         for (int position = 0; position < sequence.size(); position++) {
@@ -157,12 +156,8 @@ public final class EntryFilters {
         Objects.requireNonNull(tokenizer, "tokenizer must not be null");
         Objects.requireNonNull(strategy, "strategy must not be null");
         return entry -> entry.sequence().map(sequence -> {
-            List<String> storedTokens = sequence.stream().map(TrainingPositionedToken::token).toList();
-            List<String> newTokens = tokenizer.tokenize(entry.surface())
-                    .sequence()
-                    .stream()
-                    .map(PositionedToken::token)
-                    .toList();
+            List<String> storedTokens = tokensOf(sequence);
+            List<String> newTokens = tokensOf(tokenizer.tokenize(entry.surface()).sequence());
             return !strategy.compare(storedTokens, newTokens).aligned();
         }).orElse(false);
     }
