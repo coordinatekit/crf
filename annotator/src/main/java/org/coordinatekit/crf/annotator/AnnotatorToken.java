@@ -64,7 +64,7 @@ public final class AnnotatorToken<T extends Comparable<T>> {
     }
 
     /**
-     * Returns the map from tag to score for the edit screen, in canonical iteration order: tags with a
+     * Returns the map from tag to score for the tag screen, in canonical iteration order: tags with a
      * non-null score first (sorted by score descending), then tags with a {@code null} score, with the
      * natural tag order breaking ties.
      *

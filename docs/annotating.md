@@ -140,6 +140,7 @@ Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
 A cat sat on the mat
 
 Token 1 of 6: A
+Current tag: Unknown
 
 ##  Tag          Confidence
 --  -----------  ----------
@@ -150,15 +151,42 @@ Token 1 of 6: A
 5   Unknown      —
 6   Verb         —
 
-Enter the number to select the correct tag or C to cancel.
+# select tag   text find tag   Ctrl-C cancel
 >
 ```
 
-The edit screen lists every tag your tag provider defines. Type the number of the
-right one, `2` for `Determiner`, and you return to the sequence screen with token
-1 updated. While a token's tag differs from the one it started with, its row also
-shows the confidence of the starting tag, as `— (was —)`. `C` cancels and changes
-nothing.
+The tag screen names the token's current tag and lists every tag your tag
+provider defines. Type the number of the right one, `2` for `Determiner`, and you
+return to the sequence screen with token 1 updated. While a token's tag differs
+from the one it started with, its row also shows the confidence of the starting
+tag, as `— (was —)`.
+
+You can also find a tag by name, which saves reading through a long list. Type
+any part of the name, in upper or lower case. Text that matches a single tag
+selects it at once, so `det` chooses `Determiner`, and so does a tag's full name,
+even when other names contain it. Text that matches several tags lists only
+those, under the numbers they have in the full list. Typing `er` changes the
+lower part of the screen to:
+
+```
+Token 1 of 6: A
+Current tag: Unknown
+Tags matching "er"
+
+##  Tag         Confidence
+--  ----------  ----------
+2   Determiner  —
+6   Verb        —
+
+# select tag   text find tag   Enter show all   Ctrl-C cancel
+>
+```
+
+Type one of the listed numbers, or different text, which searches all the tags
+again. Press enter on its own to return to the full list. Text that matches no
+tag also shows the full list, under a line such as `No tags match "xyz"`, and a
+number that is not on the screen does nothing. Ctrl-C returns to the sequence
+screen and changes nothing.
 
 Work through the rest the same way. `U` undoes your last tag change if you pick
 the wrong one. `S` skips the whole line: it is written as a

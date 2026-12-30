@@ -155,10 +155,14 @@ The sequence screen accepts a single key plus `<enter>`:
 When the text arrived with stored tags, as in a `retokenize` or `review` run,
 skipping drops them from the output. They remain only in the input.
 
-The edit screen accepts:
+The tag screen, which `<number>` opens, names the token's current tag and
+accepts:
 
-- `<number>` — select that tag.
-- `C` — cancel and return to the sequence screen.
+- `<number>` plus `<enter>` — select the tag listed under that number.
+- Text plus `<enter>` — find a tag by name, ignoring case. A full name, or text
+  that matches one tag, selects it. Text that matches several lists only those.
+- `<enter>` — list every tag again.
+- Ctrl-C — cancel and return to the sequence screen.
 
 ## Resume behavior
 

@@ -16,19 +16,21 @@
 package org.coordinatekit.crf.annotator.terminal;
 
 /**
- * Key lines of the sequence screen asserted across the terminal tagging tests.
+ * Key lines of the sequence and tag screens asserted across the terminal tagging tests.
  *
  * <p>
  * Each feature constant is named for the feature availability and the feature view it is rendered
- * with.
+ * with. The tag screen's key line differs only while its list is filtered.
  */
 final class KeyLines {
     static final String ACTION_KEY_LINE = "A accept   # change tag   S skip   U undo   X exit";
     static final String BOTH_ALL_VIEW = "F show key features   FA hide features";
     static final String BOTH_KEY_VIEW = "F hide features   FA show all features";
     static final String BOTH_NONE_VIEW = "F show key features   FA show all features";
+    static final String FILTERED_TAG_KEY_LINE = "# select tag   text find tag   Enter show all   Ctrl-C cancel";
     static final String KEY_ONLY_KEY_VIEW = "F hide features";
     static final String KEY_ONLY_NONE_VIEW = "F show key features";
+    static final String TAG_KEY_LINE = "# select tag   text find tag   Ctrl-C cancel";
     static final String VERBOSE_ONLY_ALL_VIEW = "FA hide features";
     static final String VERBOSE_ONLY_NONE_VIEW = "FA show all features";
 

@@ -41,13 +41,18 @@ final class TerminalScreen {
     private final Terminal terminal;
 
     /**
-     * Creates a screen over {@code terminal}, building a {@link LineReader} with history disabled.
+     * Creates a screen over {@code terminal}, building a {@link LineReader} with history and event
+     * expansion disabled, so that a line is read as it was typed.
      *
      * @param terminal the terminal to read from and write to, must not be null
      */
     TerminalScreen(Terminal terminal) {
         this.terminal = Objects.requireNonNull(terminal, "terminal must not be null");
-        this.lineReader = LineReaderBuilder.builder().terminal(terminal).variable(LineReader.HISTORY_SIZE, 0).build();
+        this.lineReader = LineReaderBuilder.builder()
+                .terminal(terminal)
+                .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
+                .variable(LineReader.HISTORY_SIZE, 0)
+                .build();
     }
 
     /**
@@ -66,18 +71,6 @@ final class TerminalScreen {
     }
 
     /**
-     * Renders the edit screen described by {@code viewModel} using {@code renderer}.
-     *
-     * @param renderer the edit-screen renderer
-     * @param viewModel the screen description to render
-     */
-    void render(EditScreenRenderer renderer, EditViewModel viewModel) {
-        AttributedStringBuilder builder = new AttributedStringBuilder();
-        renderer.appendTo(builder, viewModel);
-        write(builder);
-    }
-
-    /**
      * Renders the sequence screen described by {@code viewModel} using {@code renderer}, wrapping the
      * feature column to the terminal's current width.
      *
@@ -87,6 +80,18 @@ final class TerminalScreen {
     void render(SequenceScreenRenderer renderer, TaggingViewModel viewModel) {
         AttributedStringBuilder builder = new AttributedStringBuilder();
         renderer.appendTo(builder, viewModel, terminal.getSize().getColumns());
+        write(builder);
+    }
+
+    /**
+     * Renders the tag screen described by {@code viewModel} using {@code renderer}.
+     *
+     * @param renderer the tag screen renderer
+     * @param viewModel the screen description to render
+     */
+    void render(TagScreenRenderer renderer, TagScreenViewModel viewModel) {
+        AttributedStringBuilder builder = new AttributedStringBuilder();
+        renderer.appendTo(builder, viewModel);
         write(builder);
     }
 
