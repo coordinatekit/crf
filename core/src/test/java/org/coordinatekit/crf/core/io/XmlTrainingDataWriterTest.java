@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -192,7 +193,17 @@ class XmlTrainingDataWriterTest {
                         """, "expected it to end with </crf:Collection>"),
                 new AppendingWriterExceptionParameters("selfClosingRoot", """
                         <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data"/>
-                        """, "expected it to end with </crf:Collection>")
+                        """, "expected it to end with </crf:Collection>"),
+                new AppendingWriterExceptionParameters(
+                        "commentAfterRootCloseTag",
+                        VALID_EMPTY_COLLECTION + "<!-- reviewed by Ann -->\n",
+                        "expected it to end with </crf:Collection>"
+                ),
+                new AppendingWriterExceptionParameters(
+                        "closeTagInCommentAfterRootCloseTag",
+                        VALID_EMPTY_COLLECTION + "<!-- ends with </crf:Collection> -->\n",
+                        "expected it to end with </crf:Collection>"
+                )
         );
     }
 
@@ -265,6 +276,15 @@ class XmlTrainingDataWriterTest {
                 <?xml version="1.0" encoding="UTF-8"?>
                 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
                     <crf:Sequence><Adjective>Brown</Adjective><Noun>Fox</Noun></crf:Sequence>
+                """)), new AppendHappyPathParameters("noXmlDeclaration", file -> Files.writeString(file, """
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                    <crf:Sequence><Adjective>Brown</Adjective><Noun>Fox</Noun></crf:Sequence>
+                </crf:Collection>
+                """)), new AppendHappyPathParameters("lowerCaseEncodingName", file -> Files.writeString(file, """
+                <?xml version="1.0" encoding="utf-8"?>
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                    <crf:Sequence><Adjective>Brown</Adjective><Noun>Fox</Noun></crf:Sequence>
+                </crf:Collection>
                 """)));
     }
 
@@ -301,6 +321,64 @@ class XmlTrainingDataWriterTest {
         try (var sequences = DATA.readSequences(file)) {
             assertTrue(sequences.findAny().isEmpty());
         }
+    }
+
+    record OtherEncodingParameters(String name, String prolog, Charset charset, String expectedEncoding) {}
+
+    static Stream<OtherEncodingParameters> appendingWriter__otherEncoding() {
+        return Stream.of(
+                new OtherEncodingParameters(
+                        "latin_1",
+                        "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n",
+                        StandardCharsets.ISO_8859_1,
+                        "ISO-8859-1"
+                ),
+                new OtherEncodingParameters(
+                        "ascii",
+                        "<?xml version=\"1.0\" encoding=\"US-ASCII\"?>\n",
+                        StandardCharsets.US_ASCII,
+                        "US-ASCII"
+                ),
+                new OtherEncodingParameters(
+                        "declared_utf_16",
+                        "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n",
+                        StandardCharsets.UTF_16,
+                        "UTF-16"
+                ),
+                new OtherEncodingParameters(
+                        "byte_order_mark_without_declaration",
+                        "\uFEFF",
+                        StandardCharsets.UTF_16LE,
+                        "UTF-16LE"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void appendingWriter__otherEncoding(OtherEncodingParameters parameters) throws IOException {
+        // ARRANGE //
+        Path file = temporaryDirectory.resolve("training.xml");
+        String document = parameters.prolog() + """
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                </crf:Collection>
+                """;
+        Files.writeString(file, document, parameters.charset());
+        byte[] original = Files.readAllBytes(file);
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> DATA.appendingWriter(file).close()
+        );
+
+        // ASSERT //
+        assertEquals(
+                "Cannot append to '" + file + "': it is encoded in " + parameters.expectedEncoding()
+                        + ", and entries are written in UTF-8.",
+                exception.getMessage()
+        );
+        assertArrayEquals(original, Files.readAllBytes(file), "File should be unchanged after rejection");
     }
 
     @Test

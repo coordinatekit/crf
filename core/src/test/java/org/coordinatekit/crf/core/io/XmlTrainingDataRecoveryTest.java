@@ -215,6 +215,70 @@ class XmlTrainingDataRecoveryTest {
         }
     }
 
+    record RecoverContentParameters(String name, String existingContent, String expectedContent) {
+        // The default would put the whole content, NUL bytes included, into the test's name.
+        @Override
+        public String toString() {
+            return name;
+        }
+    }
+
+    static Stream<RecoverContentParameters> recover__content() {
+        String open = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                """;
+        String close = "</crf:Collection>\n";
+        String entry = "    <crf:Sequence><Noun>Fox</Noun></crf:Sequence>\n";
+        String handFormatted = """
+                <?xml version="1.0"?>
+                <!-- Tagged by hand. -->
+                <crf:Collection
+                        xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
+                \t<!-- first batch -->
+                \t<crf:Sequence>
+                \t\t<Noun>Fox</Noun>
+                \t</crf:Sequence>
+
+                \t<crf:SkippedSequence/>
+                </crf:Collection>""";
+        // Longer than a chunk on both sides of the cut.
+        String manyEntries = open + entry.repeat(400);
+        return Stream.of(
+                new RecoverContentParameters("complete_hand_formatted_file", handFormatted, handFormatted),
+                new RecoverContentParameters(
+                        "nul_bytes_after_whole_entry",
+                        open + entry + "\0".repeat(16),
+                        open + entry + close
+                ),
+                new RecoverContentParameters("nul_bytes_after_root_tag", open + "\0".repeat(16), open + close),
+                new RecoverContentParameters(
+                        "nul_bytes_after_partly_written_first_entry",
+                        open + "    <crf:Se" + "\0".repeat(16),
+                        open + close
+                ),
+                new RecoverContentParameters(
+                        "longer_than_one_chunk",
+                        manyEntries + "    <crf:Sequence><Noun>" + "x".repeat(10_000),
+                        manyEntries + close
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void recover__content(RecoverContentParameters parameters) throws IOException {
+        // ARRANGE //
+        Path file = temporaryDirectory.resolve("training.xml");
+        Files.writeString(file, parameters.existingContent());
+
+        // ACT //
+        DATA.recover(file);
+
+        // ASSERT //
+        assertEquals(parameters.expectedContent(), Files.readString(file));
+    }
+
     @MethodSource("appendingWriter__cutAtEveryOffset")
     @ParameterizedTest
     void recover__cutAtEveryOffset(CutAtEveryOffsetParameters parameters) throws IOException {
@@ -281,6 +345,22 @@ class XmlTrainingDataRecoveryTest {
                         <crf:Sequence><Noun>Fox</Noun></crf:Sequence>
                         <crf:SkippedSequence/>
                         <crf:Sequence><Noun>Do""", "malformed XML on line 5."),
+                new RecoverExceptionParameters("whole_self_closing_entry_without_root_close_tag", open + """
+                            <crf:Sequence><Noun>Fox</Noun></crf:Sequence>
+                            <crf:SkippedSequence/>
+                        """, "malformed XML on line 5."),
+                new RecoverExceptionParameters("cut_header_after_comment", open + """
+                        <!-- by hand -->
+                        <crf:Provenance>
+                            <crf:Notes>Tag""", "malformed XML on line 5."),
+                new RecoverExceptionParameters("cut_header_under_another_prefix", open + """
+                        <c:Provenance xmlns:c="https://coordinatekit.org/schema/crf/training-data">
+                            <c:Notes>Tag""", "malformed XML on line 4."),
+                new RecoverExceptionParameters(
+                        "element_that_only_begins_like_an_entry",
+                        open + "    <crf:Source><crf:Na",
+                        "malformed XML on line 3."
+                ),
                 new RecoverExceptionParameters("hand_written_root_without_whole_entry", """
                         <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
                             <crf:Sequence><Noun>Fo""", "malformed XML on line 2."),

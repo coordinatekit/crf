@@ -25,7 +25,9 @@
  * them.
  * <li>{@link org.coordinatekit.crf.core.io.TrainingDataStreamer} writes a fresh document to a
  * stream, and {@link org.coordinatekit.crf.core.io.TrainingDataAppender} appends entries to a file.
- * Both hand out a {@link org.coordinatekit.crf.core.io.TrainingEntryWriter}.
+ * Both hand out a {@link org.coordinatekit.crf.core.io.TrainingEntryWriter}. The appender also
+ * recovers a file that an interrupted run left unfinished, which has to happen before the file is
+ * read.
  * <li>{@link org.coordinatekit.crf.core.io.TrainingDataProvenanceReader} and
  * {@link org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter} read and record where a
  * document's data came from. Support is optional per format, and a format that cannot record

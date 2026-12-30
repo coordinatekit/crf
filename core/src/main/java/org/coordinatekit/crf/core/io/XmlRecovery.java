@@ -172,8 +172,10 @@ final class XmlRecovery {
      * Locates where the root's opening tag ends in a file that holds no whole entry or header.
      *
      * <p>
-     * The tag is found only as {@link XmlTrainingData} writes it. Cutting a file there must not drop a
-     * header, so a file whose next content could be the start of one is treated as having no such tag.
+     * The tag is found only as {@link XmlTrainingData} writes it. Cutting a file there must lose
+     * nothing but a partly written entry, so the tag counts only when what follows it, after whitespace
+     * and NUL bytes, is nothing or the start of an entry. Anything else, such as a comment or a header
+     * under another prefix, leaves the file with no such tag.
      *
      * @param channel a readable channel on the file, left open with its position moved
      * @return the byte offset just past the root's opening tag, or {@code -1} if the file cannot be cut
@@ -183,24 +185,49 @@ final class XmlRecovery {
     private long findEndOfRootTag(FileChannel channel) throws IOException {
         // openDocumentBytes ends with a newline, which a killed run may not have written.
         byte[] rootTag = Arrays.copyOf(openDocumentBytes, openDocumentBytes.length - 1);
-        byte[] header = ("<crf:" + PROVENANCE_ELEMENT_NAME).getBytes(StandardCharsets.UTF_8);
         channel.position(0);
         // Not closed, because closing the stream would close the channel.
         InputStream input = new BufferedInputStream(Channels.newInputStream(channel));
         if (!Arrays.equals(input.readNBytes(rootTag.length), rootTag)) {
             return -1;
         }
+        // A power loss can leave NUL bytes where written text should be.
+        int next;
+        do {
+            input.mark(1);
+            next = input.read();
+        } while (next == 0 || isXmlWhitespace(next));
+        input.reset();
+        int longestStartLength = ("<crf:" + SKIPPED_SEQUENCE_ELEMENT_NAME).length();
+        String rest = new String(input.readNBytes(longestStartLength), StandardCharsets.UTF_8);
+        int nul = rest.indexOf('\0');
+        String written = nul < 0 ? rest : rest.substring(0, nul);
+        boolean safeToCut = written.isEmpty() || startsEntry(written, SEQUENCE_ELEMENT_NAME)
+                || startsEntry(written, SKIPPED_SEQUENCE_ELEMENT_NAME);
+        return safeToCut ? rootTag.length : -1;
+    }
+
+    /**
+     * Locates the root close tag that ends a file, which only whitespace may follow.
+     *
+     * @param channel a readable channel on the file, left open with its position moved
+     * @return the byte offset where the close tag begins, or {@code -1} if the file does not end with
+     *         it
+     * @throws IOException if reading from the channel fails
+     */
+    long findFinalRootCloseTag(FileChannel channel) throws IOException {
+        long offset = findRootCloseTag(channel);
+        if (offset < 0) {
+            return -1;
+        }
+        channel.position(offset + closeTagNeedle.length);
+        // Not closed, because closing the stream would close the channel.
+        InputStream input = new BufferedInputStream(Channels.newInputStream(channel));
         int next = input.read();
-        while (next == ' ' || next == '\t' || next == '\r' || next == '\n') {
+        while (isXmlWhitespace(next)) {
             next = input.read();
         }
-        int matched = 0;
-        while (matched < header.length && next == header[matched]) {
-            matched++;
-            next = input.read();
-        }
-        boolean startsHeader = matched > 0 && (matched == header.length || next < 0);
-        return startsHeader ? -1 : rootTag.length;
+        return next < 0 ? offset : -1;
     }
 
     /**
@@ -296,13 +323,17 @@ final class XmlRecovery {
      * @return the byte offset where the close tag begins, or {@code -1} if there is none
      * @throws IOException if reading from the channel fails
      */
-    long findRootCloseTag(FileChannel channel) throws IOException {
+    private long findRootCloseTag(FileChannel channel) throws IOException {
         return findLastOffset(channel, closeTagNeedle, channel.size());
     }
 
     private static boolean holdsSecondEntryStart(FileChannel channel, long from) throws IOException {
         long last = findLastEntryStart(channel, channel.size());
         return last >= from && findLastEntryStart(channel, last) >= from;
+    }
+
+    private static boolean isXmlWhitespace(int character) {
+        return character == ' ' || character == '\t' || character == '\r' || character == '\n';
     }
 
     /**
@@ -358,6 +389,27 @@ final class XmlRecovery {
     }
 
     /**
+     * Refuses a file in an encoding other than the one entries are written in.
+     *
+     * @param path the file being checked, used in the error message
+     * @param reader a reader positioned at the start of the file
+     * @throws InvalidTrainingDataException if the declared or detected encoding is not UTF-8
+     */
+    private static void requireUtf8(Path path, XMLStreamReader reader) {
+        String utf8 = StandardCharsets.UTF_8.name();
+        @Nullable
+        String declared = reader.getCharacterEncodingScheme();
+        @Nullable
+        String encoding = declared == null || utf8.equalsIgnoreCase(declared) ? reader.getEncoding() : declared;
+        if (encoding != null && !utf8.equalsIgnoreCase(encoding)) {
+            throw new InvalidTrainingDataException(
+                    "Cannot append to '" + path + "': it is encoded in " + encoding
+                            + ", and entries are written in UTF-8."
+            );
+        }
+    }
+
+    /**
      * Reads a whole document, counting its entries, to find out whether it is complete.
      *
      * @param input the document
@@ -397,8 +449,17 @@ final class XmlRecovery {
     }
 
     /**
-     * Validates that the file's first start element matches the configured root local name in the CRF
-     * schema namespace.
+     * Whether text is the opening tag of an entry with anything after it, or a part of that tag too
+     * long to be the start of anything but an entry.
+     */
+    private static boolean startsEntry(String text, String elementName) {
+        String openingTag = "<crf:" + elementName;
+        return text.startsWith(openingTag) || (text.length() > "<crf:".length() && openingTag.startsWith(text));
+    }
+
+    /**
+     * Validates that the file is encoded in UTF-8 and that its first start element matches the
+     * configured root local name in the CRF schema namespace.
      *
      * <p>
      * Content past the first start element is not inspected, so a file whose tail is missing or
@@ -410,9 +471,9 @@ final class XmlRecovery {
      *
      * @param path the file path to validate, also used in error messages
      * @throws IOException if the file cannot be read
-     * @throws InvalidTrainingDataException if the file is malformed before reaching a start element,
-     *         carries a DOCTYPE declaration, contains no start element, or has an unexpected root
-     *         element
+     * @throws InvalidTrainingDataException if the file is malformed before reaching a start element, is
+     *         not encoded in UTF-8, carries a DOCTYPE declaration, contains no start element, or has an
+     *         unexpected root element
      */
     private void validateAppendable(Path path) throws IOException {
         XMLInputFactory factory = newHardenedInputFactory();
@@ -424,6 +485,7 @@ final class XmlRecovery {
                 throw appendFailure(path, e);
             }
             try {
+                requireUtf8(path, reader);
                 while (reader.hasNext()) {
                     int event = reader.next();
                     if (event == XMLStreamConstants.DTD) {

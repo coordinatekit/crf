@@ -74,6 +74,11 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      * file damaged anywhere else is rejected and is not changed.
      *
      * <p>
+     * Call this before reading a file that is going to be continued, and read the recovered file.
+     * Otherwise a partly written entry that still parses is read, and then dropped when the file is
+     * appended to.
+     *
+     * <p>
      * An empty method body is correct only for a format that can never leave a partial entry. A format
      * with one entry per line is not one: a last line cut in the middle of a token can still parse, and
      * would count as a finished entry.
@@ -81,7 +86,7 @@ public interface TrainingDataAppender<T extends Comparable<T>> {
      * @param output the path of the training data file to recover
      * @throws IOException if the file cannot be read or rewritten
      * @throws InvalidTrainingDataException if the file is damaged somewhere other than its unfinished
-     *         end
+     *         end, or is one the implementation cannot append to
      */
     void recover(Path output) throws IOException;
 }

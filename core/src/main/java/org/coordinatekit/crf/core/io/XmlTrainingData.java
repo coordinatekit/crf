@@ -71,6 +71,7 @@ import java.util.stream.StreamSupport;
  * <li>Writing training entries to output streams or files, with optional append to existing
  * files</li>
  * <li>Reading and writing the optional provenance header of a training data file</li>
+ * <li>Recovering a training data file that an interrupted session left unfinished</li>
  * <li>Generating XSD schemas that define valid tag elements</li>
  * <li>Validating documents against the fixed structural grammar and the generated tag
  * vocabulary</li>
@@ -779,10 +780,12 @@ public class XmlTrainingData<T extends Comparable<T>>
      * If the file is missing or empty, a fresh document with the configured root element is written. An
      * existing file is first {@link #recover(Path) recovered}, which checks that its root is the
      * configured {@link XmlTrainingDataConfiguration#rootElementName() root local name} in the CRF
-     * schema namespace and drops a partly written last entry. The root close tag is then dropped so
-     * subsequent writes append in the right position. An {@link InvalidTrainingDataException} is thrown
-     * without modifying the file if it cannot be recovered, or if it does not end with that close tag,
-     * as when the root is written with a default namespace or closes itself.
+     * schema namespace and its encoding is UTF-8, and drops a partly written last entry. The root close
+     * tag is then dropped so subsequent writes append in the right position. An
+     * {@link InvalidTrainingDataException} is thrown without modifying the file if it cannot be
+     * recovered, or if it does not end with that close tag. Only whitespace may follow the tag, so a
+     * comment after it is rejected, as is a root written with a default namespace or one that closes
+     * itself.
      *
      * <p>
      * The file is a valid XML document only after {@link TrainingEntryWriter#close()} returns. If the
@@ -807,7 +810,7 @@ public class XmlTrainingData<T extends Comparable<T>>
         }
 
         try (FileChannel channel = FileChannel.open(output, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
-            long closeTagOffset = recovery.findRootCloseTag(channel);
+            long closeTagOffset = recovery.findFinalRootCloseTag(channel);
             if (closeTagOffset < 0) {
                 throw new InvalidTrainingDataException(
                         "Cannot append to '" + output + "': expected it to end with </crf:"
@@ -1345,17 +1348,23 @@ public class XmlTrainingData<T extends Comparable<T>>
      * <p>
      * An unfinished file is cut after its last whole {@code <crf:Sequence>} or
      * {@code <crf:SkippedSequence>}, or else after its header or its root's opening tag, and the root
-     * close tag is written there. A file cut inside its {@code <crf:Provenance>} header is rejected,
-     * because it holds no entries and recovering it would drop the header. A file cut inside its root's
-     * opening tag is rejected too. So is a file whose part to be cut holds the root close tag or more
-     * than one entry, since a killed run leaves at most one partly written entry there.
+     * close tag is written there. A file with no whole entry or header is cut after the root's opening
+     * tag only if nothing follows that tag but whitespace, NUL bytes, and the start of an entry. So a
+     * file cut inside its {@code <crf:Provenance>} header is rejected, because it holds no entries and
+     * recovering it would drop the header. A file cut inside its root's opening tag is rejected too. So
+     * is a file whose part to be cut holds the root close tag or more than one entry, since a killed
+     * run leaves at most one partly written entry there.
+     *
+     * <p>
+     * Entries are written in UTF-8, so a file in any other encoding is rejected, even a complete one.
      *
      * <p>
      * The document is parsed with DTDs and external entities disabled, so a {@code <!DOCTYPE>}
      * declaration is rejected.
      *
-     * @throws InvalidTrainingDataException if the root is not the configured one, the file carries a
-     *         {@code DOCTYPE} declaration, or it is damaged somewhere other than its unfinished end
+     * @throws InvalidTrainingDataException if the root is not the configured one, the file is not
+     *         encoded in UTF-8 or carries a {@code DOCTYPE} declaration, or it is damaged somewhere
+     *         other than its unfinished end
      */
     @Override
     public void recover(Path output) throws IOException {
