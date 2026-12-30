@@ -50,11 +50,9 @@ final class ScriptedTerminal implements AfterEachCallback {
         return written.toString(StandardCharsets.UTF_8);
     }
 
-    // The only call of this method in the project. JLine deprecates it to discourage its use and keeps
-    // it
-    // for callers that cannot pass a terminal in: a command opens its own, so a test has no other way
-    // to
-    // reach it.
+    // The only call of this method in the project. JLine deprecates it to discourage its use
+    // and keeps it for callers that cannot pass a terminal in: a command opens its own, so a
+    // test has no other way to reach it.
     private static void override(@Nullable Terminal terminal) {
         TerminalBuilder.setTerminalOverride(terminal);
     }

@@ -94,9 +94,7 @@ abstract class CommandExecutionTestSupport {
         commandLine.setErr(new PrintWriter(err));
         int exitCode = commandLine.execute(arguments);
         // A session runner reports to the standard error stream rather than to picocli's writer.
-        String standardError = streams.err()
-                .lines()
-                .filter(line -> !line.startsWith("SLF4J("))
+        String standardError = standardErrorLines().stream()
                 .map(line -> line + System.lineSeparator())
                 .collect(Collectors.joining());
         return new Execution(exitCode, out.toString(), err + standardError);
@@ -327,6 +325,11 @@ abstract class CommandExecutionTestSupport {
     /** Whether the command under test requires {@code --model}. */
     boolean requiresModel() {
         return false;
+    }
+
+    /** Returns the lines written to the standard error stream, without SLF4J's own. */
+    List<String> standardErrorLines() {
+        return streams.err().lines().filter(line -> !line.startsWith("SLF4J(")).toList();
     }
 
     /** Returns what the command under test puts in front of the message of a startup failure. */

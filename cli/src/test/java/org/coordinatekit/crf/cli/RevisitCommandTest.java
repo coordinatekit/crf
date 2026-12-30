@@ -179,7 +179,7 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
             String outputName,
             int expectedExitCode,
             String expectedOutput,
-            String expectedError
+            List<String> expectedErrorLines
     ) {}
 
     static Stream<LoaderNotCalledParameters> execute__loaderNotCalled() {
@@ -190,7 +190,7 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
                         "out.xml",
                         1,
                         "",
-                        "crf revisit: The input %1$s does not exist."
+                        List.of("crf revisit: The input %1$s does not exist.")
                 ),
                 new LoaderNotCalledParameters(
                         "output_is_input",
@@ -198,7 +198,7 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
                         "in.xml",
                         1,
                         "",
-                        "crf revisit: The input %1$s and the output %2$s are the same file."
+                        List.of("crf revisit: The input %1$s and the output %2$s are the same file.")
                 ),
                 new LoaderNotCalledParameters(
                         "output_complete",
@@ -206,7 +206,7 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
                         "complete.xml",
                         0,
                         "%2$s is already complete: it holds all 3 sequences.",
-                        ""
+                        List.of()
                 )
         );
     }
@@ -237,9 +237,9 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
         assertEquals(parameters.expectedExitCode(), exitCode);
         assertNull(loader.capturedFeatureExtractor(), "the tagger loader must not be called");
         assertEquals(String.format(parameters.expectedOutput(), input, output), streams.out().strip());
-        assertTrue(
-                streams.err().contains(String.format(parameters.expectedError(), input, output)),
-                "unexpected stderr: " + streams.err()
+        assertEquals(
+                parameters.expectedErrorLines().stream().map(line -> String.format(line, input, output)).toList(),
+                standardErrorLines()
         );
     }
 
@@ -315,7 +315,7 @@ class RevisitCommandTest extends CommandExecutionTestSupport {
         assertEquals(1, exitCode);
         assertEquals(
                 List.of("crf revisit: failed to load the model from " + model + ": first second"),
-                streams.err().lines().filter(line -> !line.startsWith("SLF4J(")).toList()
+                standardErrorLines()
         );
         assertFalse(Files.exists(output), "a model that fails to load leaves no output");
     }
