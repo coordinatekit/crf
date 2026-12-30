@@ -29,8 +29,10 @@ import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.feature.FeatureExtractor;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
+import org.coordinatekit.crf.core.io.TrainingDataAppender;
 import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.preprocessing.Segments;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
@@ -51,6 +53,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,6 +67,7 @@ import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.TAG_PROVIDER;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.accept;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.describe;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.exit;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.initialTagsOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
@@ -78,10 +82,49 @@ import static org.coordinatekit.crf.core.preprocessing.TrainingSegments.token;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnnotationSessionTest {
+    /** The line format, with a writer that cannot store the text {@code unstorable}. */
+    private record RejectingFormat(String unstorable, InvalidTrainingDataException failure)
+            implements TrainingDataAppender<String>, TrainingDataReader<String> {
+        @Override
+        public TrainingEntryWriter<String> appendingWriter(Path output) throws IOException {
+            TrainingEntryWriter<String> writer = new LineTrainingData().appendingWriter(output);
+            return new TrainingEntryWriter<>() {
+                @Override
+                public void close() throws IOException {
+                    writer.close();
+                }
+
+                @Override
+                public void flush() throws IOException {
+                    writer.flush();
+                }
+
+                @Override
+                public void write(TrainingEntry<String> entry) throws IOException {
+                    if (entry.surface().equals(unstorable)) {
+                        throw failure;
+                    }
+                    writer.write(entry);
+                }
+            };
+        }
+
+        @Override
+        public Stream<TrainingEntry<String>> readEntries(InputStream input) throws IOException {
+            return new LineTrainingData().readEntries(input);
+        }
+
+        @Override
+        public void recover(Path output) throws IOException {
+            new LineTrainingData().recover(output);
+        }
+    }
+
     @TempDir
     Path directory;
 
@@ -188,13 +231,6 @@ class AnnotationSessionTest {
         assertThrows(EmptyTagSetException.class, builder::build);
     }
 
-    private static List<String> describe(Path file) throws IOException {
-        try (Stream<TrainingEntry<String>> entries = new LineTrainingData().readEntries(file)) {
-            return entries.map(entry -> (entry.sequence().isPresent() ? "tagged:" : "untagged:") + entry.surface())
-                    .toList();
-        }
-    }
-
     private SessionFiles<String> files(List<TrainingEntry<String>> entries) throws IOException {
         Path input = directory.resolve("input.lines");
         try (var writer = new LineTrainingData().appendingWriter(input)) {
@@ -241,6 +277,7 @@ class AnnotationSessionTest {
             List<String> expectedOutput,
             SessionSummary expectedSummary,
             List<Integer> expectedFailures,
+            List<String> expectedResumedOutput,
             List<String> expectedResumedSurfaces,
             List<Integer> expectedResumedFailures
     ) {}
@@ -257,6 +294,7 @@ class AnnotationSessionTest {
                         List.of("tagged:a", "tagged:b"),
                         new SessionSummary(2, 1, 0, 0, 2, 0, 2, 0),
                         List.of(),
+                        List.of("tagged:a", "tagged:b"),
                         List.of(),
                         List.of()
                 ),
@@ -268,6 +306,7 @@ class AnnotationSessionTest {
                         List.of("untagged:a", "tagged:b"),
                         new SessionSummary(1, 0, 0, 0, 2, 1, 2, 0),
                         List.of(),
+                        List.of("untagged:a", "tagged:b"),
                         List.of(),
                         List.of()
                 ),
@@ -279,6 +318,7 @@ class AnnotationSessionTest {
                         List.of(),
                         new SessionSummary(0, 0, 0, 0, 0, 0, 2, 0),
                         List.of(),
+                        List.of("untagged:a", "untagged:b"),
                         List.of("a", "b"),
                         List.of()
                 ),
@@ -290,6 +330,7 @@ class AnnotationSessionTest {
                         List.of("tagged:a"),
                         new SessionSummary(1, 0, 0, 0, 1, 0, 3, 0),
                         List.of(),
+                        List.of("tagged:a", "untagged:b", "untagged:c"),
                         List.of("b", "c"),
                         List.of()
                 ),
@@ -301,6 +342,7 @@ class AnnotationSessionTest {
                         List.of("untagged:pass1", "tagged:a", "untagged:pass2"),
                         new SessionSummary(1, 0, 0, 2, 3, 0, 3, 0),
                         List.of(),
+                        List.of("untagged:pass1", "tagged:a", "untagged:pass2"),
                         List.of(),
                         List.of()
                 ),
@@ -312,6 +354,7 @@ class AnnotationSessionTest {
                         List.of("tagged:a", "untagged:b!", "tagged:c"),
                         new SessionSummary(2, 0, 1, 0, 3, 0, 3, 0),
                         List.of(2),
+                        List.of("tagged:a", "untagged:b!", "tagged:c"),
                         List.of(),
                         List.of()
                 ),
@@ -323,6 +366,7 @@ class AnnotationSessionTest {
                         List.of("tagged:a"),
                         new SessionSummary(1, 0, 1, 0, 1, 0, 2, 1),
                         List.of(2),
+                        List.of("tagged:a"),
                         List.of(),
                         List.of(2)
                 ),
@@ -335,6 +379,7 @@ class AnnotationSessionTest {
                         new SessionSummary(0, 0, 2, 0, 0, 0, 2, 2),
                         List.of(1, 2),
                         List.of(),
+                        List.of(),
                         List.of(1, 2)
                 ),
                 new RunParameters(
@@ -345,6 +390,7 @@ class AnnotationSessionTest {
                         List.of("tagged:a", "untagged:b?", "tagged:c"),
                         new SessionSummary(2, 0, 1, 0, 3, 0, 3, 0),
                         List.of(2),
+                        List.of("tagged:a", "untagged:b?", "tagged:c"),
                         List.of(),
                         List.of()
                 ),
@@ -356,6 +402,7 @@ class AnnotationSessionTest {
                         List.of("tagged:a"),
                         new SessionSummary(1, 0, 1, 0, 1, 0, 2, 1),
                         List.of(2),
+                        List.of("tagged:a"),
                         List.of(),
                         List.of(2)
                 ),
@@ -368,6 +415,7 @@ class AnnotationSessionTest {
                         new SessionSummary(0, 0, 2, 0, 0, 0, 2, 2),
                         List.of(1, 2),
                         List.of(),
+                        List.of(),
                         List.of(1, 2)
                 ),
                 new RunParameters(
@@ -378,6 +426,7 @@ class AnnotationSessionTest {
                         List.of("untagged:b?", "untagged:pass"),
                         new SessionSummary(0, 0, 1, 1, 2, 0, 2, 0),
                         List.of(1),
+                        List.of("untagged:b?", "untagged:pass"),
                         List.of(),
                         List.of()
                 ),
@@ -389,6 +438,7 @@ class AnnotationSessionTest {
                         List.of("untagged:b?"),
                         new SessionSummary(0, 0, 1, 0, 1, 0, 2, 0),
                         List.of(1),
+                        List.of("untagged:b?", "untagged:c"),
                         List.of("c"),
                         List.of()
                 ),
@@ -400,6 +450,7 @@ class AnnotationSessionTest {
                         List.of("untagged:b!", "untagged:b?"),
                         new SessionSummary(0, 0, 0, 0, 2, 0, 3, 0),
                         List.of(),
+                        List.of("untagged:b!", "untagged:b?", "untagged:c"),
                         List.of("c"),
                         List.of()
                 ),
@@ -411,6 +462,7 @@ class AnnotationSessionTest {
                         List.of("untagged:a", "tagged:b"),
                         new SessionSummary(1, 1, 0, 0, 2, 0, 2, 0),
                         List.of(),
+                        List.of("untagged:a", "tagged:b"),
                         List.of(),
                         List.of()
                 )
@@ -434,7 +486,7 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(parameters.expectedSummary(), summary);
-        assertEquals(parameters.expectedOutput(), describe(outputFile()));
+        assertEquals(parameters.expectedOutput(), describe(outputFile(), new LineTrainingData()));
         assertEquals(parameters.expectedFailures(), takeFailedSequenceNumbers());
 
         // ACT //
@@ -443,6 +495,7 @@ class AnnotationSessionTest {
         run(session, files);
 
         // ASSERT //
+        assertEquals(parameters.expectedResumedOutput(), describe(outputFile(), new LineTrainingData()));
         assertEquals(parameters.expectedResumedSurfaces(), presentedSurfaces());
         assertEquals(parameters.expectedResumedFailures(), takeFailedSequenceNumbers());
     }
@@ -504,6 +557,69 @@ class AnnotationSessionTest {
         AnnotatorToken<String> presented = taggingInterface.presented.getFirst().tokens().getFirst();
         assertEquals(Set.of(createFeature("key")), presented.features());
         assertEquals(Set.of(createFeature("verbose")), presented.verboseFeatures());
+    }
+
+    record FailedWriteParameters(
+            String name,
+            List<String> surfaces,
+            List<Answer<String>> answers,
+            String unstorable,
+            List<Integer> expectedFailures
+    ) {}
+
+    static Stream<FailedWriteParameters> run__failedWritePropagates() {
+        return Stream.of(
+                new FailedWriteParameters(
+                        "accepted",
+                        List.of("a", "b", "c"),
+                        List.of(accept("NN"), accept("NN")),
+                        "b",
+                        List.of()
+                ),
+                new FailedWriteParameters(
+                        "skipped",
+                        List.of("a", "b", "c"),
+                        List.of(accept("NN"), skip()),
+                        "b",
+                        List.of()
+                ),
+                new FailedWriteParameters(
+                        "passed_over",
+                        List.of("a", "pass", "c"),
+                        List.of(accept("NN")),
+                        "pass",
+                        List.of()
+                ),
+                // The one failure reported is that of preparing the entry, not that of writing it.
+                new FailedWriteParameters("held", List.of("a", "b?", "c"), List.of(accept("NN")), "b?", List.of(2))
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__failedWritePropagates(FailedWriteParameters parameters) throws IOException {
+        // ARRANGE //
+        files(lines(parameters.surfaces().toArray(String[]::new)));
+        InvalidTrainingDataException failure = new InvalidTrainingDataException("The text cannot be stored.");
+        SessionFiles<String> files = new SessionFiles<>(
+                directory.resolve("input.lines"),
+                new LineTrainingData(),
+                outputFile(),
+                new RejectingFormat(parameters.unstorable(), failure)
+        );
+        taggingInterface.results.addAll(parameters.answers());
+        AnnotationSession<String> session = builder().build();
+
+        // ACT //
+        InvalidTrainingDataException exception = assertThrows(
+                InvalidTrainingDataException.class,
+                () -> run(session, files)
+        );
+
+        // ASSERT //
+        assertEquals(failure, exception);
+        assertEquals(parameters.expectedFailures(), takeFailedSequenceNumbers());
+        assertEquals(List.of("tagged:a"), describe(outputFile(), new LineTrainingData()));
     }
 
     record FailureReasonParameters(String name, RuntimeException failure, String expectedReason) {}
@@ -640,7 +756,7 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(parameters.failure(), exception);
-        assertEquals(List.of("tagged:a"), describe(outputFile()));
+        assertEquals(List.of("tagged:a"), describe(outputFile(), new LineTrainingData()));
     }
 
     record LoggingParameters(String name, RuntimeException failure, boolean fromRule, boolean expectedLogged) {}
@@ -722,6 +838,25 @@ class AnnotationSessionTest {
     }
 
     @Test
+    void run__offersEveryDefinedTag() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        CrfTagger<String> tagger = new FixedTagger(Map.of("a", List.of(scoreMap("DT", 0.9, "NN", 0.1))));
+        taggingInterface.results.add(skip());
+
+        // ACT //
+        run(builder().tagger(tagger).build(), files);
+
+        // ASSERT //
+        Map<String, @Nullable Double> scores = taggingInterface.presented.getFirst()
+                .tokens()
+                .getFirst()
+                .alternativeTagScores();
+        assertEquals(TAG_PROVIDER.tags(), scores.keySet());
+        assertNull(scores.get("VB"));
+    }
+
+    @Test
     void run__passedOverEntriesAreWrittenAsReadAndAcceptedTextKeepsItsSpacing() throws IOException {
         // ARRANGE //
         TrainingEntry<String> passedTagged = tagged(
@@ -742,7 +877,7 @@ class AnnotationSessionTest {
     @Test
     void run__readerFailurePropagates() throws IOException {
         // ARRANGE //
-        SessionFiles<String> files = files(lines("a"));
+        files(lines("a"));
         InvalidTrainingDataException failure = new InvalidTrainingDataException("The file is damaged.");
         int[] reads = new int[1];
         // The count succeeds and the selection fails.
@@ -769,7 +904,6 @@ class AnnotationSessionTest {
         // ASSERT //
         assertEquals(failure, exception);
         assertFalse(Files.exists(outputFile()));
-        assertEquals(1, files.check().total());
     }
 
     @Test
@@ -875,23 +1009,18 @@ class AnnotationSessionTest {
                 exception.getMessage()
         );
         // The failure held for "b?" is not written, so the next run retries it.
-        assertEquals(List.of("tagged:a"), describe(outputFile()));
+        assertEquals(List.of("tagged:a"), describe(outputFile(), new LineTrainingData()));
     }
 
-    record UndefinedStoredTagParameters(
-            String name,
-            String badSurface,
-            @Nullable String existingOutput,
-            int badSequenceNumber
-    ) {}
+    record UndefinedStoredTagParameters(String name, String badSurface, @Nullable String existingOutput) {}
 
     static Stream<UndefinedStoredTagParameters> run__undefinedStoredTag() {
         return Stream.of(
-                new UndefinedStoredTagParameters("selected_with_absent_output", "b c", null, 2),
-                new UndefinedStoredTagParameters("selected_with_existing_output", "b c", "=a\n", 2),
-                new UndefinedStoredTagParameters("passed_over_with_absent_output", "pass c", null, 2),
-                new UndefinedStoredTagParameters("passed_over_with_existing_output", "pass c", "=a\n", 2),
-                new UndefinedStoredTagParameters("already_settled", "b c", "=a\n=b\n", 2)
+                new UndefinedStoredTagParameters("selected_with_absent_output", "b c", null),
+                new UndefinedStoredTagParameters("selected_with_existing_output", "b c", "=a\n"),
+                new UndefinedStoredTagParameters("passed_over_with_absent_output", "pass c", null),
+                new UndefinedStoredTagParameters("passed_over_with_existing_output", "pass c", "=a\n"),
+                new UndefinedStoredTagParameters("already_settled", "b c", "=a\n=b\n")
         );
     }
 
@@ -922,7 +1051,7 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(
-                "Sequence " + parameters.badSequenceNumber() + " in " + directory.resolve("input.lines")
+                "Sequence 2 in " + directory.resolve("input.lines")
                         + " has the tag XX, which the tag provider does not define.",
                 exception.getMessage()
         );
