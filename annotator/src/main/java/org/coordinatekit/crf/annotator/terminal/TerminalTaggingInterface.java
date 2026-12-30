@@ -35,8 +35,9 @@ import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
 import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.annotator.TaggingAction.skip;
 import static org.coordinatekit.crf.annotator.TaggingAction.undo;
-import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.editScreen;
+import static org.coordinatekit.crf.annotator.terminal.TagSearch.tagSearch;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenceViewModel;
+import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.tagScreen;
 
 /**
  * A {@link TaggingInterface} implementation that drives a JLine-backed terminal.
@@ -45,15 +46,15 @@ import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenc
  * Each call to {@link #present(AnnotatorSequence, SessionProgress)} runs a render, read, and parse
  * loop over its collaborators until the input asks for a {@link TaggingAction}: a
  * {@link TerminalScreen} owns the terminal I/O, an {@link InputParser} maps input to a
- * {@link TaggingCommand}, and a {@link SequenceScreenRenderer} (or {@link EditScreenRenderer}) lays
+ * {@link TaggingCommand}, and a {@link SequenceScreenRenderer} (or {@link TagScreenRenderer}) lays
  * out a view model built by {@link TaggingViewModels}. The tags come from the sequence, and the
  * only state this class keeps between calls is the chosen feature view. The terminal supplied at
  * construction is borrowed for the duration of the call; this class never closes it.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}. The builder validates that the supplied
- * {@link TagProvider}'s {@link TagProvider#tags() tags} set is non-empty so that the edit screen
- * has at least one tag to offer.
+ * {@link TagProvider}'s {@link TagProvider#tags() tags} set is non-empty so that the tag screen has
+ * at least one tag to offer.
  *
  * @param <T> the tag type
  * @see Builder
@@ -141,7 +142,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
 
         /**
          * Sets the tag provider, whose {@link TagProvider#tags()} set defines the tag space offered on the
-         * edit screen.
+         * tag screen.
          *
          * @param tagProvider the tag provider, must not be null
          * @return this builder
@@ -183,14 +184,14 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
         }
     }
 
-    private final EditInputParser editInputParser;
-    private final EditScreenRenderer editScreenRenderer;
     private final FeatureFormat featureFormat;
     private final FeatureViewState featureViewState;
     private final InputParser inputParser;
     private final TerminalScreen screen;
     private final SequenceScreenRenderer sequenceScreenRenderer;
+    private final TagInputParser tagInputParser;
     private final TagProvider<T> tagProvider;
+    private final TagScreenRenderer tagScreenRenderer;
     private final double threshold;
 
     /**
@@ -205,9 +206,9 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
         this.screen = new TerminalScreen(Objects.requireNonNull(builder.terminal, "terminal must be set"));
         this.featureViewState = new FeatureViewState();
         this.inputParser = new InputParser();
-        this.editInputParser = new EditInputParser();
         this.sequenceScreenRenderer = new SequenceScreenRenderer(builder.maxTokenDisplayWidth);
-        this.editScreenRenderer = new EditScreenRenderer();
+        this.tagInputParser = new TagInputParser();
+        this.tagScreenRenderer = new TagScreenRenderer();
     }
 
     /**
@@ -221,12 +222,12 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
     }
 
     /**
-     * Runs the edit screen for the token at {@code position} until the annotator selects a tag, cancels,
-     * or the input stream closes.
+     * Runs the tag screen for the token at {@code position} until the annotator selects a tag, cancels
+     * with Ctrl-C, or the input stream closes.
      *
      * @param sequence the sequence being annotated
      * @param progress the position of the sequence in the input and the counts of the session
-     * @param position the zero-based index of the token under edit
+     * @param position the zero-based index of the token whose tag is being chosen
      * @return the change to the chosen tag, or {@code null} when the edit was cancelled or the input
      *         ended
      */
@@ -235,26 +236,32 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
             SessionProgress progress,
             int position
     ) {
-        EditScreen<T> editScreen = editScreen(sequence, progress, position, tagProvider);
+        TagScreen<T> tagScreen = tagScreen(sequence, progress, position, tagProvider, null);
         while (true) {
-            screen.render(editScreenRenderer, editScreen.viewModel());
+            screen.render(tagScreenRenderer, tagScreen.viewModel());
 
             String input = screen.readLine();
             if (input == null) {
                 return null;
             }
 
-            EditCommand command = editInputParser.parse(input, editScreen.candidateTags().size());
-            switch (command) {
-                case EditCommand.Cancel ignored -> {
-                    return null;
+            TagCommand command = tagInputParser.parse(input, tagScreen.tagsByNumber().keySet());
+            switch (command.kind()) {
+                case FIND_TAGS -> {
+                    List<T> tags = List.copyOf(sequence.tokens().get(position).alternativeTagScores().keySet());
+                    TagSearch<T> search = tagSearch(command.text(), tags, tagProvider);
+                    if (search.matches().size() == 1) {
+                        return changeTag(position, search.matches().getFirst());
+                    }
+                    tagScreen = tagScreen(sequence, progress, position, tagProvider, search);
                 }
-                case EditCommand.SelectTag select -> {
-                    return changeTag(position, editScreen.candidateTags().get(select.index()));
+                // A number that is not listed: the loop redraws the tag screen as it is.
+                case NOOP -> {
                 }
-                case EditCommand.Noop ignored -> {
-                    // Unrecognized or empty input: the loop redraws the edit screen.
+                case SELECT_TAG -> {
+                    return changeTag(position, Objects.requireNonNull(tagScreen.tagsByNumber().get(command.number())));
                 }
+                case SHOW_ALL -> tagScreen = tagScreen(sequence, progress, position, tagProvider, null);
             }
         }
     }
@@ -262,7 +269,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
     /**
      * Renders the sequence screen for {@code sequence} and processes input until it asks for an action.
      * {@code A}, {@code S}, and {@code X} accept, skip, and exit, {@code U} undoes the most recent tag
-     * change, and typing a token number opens the edit screen for that token. {@code F} and {@code FA}
+     * change, and typing a token number opens the tag screen for that token. {@code F} and {@code FA}
      * toggle the feature sections when the sequence carries features. The toggles, a cancelled edit,
      * and unrecognized input redraw the screen without returning.
      *

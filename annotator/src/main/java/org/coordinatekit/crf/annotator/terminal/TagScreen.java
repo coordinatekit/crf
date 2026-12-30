@@ -15,20 +15,19 @@
  */
 package org.coordinatekit.crf.annotator.terminal;
 
-import java.util.List;
+import java.util.Map;
 
 /**
- * One edit screen, paired with the tags it offers. The {@link EditViewModel} carries the
- * pre-formatted display rows and {@code candidateTags} carries the selectable tags in the same
- * order, so the row a user picks maps back to a tag by index into a single shared list rather than
- * a separately derived one.
+ * One tag screen, paired with the tags it lists. The {@link TagScreenViewModel} carries the
+ * pre-formatted display rows and {@code tagsByNumber} maps the number on each row back to its tag,
+ * so a number the screen does not show cannot be looked up.
  *
  * @param viewModel the terminal-free description rendered to the screen
- * @param candidateTags the selectable tags, in the same order as {@link EditViewModel#tagRows()}
+ * @param tagsByNumber the listed tags, keyed by the number on their row
  * @param <T> the tag type
  */
-record EditScreen<T> (EditViewModel viewModel, List<T> candidateTags) {
-    EditScreen {
-        candidateTags = List.copyOf(candidateTags);
+record TagScreen<T> (TagScreenViewModel viewModel, Map<Integer, T> tagsByNumber) {
+    TagScreen {
+        tagsByNumber = Map.copyOf(tagsByNumber);
     }
 }

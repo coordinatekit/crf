@@ -49,7 +49,7 @@ final class TaggingCommand {
     }
 
     /**
-     * Returns the command that opens the edit screen for one token.
+     * Returns the command that opens the tag screen for one token.
      *
      * @param position the zero-based position of the token
      * @return the edit token command

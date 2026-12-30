@@ -30,7 +30,9 @@ import static org.coordinatekit.crf.annotator.terminal.KeyLines.ACTION_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_ALL_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_KEY_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.FILTERED_TAG_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.TAG_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +53,7 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.tag.TaggedTokenizations;
+import org.jline.terminal.Attributes;
 import org.jline.terminal.Size;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
@@ -143,7 +146,6 @@ class TerminalTaggingInterfaceTest {
     record ThresholdParameters(String name, double threshold) {}
 
     private static final String BOLD_YELLOW = AnnotatorTestSupport.boldYellowEscape();
-    private static final String EDIT_PROMPT = "Enter the number to select the correct tag or C to cancel.";
     private static final String FEATURES_HEADING = "Features";
     // Start of the first key line; used to locate where the key lines begin in the output.
     private static final String KEY_LINES_PREFIX = "A accept";
@@ -181,14 +183,14 @@ class TerminalTaggingInterfaceTest {
                         sequence -> List.of()
                 ),
                 new ActionParameters(
-                        "edit_cancel_then_accept",
+                        "cancel_tag_screen_then_accept",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
-                        "2\nC\nA\n",
+                        "2\n\003A\n",
                         Choice.ACCEPT,
                         AnnotatorTestSupport::initialTagsOf
                 ),
                 new ActionParameters(
-                        "edit_then_accept",
+                        "choose_tag_then_accept",
                         TerminalTaggingInterfaceTest::withModelAnnotatorSequence,
                         "2\n2\nA\n",
                         Choice.ACCEPT,
@@ -311,19 +313,6 @@ class TerminalTaggingInterfaceTest {
 
         // ASSERT //
         assertEquals(parameters.expectedMessage(), exception.getMessage());
-    }
-
-    private static String editScreenRegion(String output) {
-        int keyLineIndex = output.indexOf(ACTION_KEY_LINE);
-        if (keyLineIndex < 0) {
-            throw new AssertionError("sequence-screen key line not found in output");
-        }
-        int start = keyLineIndex + ACTION_KEY_LINE.length();
-        int end = output.indexOf(EDIT_PROMPT, start);
-        if (end < 0) {
-            throw new AssertionError("edit-screen prompt not found in output");
-        }
-        return output.substring(start, end + EDIT_PROMPT.length());
     }
 
     private static TagProvider<PartOfSpeech> emptyTagProvider() {
@@ -492,9 +481,9 @@ class TerminalTaggingInterfaceTest {
                         1
                 ),
                 new FeaturesViewHeadingParameters(
-                        "view_persists_across_edit_screen_round_trip",
+                        "view_persists_across_tag_screen_round_trip",
                         () -> featureAnnotatorSequence(true, false),
-                        "F\n1\nC\nA\n",
+                        "F\n1\n\003A\n",
                         2
                 ),
                 new FeaturesViewHeadingParameters(
@@ -617,23 +606,52 @@ class TerminalTaggingInterfaceTest {
     }
 
     @Test
-    void noModelEditScreenListsEveryTagAtItsRowIndex() throws Exception {
+    void noModelTagScreenListsEveryTagAtItsRowIndex() throws Exception {
         // ARRANGE //
         var sequence = noModelAnnotatorSequence();
         List<PartOfSpeech> tags = List.copyOf(new PartOfSpeechTagProvider().tags());
 
         // ACT //
-        var interaction = run("1\nC\nA\n", sequence);
+        var interaction = run("1\n\003A\n", sequence);
 
         // ASSERT //
-        String editRegion = editScreenRegion(interaction.output());
+        String tagRegion = tagScreenRegion(interaction.output());
         for (int index = 0; index < tags.size(); index++) {
             int rowNumber = index + 1;
             PartOfSpeech tag = tags.get(index);
             String rowPattern = rowNumber + "\\s+" + tag.name() + "(\\s.*)?";
-            boolean found = editRegion.lines().map(String::trim).anyMatch(line -> line.matches(rowPattern));
-            assertTrue(found, "expected edit-screen row " + rowNumber + " to list tag " + tag);
+            boolean found = tagRegion.lines().map(String::trim).anyMatch(line -> line.matches(rowPattern));
+            assertTrue(found, "expected tag-screen row " + rowNumber + " to list tag " + tag);
         }
+    }
+
+    record TypedTextParameters(String name, String text) {}
+
+    static Stream<TypedTextParameters> present__noticeShowsTypedText() {
+        return Stream.of(
+                new TypedTextParameters("backslash", "a\\b"),
+                new TypedTextParameters("trailing_backslash", "ab\\"),
+                new TypedTextParameters("exclamation_marks", "!!"),
+                new TypedTextParameters("event_designator", "a!1")
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void present__noticeShowsTypedText(TypedTextParameters parameters) throws Exception {
+        // ARRANGE //
+        var sequence = simpleAnnotatorSequence();
+
+        // ACT //
+        var interaction = run("2\n" + parameters.text() + "\n\003A\n", sequence);
+
+        // ASSERT //
+        String output = AttributedString.stripAnsi(interaction.output());
+        assertTrue(
+                output.contains("No tags match \"" + parameters.text() + "\""),
+                "expected the notice line to show the text as typed"
+        );
+        assertEquals(Choice.ACCEPT, interaction.result().choice());
     }
 
     @Test
@@ -642,7 +660,7 @@ class TerminalTaggingInterfaceTest {
         var sequence = featureAnnotatorSequence(true, true);
 
         // ACT //
-        var interaction = run("1\nC\nA\n", sequence);
+        var interaction = run("1\n\003A\n", sequence);
 
         // ASSERT //
         String output = AttributedString.stripAnsi(interaction.output()).replace("\r", "");
@@ -650,7 +668,7 @@ class TerminalTaggingInterfaceTest {
                 output.contains(BOTH_NONE_VIEW + "\n> "),
                 "expected the prompt directly below the sequence screen's keys"
         );
-        assertTrue(output.contains(EDIT_PROMPT + "\n> "), "expected the prompt directly below the edit screen");
+        assertTrue(output.contains(TAG_KEY_LINE + "\n> "), "expected the prompt directly below the tag screen");
     }
 
     record PresentReturnsParameters(
@@ -678,6 +696,62 @@ class TerminalTaggingInterfaceTest {
                         0
                 ),
                 new PresentReturnsParameters(
+                        "full_name_returns_change_though_another_name_contains_it",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\nverb\n",
+                        changeTag(1, PartOfSpeech.Verb),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "single_match_returns_change",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\nprep\n",
+                        changeTag(1, PartOfSpeech.Preposition),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "listed_number_after_filtering_returns_change",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\ner\n4\n",
+                        changeTag(1, PartOfSpeech.Adverb),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "hidden_number_does_not_return",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\ner\n1\n5\n",
+                        changeTag(1, PartOfSpeech.Determiner),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "no_match_lists_every_tag",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\nxyz\n1\n",
+                        changeTag(1, PartOfSpeech.Noun),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "enter_after_filtering_lists_every_tag",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\ner\n\n1\n",
+                        changeTag(1, PartOfSpeech.Noun),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "cancel_while_filtered_does_not_return",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\ner\n\003U\n",
+                        undo(),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "c_searches_instead_of_cancelling",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "2\nC\n",
+                        changeTag(1, PartOfSpeech.Adjective),
+                        0
+                ),
+                new PresentReturnsParameters(
                         "undo_returns_with_nothing_to_undo",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "U\n",
@@ -694,7 +768,7 @@ class TerminalTaggingInterfaceTest {
                 new PresentReturnsParameters(
                         "cancelled_edit_does_not_return",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
-                        "2\nC\nU\n",
+                        "2\n\003U\n",
                         undo(),
                         0
                 ),
@@ -706,7 +780,7 @@ class TerminalTaggingInterfaceTest {
                         0
                 ),
                 new PresentReturnsParameters(
-                        "eof_in_edit_screen",
+                        "eof_in_tag_screen",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "2\n",
                         exit(),
@@ -796,16 +870,51 @@ class TerminalTaggingInterfaceTest {
 
         // ACT //
         var interaction = runOnTerminal(
-                "1\nC\nA\n",
+                "1\n\003A\n",
                 builder -> builder.maxTokenDisplayWidth(30),
                 ui -> presentToDecision(ui, sequence, progress, new PartOfSpeechTagProvider().tags())
         );
 
         // ASSERT //
         String sequenceRegion = AttributedString.stripAnsi(sequenceScreenRegion(interaction.output()));
-        String editRegion = AttributedString.stripAnsi(editScreenRegion(interaction.output()));
+        String tagRegion = AttributedString.stripAnsi(tagScreenRegion(interaction.output()));
         assertTrue(sequenceRegion.replace("\r", "").contains(lines), "expected both lines on the sequence screen");
-        assertTrue(editRegion.replace("\r", "").contains(lines), "expected both lines on the edit screen");
+        assertTrue(tagRegion.replace("\r", "").contains(lines), "expected both lines on the tag screen");
+    }
+
+    record ScreenKeyLinesParameters(String name, String input, List<String> expectedKeyLines) {}
+
+    static Stream<ScreenKeyLinesParameters> present__tagScreenKeyLines() {
+        return Stream.of(
+                new ScreenKeyLinesParameters(
+                        "hidden_number_keeps_the_filter",
+                        "2\ner\n1\n\003A\n",
+                        List.of(TAG_KEY_LINE, FILTERED_TAG_KEY_LINE, FILTERED_TAG_KEY_LINE)
+                ),
+                new ScreenKeyLinesParameters(
+                        "enter_removes_the_filter",
+                        "2\ner\n\n\003A\n",
+                        List.of(TAG_KEY_LINE, FILTERED_TAG_KEY_LINE, TAG_KEY_LINE)
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void present__tagScreenKeyLines(ScreenKeyLinesParameters parameters) throws Exception {
+        // ARRANGE //
+        var sequence = simpleAnnotatorSequence();
+
+        // ACT //
+        var interaction = run(parameters.input(), sequence);
+
+        // ASSERT //
+        List<String> keyLines = AttributedString.stripAnsi(interaction.output())
+                .lines()
+                .map(String::trim)
+                .filter(line -> line.startsWith("# select tag"))
+                .toList();
+        assertEquals(parameters.expectedKeyLines(), keyLines);
     }
 
     @Test
@@ -864,6 +973,11 @@ class TerminalTaggingInterfaceTest {
         try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
             // At the default size of zero by zero, JLine does not draw the prompt as a real terminal would.
             terminal.setSize(Size.of(120, 40));
+            // A dumb terminal defines no interrupt character, so Ctrl-C has to be given one before JLine reads
+            // it.
+            Attributes attributes = terminal.getAttributes();
+            attributes.setControlChar(Attributes.ControlChar.VINTR, 3);
+            terminal.setAttributes(attributes);
             TerminalTaggingInterface.Builder<PartOfSpeech> builder = TerminalTaggingInterface.<PartOfSpeech>builder()
                     .tagProvider(new PartOfSpeechTagProvider())
                     .terminal(terminal);
@@ -921,6 +1035,20 @@ class TerminalTaggingInterfaceTest {
         return TaggedTokenizations.of(tagged, tokenization(tokens), probabilityFunction);
     }
 
+    /** Returns the output from below the first sequence screen to the first tag screen's key line. */
+    private static String tagScreenRegion(String output) {
+        int keyLineIndex = output.indexOf(ACTION_KEY_LINE);
+        if (keyLineIndex < 0) {
+            throw new AssertionError("sequence-screen key line not found in output");
+        }
+        int start = keyLineIndex + ACTION_KEY_LINE.length();
+        int end = output.indexOf(TAG_KEY_LINE, start);
+        if (end < 0) {
+            throw new AssertionError("tag-screen key line not found in output");
+        }
+        return output.substring(start, end + TAG_KEY_LINE.length());
+    }
+
     /** Returns the first rendered token row numbered 3, with its styling intact. */
     private static String thirdTokenRow(String screen) {
         return screen.lines()
@@ -958,7 +1086,7 @@ class TerminalTaggingInterfaceTest {
     }
 
     @Test
-    void tokenLongerThanMaxIsTruncatedInTableButFullInEditScreen() throws Exception {
+    void tokenLongerThanMaxIsTruncatedInTableButFullInTagScreen() throws Exception {
         // ARRANGE //
         int maxWidth = 10;
         String longToken = "extraordinarily";
@@ -975,11 +1103,11 @@ class TerminalTaggingInterfaceTest {
         var sequence = AnnotatorSequence.builder(tagging(tagged), new PartOfSpeechTagProvider()).build();
 
         // ACT //
-        var interaction = run("1\nC\nA\n", sequence, builder -> builder.maxTokenDisplayWidth(maxWidth));
+        var interaction = run("1\n\003A\n", sequence, builder -> builder.maxTokenDisplayWidth(maxWidth));
 
         // ASSERT //
         String sequenceRegion = sequenceScreenRegion(interaction.output());
-        String editRegion = editScreenRegion(interaction.output());
+        String tagRegion = tagScreenRegion(interaction.output());
         assertTrue(sequenceRegion.contains("extraordi…"), "expected truncated token in sequence-screen table");
         long longTokenInSequenceRegion = sequenceRegion.lines().filter(line -> line.contains(longToken)).count();
         assertEquals(
@@ -987,7 +1115,7 @@ class TerminalTaggingInterfaceTest {
                 longTokenInSequenceRegion,
                 "expected full token only on sequence-header line, not in table cell"
         );
-        assertTrue(editRegion.contains("Token 1 of 2: " + longToken), "expected full token in edit-screen header");
+        assertTrue(tagRegion.contains("Token 1 of 2: " + longToken), "expected full token in tag-screen header");
     }
 
     private static AnnotatorSequence<PartOfSpeech> withModelAnnotatorSequence() {

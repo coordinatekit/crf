@@ -23,19 +23,19 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.NUMBER_CO
 import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.TAG_COLUMN;
 
 /**
- * Lays out an {@link EditViewModel} into a JLine {@link AttributedStringBuilder}: the header and
- * surface line, the token under edit, a table of candidate tags with their confidences, and the
- * selection prompt. A blank line separates each of these parts. All of the content it lays out is
- * pre-derived on the view model.
+ * Lays out a {@link TagScreenViewModel} into a JLine {@link AttributedStringBuilder}: the header
+ * and surface line, the lines about the token (its text, its current tag, and any search notice), a
+ * table of tags with their confidences, and the key line. A blank line separates each of these
+ * parts. All of the content it lays out is pre-derived on the view model.
  */
-final class EditScreenRenderer {
+final class TagScreenRenderer {
     /**
-     * Appends the edit screen described by {@code viewModel} to {@code builder}.
+     * Appends the tag screen described by {@code viewModel} to {@code builder}.
      *
      * @param builder the builder to append to
      * @param viewModel the screen description to lay out
      */
-    void appendTo(AttributedStringBuilder builder, EditViewModel viewModel) {
+    void appendTo(AttributedStringBuilder builder, TagScreenViewModel viewModel) {
         builder.append(viewModel.headerLine());
         builder.append(System.lineSeparator());
         builder.append(viewModel.surfaceLine());
@@ -43,18 +43,25 @@ final class EditScreenRenderer {
         builder.append(System.lineSeparator());
         builder.append(viewModel.tokenLine());
         builder.append(System.lineSeparator());
+        builder.append(viewModel.currentTagLine());
+        builder.append(System.lineSeparator());
+        String noticeLine = viewModel.noticeLine();
+        if (noticeLine != null) {
+            builder.append(noticeLine);
+            builder.append(System.lineSeparator());
+        }
         builder.append(System.lineSeparator());
 
         TerminalTable.Builder table = TerminalTable.builder()
                 .column(NUMBER_COLUMN)
                 .column(TAG_COLUMN)
                 .column(CONFIDENCE_COLUMN);
-        for (EditViewModel.TagRow row : viewModel.tagRows()) {
+        for (TagScreenViewModel.TagRow row : viewModel.tagRows()) {
             table.row(AttributedStyle.DEFAULT, row.number(), row.tagText(), row.confidenceText());
         }
         table.build().appendTo(builder);
 
         builder.append(System.lineSeparator());
-        builder.append(viewModel.prompt());
+        builder.append(viewModel.keyLine());
     }
 }

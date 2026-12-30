@@ -49,12 +49,14 @@ import static org.coordinatekit.crf.annotator.terminal.KeyLines.ACTION_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_ALL_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_KEY_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.FILTERED_TAG_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.TAG_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_NONE_VIEW;
-import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.editScreen;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenceViewModel;
+import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.tagScreen;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -71,31 +73,6 @@ class TaggingViewModelsTest {
     ) {}
 
     private static final List<String> TOKENS = List.of("The", "fox");
-
-    @Test
-    void editScreen__listsCandidateTagsInCanonicalOrder() {
-        // ARRANGE //
-        AnnotatorSequence<String> sequence = AnnotatorSequence
-                .builder(tokenization(List.of("the", "fox")), TAG_PROVIDER)
-                .build();
-
-        // ACT //
-        EditScreen<String> editScreen = editScreen(sequence, ONE_SEQUENCE_PROGRESS, 0, TAG_PROVIDER);
-
-        // ASSERT //
-        EditViewModel viewModel = editScreen.viewModel();
-        assertEquals("Sequence 1 of 1 (0 accepted, 0 skipped, 1 left)", viewModel.headerLine());
-        assertEquals("Token 1 of 2: the", viewModel.tokenLine());
-        assertEquals(
-                List.of(
-                        new EditViewModel.TagRow("1", "DT", "—"),
-                        new EditViewModel.TagRow("2", "NN", "—"),
-                        new EditViewModel.TagRow("3", "VB", "—")
-                ),
-                viewModel.tagRows()
-        );
-        assertEquals(List.of("DT", "NN", "VB"), editScreen.candidateTags());
-    }
 
     record HeaderAndSurfaceLineParameters(
             String name,
@@ -194,13 +171,13 @@ class TaggingViewModelsTest {
                 null,
                 null
         );
-        EditViewModel editViewModel = editScreen(sequence, parameters.progress(), 0, TAG_PROVIDER).viewModel();
+        TagScreenViewModel tagViewModel = tagScreen(sequence, parameters.progress(), 0, TAG_PROVIDER, null).viewModel();
 
         // ASSERT //
         assertEquals(parameters.expectedHeaderLine(), viewModel.headerLine());
         assertEquals(parameters.expectedSurfaceLine(), viewModel.surfaceLine());
-        assertEquals(parameters.expectedHeaderLine(), editViewModel.headerLine());
-        assertEquals(parameters.expectedSurfaceLine(), editViewModel.surfaceLine());
+        assertEquals(parameters.expectedHeaderLine(), tagViewModel.headerLine());
+        assertEquals(parameters.expectedSurfaceLine(), tagViewModel.surfaceLine());
     }
 
     record KeyLinesParameters(
@@ -611,5 +588,92 @@ class TaggingViewModelsTest {
     private static TaggedTokenization<String> tagging(TaggedSequence<String> tagged) {
         List<String> tokens = tagged.stream().map(PositionedToken::token).toList();
         return TaggedTokenizations.of(tagged, tokenization(tokens), tags -> 0.0);
+    }
+
+    @Test
+    void tagScreen__listsEveryTagInCanonicalOrder() {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = AnnotatorSequence
+                .builder(tokenization(List.of("the", "fox")), TAG_PROVIDER)
+                .build();
+
+        // ACT //
+        TagScreen<String> screen = tagScreen(sequence, ONE_SEQUENCE_PROGRESS, 0, TAG_PROVIDER, null);
+
+        // ASSERT //
+        TagScreenViewModel viewModel = screen.viewModel();
+        assertEquals("Sequence 1 of 1 (0 accepted, 0 skipped, 1 left)", viewModel.headerLine());
+        assertEquals("Token 1 of 2: the", viewModel.tokenLine());
+        assertEquals(
+                List.of(
+                        new TagScreenViewModel.TagRow("1", "DT", "—"),
+                        new TagScreenViewModel.TagRow("2", "NN", "—"),
+                        new TagScreenViewModel.TagRow("3", "VB", "—")
+                ),
+                viewModel.tagRows()
+        );
+        assertEquals(Map.of(1, "DT", 2, "NN", 3, "VB"), screen.tagsByNumber());
+    }
+
+    record TagScreenSearchParameters(
+            String name,
+            @Nullable TagSearch<String> search,
+            @Nullable String expectedNoticeLine,
+            Map<Integer, String> expectedTagsByNumber,
+            String expectedKeyLine
+    ) {}
+
+    static Stream<TagScreenSearchParameters> tagScreen__search() {
+        Map<Integer, String> allTags = Map.of(1, "DT", 2, "NN", 3, "VB");
+        return Stream.of(
+                new TagScreenSearchParameters("without_a_search", null, null, allTags, TAG_KEY_LINE),
+                new TagScreenSearchParameters(
+                        "matches_keep_their_numbers",
+                        new TagSearch<>("b", List.of("DT", "VB")),
+                        "Tags matching \"b\"",
+                        Map.of(1, "DT", 3, "VB"),
+                        FILTERED_TAG_KEY_LINE
+                ),
+                new TagScreenSearchParameters(
+                        "no_match_lists_every_tag",
+                        new TagSearch<>("xyz", List.of()),
+                        "No tags match \"xyz\"",
+                        allTags,
+                        TAG_KEY_LINE
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void tagScreen__search(TagScreenSearchParameters parameters) {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = AnnotatorSequence.builder(tokenization(TOKENS), TAG_PROVIDER).build();
+
+        // ACT //
+        TagScreen<String> screen = tagScreen(sequence, ONE_SEQUENCE_PROGRESS, 0, TAG_PROVIDER, parameters.search());
+
+        // ASSERT //
+        TagScreenViewModel viewModel = screen.viewModel();
+        assertEquals(parameters.expectedNoticeLine(), viewModel.noticeLine());
+        assertEquals(parameters.expectedTagsByNumber(), screen.tagsByNumber());
+        assertEquals(
+                parameters.expectedTagsByNumber().keySet().stream().sorted().map(String::valueOf).toList(),
+                viewModel.tagRows().stream().map(TagScreenViewModel.TagRow::number).toList()
+        );
+        assertEquals(parameters.expectedKeyLine(), viewModel.keyLine());
+    }
+
+    @Test
+    void tagScreen__showsCurrentTagRatherThanStartingTag() {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = withCurrentTags(taggedSequence(null, null), List.of("VB", "NN"));
+
+        // ACT //
+        TagScreenViewModel viewModel = tagScreen(sequence, ONE_SEQUENCE_PROGRESS, 0, TAG_PROVIDER, null).viewModel();
+
+        // ASSERT //
+        assertEquals("DT", sequence.tokens().getFirst().initialTag());
+        assertEquals("Current tag: VB", viewModel.currentTagLine());
     }
 }
