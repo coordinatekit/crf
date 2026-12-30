@@ -15,15 +15,16 @@
  */
 package org.coordinatekit.crf.annotator.terminal;
 
-/** Shared footer-prompt strings asserted across the terminal tagging tests. */
+/** Shared key lines of the sequence screen asserted across the terminal tagging tests. */
 final class TaggingPrompts {
-    static final String ALL_VIEW_PROMPT = "Enter A to accept, the number to edit the token, F to show key features only, S to skip, U to undo, or X to exit.";
-    static final String KEY_FEATURES_PROMPT = "Enter A to accept, the number to edit the token, F to show key features, S to skip, U to undo, or X to exit.";
-    static final String KEY_ONLY_VIEW_PROMPT = "Enter A to accept, the number to edit the token, F to hide features, S to skip, U to undo, or X to exit.";
-    static final String KEY_VIEW_PROMPT = "Enter A to accept, the number to edit the token, F to hide features, FA to show all features, S to skip, U to undo, or X to exit.";
-    static final String SEQUENCE_PROMPT = "Enter A to accept, the number to edit the token, S to skip, U to undo, or X to exit.";
-    static final String VERBOSE_FEATURES_PROMPT = "Enter A to accept, the number to edit the token, FA to show all features, S to skip, U to undo, or X to exit.";
-    static final String VERBOSE_ONLY_VIEW_PROMPT = "Enter A to accept, the number to edit the token, FA to hide features, S to skip, U to undo, or X to exit.";
+    static final String ACTION_KEY_LINE = "A accept   # change tag   S skip   U undo   X exit";
+    static final String BOTH_ALL_VIEW_KEY_LINE = "F show key features   FA hide features";
+    static final String BOTH_KEY_LINE = "F show key features   FA show all features";
+    static final String BOTH_KEY_VIEW_KEY_LINE = "F hide features   FA show all features";
+    static final String KEY_ONLY_KEY_LINE = "F show key features";
+    static final String KEY_ONLY_VIEW_KEY_LINE = "F hide features";
+    static final String VERBOSE_ONLY_KEY_LINE = "FA show all features";
+    static final String VERBOSE_ONLY_VIEW_KEY_LINE = "FA hide features";
 
     private TaggingPrompts() {}
 }

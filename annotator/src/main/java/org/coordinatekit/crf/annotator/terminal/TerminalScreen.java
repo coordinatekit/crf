@@ -35,6 +35,8 @@ import java.util.Objects;
  * The terminal supplied at construction is borrowed, not owned; this class never closes it.
  */
 final class TerminalScreen {
+    private static final String PROMPT = "> ";
+
     private final LineReader lineReader;
     private final Terminal terminal;
 
@@ -49,15 +51,15 @@ final class TerminalScreen {
     }
 
     /**
-     * Reads a line from the terminal, returning null when the input stream signals end-of-file or the
-     * user interrupts it, for example with Ctrl-D or Ctrl-C.
+     * Prompts with {@code >} and reads a line from the terminal, returning null when the input stream
+     * signals end-of-file or the user interrupts it, for example with Ctrl-D or Ctrl-C.
      *
      * @return the line read, or null when input ends
      */
     @Nullable
     String readLine() {
         try {
-            return lineReader.readLine();
+            return lineReader.readLine(PROMPT);
         } catch (EndOfFileException | UserInterruptException exception) {
             return null;
         }

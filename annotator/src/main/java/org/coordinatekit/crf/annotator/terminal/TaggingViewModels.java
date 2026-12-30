@@ -44,7 +44,9 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.NULL_VALU
  * can be asserted on directly.
  */
 final class TaggingViewModels {
+    private static final String ACTION_KEY_LINE = "A accept   # change tag   S skip   U undo   X exit";
     private static final String EDIT_PROMPT = "Enter the number to select the correct tag or C to cancel.";
+    private static final String KEY_SEPARATOR = "   ";
 
     private TaggingViewModels() {}
 
@@ -117,45 +119,6 @@ final class TaggingViewModels {
     }
 
     /**
-     * Builds the footer prompt for the sequence screen. The accept, edit, skip, undo, and exit actions
-     * are always offered. {@code F} steps the feature view down one rung (all to key, key to hidden)
-     * and {@code FA} jumps straight to showing all features, so on the all-features screen {@code FA}
-     * is dropped wherever {@code F} can step down to the key view. A verbose-only sequence has no key
-     * rung, so its all-features screen instead offers {@code FA} to hide the features.
-     *
-     * @param availability which feature sources the sequence carries
-     * @param effectiveView the feature view in effect for the sequence
-     * @return the footer prompt line
-     */
-    private static String footerPrompt(FeatureAvailability availability, FeatureView effectiveView) {
-        StringBuilder prompt = new StringBuilder("Enter A to accept, the number to edit the token,");
-        switch (effectiveView) {
-            case NONE -> {
-                if (availability.keyAvailable()) {
-                    prompt.append(" F to show key features,");
-                } else if (availability.verboseAvailable()) {
-                    prompt.append(" FA to show all features,");
-                }
-            }
-            case KEY -> {
-                prompt.append(" F to hide features,");
-                if (availability.verboseAvailable()) {
-                    prompt.append(" FA to show all features,");
-                }
-            }
-            case ALL -> {
-                if (availability.keyAvailable()) {
-                    prompt.append(" F to show key features only,");
-                } else {
-                    prompt.append(" FA to hide features,");
-                }
-            }
-        }
-        prompt.append(" S to skip, U to undo, or X to exit.");
-        return prompt.toString();
-    }
-
-    /**
      * Formats a confidence {@code value} to four decimal places, or returns the
      * {@value TerminalDisplay#NULL_VALUE_PLACEHOLDER} placeholder when it is null.
      *
@@ -218,6 +181,29 @@ final class TaggingViewModels {
     }
 
     /**
+     * Builds the key lines shown at the bottom of the sequence screen. The first line lists the
+     * actions, which are always offered. The second lists the feature keys that work on the sequence,
+     * and is left out when the sequence carries no features. {@code F} is listed when key features are
+     * available, and it hides them in the {@link FeatureView#KEY} view. {@code FA} is listed when
+     * verbose features are available, and it hides the features in the {@link FeatureView#ALL} view.
+     *
+     * @param availability which feature sources the sequence carries
+     * @param effectiveView the feature view in effect for the sequence
+     * @return the key lines, in display order
+     */
+    private static List<String> keyLines(FeatureAvailability availability, FeatureView effectiveView) {
+        List<String> featureKeys = new ArrayList<>(2);
+        if (availability.keyAvailable()) {
+            featureKeys.add(effectiveView == FeatureView.KEY ? "F hide features" : "F show key features");
+        }
+        if (availability.verboseAvailable()) {
+            featureKeys.add(effectiveView == FeatureView.ALL ? "FA hide features" : "FA show all features");
+        }
+        return featureKeys.isEmpty() ? List.of(ACTION_KEY_LINE)
+                : List.of(ACTION_KEY_LINE, String.join(KEY_SEPARATOR, featureKeys));
+    }
+
+    /**
      * Builds the header line shown above both screens: the sequence's position in the input, followed
      * by the counts of the session.
      *
@@ -233,7 +219,7 @@ final class TaggingViewModels {
     /**
      * Builds the sequence-screen description: the header, the surface line, one row per token, an
      * optional feature section when {@code effectiveView} is not {@link FeatureView#NONE}, an optional
-     * total-likelihood line, and the footer prompt.
+     * total-likelihood line, and the key lines.
      *
      * <p>
      * Each token's confidence reflects its {@link AnnotatorSequence#currentTags() current tag}, looked
@@ -322,12 +308,13 @@ final class TaggingViewModels {
                 tokenRows,
                 featureRows,
                 totalLikelihoodText,
-                footerPrompt(sequence.featureAvailability(), effectiveView)
+                keyLines(sequence.featureAvailability(), effectiveView)
         );
     }
 
     /**
-     * Returns the model's suggestion for {@code token}, or {@code null} when it has none.
+     * Returns the model's suggestion for {@code token}, such as {@code Street (0.9417)}, or
+     * {@code null} when it has none.
      *
      * <p>
      * A token has a suggestion when its top-scoring tag scores strictly higher than the
@@ -341,7 +328,7 @@ final class TaggingViewModels {
      * @param <T> the tag type
      * @return the suggestion, or {@code null} when no tag outscores the initial tag
      */
-    private static <T extends Comparable<T>> TaggingViewModel.@Nullable Suggestion suggestion(
+    private static <T extends Comparable<T>> @Nullable String suggestion(
             AnnotatorToken<T> token,
             TagProvider<T> tagProvider
     ) {
@@ -355,7 +342,7 @@ final class TaggingViewModels {
         if (topScore == null || topScore <= (initialConfidence == null ? 0.0 : initialConfidence)) {
             return null;
         }
-        return new TaggingViewModel.Suggestion(tagToString(tagProvider, top.getKey()), formatConfidence(topScore));
+        return tagToString(tagProvider, top.getKey()) + " (" + formatConfidence(topScore) + ")";
     }
 
     /**

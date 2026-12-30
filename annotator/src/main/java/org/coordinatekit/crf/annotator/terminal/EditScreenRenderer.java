@@ -39,7 +39,9 @@ final class EditScreenRenderer {
         builder.append(System.lineSeparator());
         builder.append(viewModel.surfaceLine());
         builder.append(System.lineSeparator());
+        builder.append(System.lineSeparator());
         builder.append(viewModel.tokenLine());
+        builder.append(System.lineSeparator());
         builder.append(System.lineSeparator());
 
         TerminalTable.Builder table = TerminalTable.builder()
@@ -51,6 +53,7 @@ final class EditScreenRenderer {
         }
         table.build().appendTo(builder);
 
+        builder.append(System.lineSeparator());
         builder.append(viewModel.prompt());
     }
 }
