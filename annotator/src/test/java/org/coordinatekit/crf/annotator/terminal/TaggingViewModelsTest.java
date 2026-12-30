@@ -45,13 +45,14 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.sequenceWith;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.withCurrentTags;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.ALL_VIEW_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_FEATURES_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_ONLY_VIEW_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_VIEW_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.SEQUENCE_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.VERBOSE_FEATURES_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.VERBOSE_ONLY_VIEW_PROMPT;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.ACTION_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_ALL_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_NONE_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.editScreen;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenceViewModel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,13 +61,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class TaggingViewModelsTest {
     record FeatureRowsParameters(String name, FeatureView effectiveView, List<String> expectedFeaturesText) {}
-
-    record FooterPromptParameters(
-            String name,
-            FeatureAvailability availability,
-            FeatureView effectiveView,
-            String expectedPrompt
-    ) {}
 
     record TotalLikelihoodParameters(
             String name,
@@ -101,81 +95,6 @@ class TaggingViewModelsTest {
                 viewModel.tagRows()
         );
         assertEquals(List.of("DT", "NN", "VB"), editScreen.candidateTags());
-    }
-
-    static Stream<FooterPromptParameters> footerPrompt() {
-        return Stream.of(
-                new FooterPromptParameters(
-                        "no_features_legacy_prompt",
-                        FeatureAvailability.NONE,
-                        FeatureView.NONE,
-                        SEQUENCE_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "key_only",
-                        FeatureAvailability.KEY_ONLY,
-                        FeatureView.NONE,
-                        KEY_FEATURES_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "key_and_verbose",
-                        FeatureAvailability.BOTH,
-                        FeatureView.NONE,
-                        KEY_FEATURES_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "verbose_only",
-                        FeatureAvailability.VERBOSE_ONLY,
-                        FeatureView.NONE,
-                        VERBOSE_FEATURES_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "key_view_offers_hide_and_show_all",
-                        FeatureAvailability.BOTH,
-                        FeatureView.KEY,
-                        KEY_VIEW_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "all_view_offers_show_key_only",
-                        FeatureAvailability.BOTH,
-                        FeatureView.ALL,
-                        ALL_VIEW_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "key_only_view_offers_hide",
-                        FeatureAvailability.KEY_ONLY,
-                        FeatureView.KEY,
-                        KEY_ONLY_VIEW_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "verbose_only_view_offers_hide",
-                        FeatureAvailability.VERBOSE_ONLY,
-                        FeatureView.ALL,
-                        VERBOSE_ONLY_VIEW_PROMPT
-                )
-        );
-    }
-
-    @MethodSource
-    @ParameterizedTest
-    void footerPrompt(FooterPromptParameters parameters) {
-        // ARRANGE //
-        AnnotatorSequence<String> sequence = sequenceWith(parameters.availability());
-
-        // ACT //
-        TaggingViewModel viewModel = sequenceViewModel(
-                sequence,
-                ONE_SEQUENCE_PROGRESS,
-                parameters.effectiveView(),
-                TAG_PROVIDER,
-                new DefaultFeatureFormat(),
-                0.80,
-                null,
-                null
-        );
-
-        // ASSERT //
-        assertEquals(parameters.expectedPrompt(), viewModel.footerPrompt());
     }
 
     record HeaderAndSurfaceLineParameters(
@@ -282,6 +201,88 @@ class TaggingViewModelsTest {
         assertEquals(parameters.expectedSurfaceLine(), viewModel.surfaceLine());
         assertEquals(parameters.expectedHeaderLine(), editViewModel.headerLine());
         assertEquals(parameters.expectedSurfaceLine(), editViewModel.surfaceLine());
+    }
+
+    record KeyLinesParameters(
+            String name,
+            FeatureAvailability availability,
+            FeatureView effectiveView,
+            List<String> expectedKeyLines
+    ) {}
+
+    static Stream<KeyLinesParameters> keyLines() {
+        return Stream.of(
+                new KeyLinesParameters(
+                        "no_features",
+                        FeatureAvailability.NONE,
+                        FeatureView.NONE,
+                        List.of(ACTION_KEY_LINE)
+                ),
+                new KeyLinesParameters(
+                        "key_only",
+                        FeatureAvailability.KEY_ONLY,
+                        FeatureView.NONE,
+                        List.of(ACTION_KEY_LINE, KEY_ONLY_NONE_VIEW)
+                ),
+                new KeyLinesParameters(
+                        "key_only_in_key_view",
+                        FeatureAvailability.KEY_ONLY,
+                        FeatureView.KEY,
+                        List.of(ACTION_KEY_LINE, KEY_ONLY_KEY_VIEW)
+                ),
+                new KeyLinesParameters(
+                        "verbose_only",
+                        FeatureAvailability.VERBOSE_ONLY,
+                        FeatureView.NONE,
+                        List.of(ACTION_KEY_LINE, VERBOSE_ONLY_NONE_VIEW)
+                ),
+                new KeyLinesParameters(
+                        "verbose_only_in_all_view",
+                        FeatureAvailability.VERBOSE_ONLY,
+                        FeatureView.ALL,
+                        List.of(ACTION_KEY_LINE, VERBOSE_ONLY_ALL_VIEW)
+                ),
+                new KeyLinesParameters(
+                        "key_and_verbose",
+                        FeatureAvailability.BOTH,
+                        FeatureView.NONE,
+                        List.of(ACTION_KEY_LINE, BOTH_NONE_VIEW)
+                ),
+                new KeyLinesParameters(
+                        "key_and_verbose_in_key_view",
+                        FeatureAvailability.BOTH,
+                        FeatureView.KEY,
+                        List.of(ACTION_KEY_LINE, BOTH_KEY_VIEW)
+                ),
+                new KeyLinesParameters(
+                        "key_and_verbose_in_all_view",
+                        FeatureAvailability.BOTH,
+                        FeatureView.ALL,
+                        List.of(ACTION_KEY_LINE, BOTH_ALL_VIEW)
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void keyLines(KeyLinesParameters parameters) {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = sequenceWith(parameters.availability());
+
+        // ACT //
+        TaggingViewModel viewModel = sequenceViewModel(
+                sequence,
+                ONE_SEQUENCE_PROGRESS,
+                parameters.effectiveView(),
+                TAG_PROVIDER,
+                new DefaultFeatureFormat(),
+                0.80,
+                null,
+                null
+        );
+
+        // ASSERT //
+        assertEquals(parameters.expectedKeyLines(), viewModel.keyLines());
     }
 
     @Test
@@ -400,16 +401,7 @@ class TaggingViewModelsTest {
 
         // ASSERT //
         assertEquals(
-                List.of(
-                        new TaggingViewModel.TokenRow(
-                                "1",
-                                "jumps",
-                                "VB",
-                                "0.9700 (was 0.0200)",
-                                false,
-                                new TaggingViewModel.Suggestion("VB", "0.9700")
-                        )
-                ),
+                List.of(new TaggingViewModel.TokenRow("1", "jumps", "VB", "0.9700 (was 0.0200)", false, "VB (0.9700)")),
                 viewModel.tokenRows()
         );
     }
@@ -436,14 +428,7 @@ class TaggingViewModelsTest {
                         "threshold_of_zero_highlights_nothing",
                         storedTagSequence(scoreMap("DT", 0.9, "NN", 0.1), "VB"),
                         0.0,
-                        new TaggingViewModel.TokenRow(
-                                "1",
-                                "jumps",
-                                "VB",
-                                "—",
-                                false,
-                                new TaggingViewModel.Suggestion("DT", "0.9000")
-                        )
+                        new TaggingViewModel.TokenRow("1", "jumps", "VB", "—", false, "DT (0.9000)")
                 ),
                 new ScorelessTagParameters(
                         "without_a_model",
@@ -503,7 +488,7 @@ class TaggingViewModelsTest {
             Map<String, Double> scores,
             String storedTag,
             String expectedConfidenceText,
-            TaggingViewModel.@Nullable Suggestion expectedSuggestion,
+            @Nullable String expectedSuggestionText,
             boolean expectedLowConfidence
     ) {}
 
@@ -514,7 +499,7 @@ class TaggingViewModelsTest {
                         scoreMap("VB", 0.97, "NN", 0.02),
                         "NN",
                         "0.0200",
-                        new TaggingViewModel.Suggestion("VB", "0.9700"),
+                        "VB (0.9700)",
                         true
                 ),
                 new SuggestionParameters(
@@ -522,7 +507,7 @@ class TaggingViewModelsTest {
                         scoreMap("DT", 0.9, "NN", 0.1),
                         "VB",
                         "—",
-                        new TaggingViewModel.Suggestion("DT", "0.9000"),
+                        "DT (0.9000)",
                         true
                 ),
                 new SuggestionParameters(
@@ -558,7 +543,7 @@ class TaggingViewModelsTest {
         // ASSERT //
         TaggingViewModel.TokenRow row = viewModel.tokenRows().getFirst();
         assertEquals(parameters.expectedConfidenceText(), row.confidenceText());
-        assertEquals(parameters.expectedSuggestion(), row.suggestion());
+        assertEquals(parameters.expectedSuggestionText(), row.suggestionText());
         assertEquals(parameters.expectedLowConfidence(), row.lowConfidence());
     }
 

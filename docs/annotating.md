@@ -110,6 +110,7 @@ crf annotate --input lines.txt --output pos-training.xml
 ```
 Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
 A cat sat on the mat
+
 ##  Token  Tag      Confidence
 --  -----  -------  ----------
 1   A      Unknown  —
@@ -118,7 +119,9 @@ A cat sat on the mat
 4   on     Unknown  —
 5   the    Unknown  —
 6   mat    Unknown  —
-Enter A to accept, the number to edit the token, S to skip, U to undo, or X to exit.
+
+A accept   # change tag   S skip   U undo   X exit
+>
 ```
 
 The header gives the position in the input and how many sequences you have
@@ -126,16 +129,18 @@ accepted, skipped, and left, with the text of the line under it.
 
 Each row is one token. `Tag` is the tag currently assigned. Here it reads
 `Unknown` on every row, because nothing has tagged the tokens yet. `Confidence`
-is the model's confidence in that tag; with no model it shows `—`. The footer
-lists the keys the screen accepts. Type a single key, or a token number, and
-press enter.
+is the model's confidence in that tag; with no model it shows `—`. The lines
+below the table list the keys the screen accepts, where `#` stands for a token
+number. Type one at the `>` prompt and press enter.
 
 To correct a token, type its number. Token 1 is `A`, a determiner, so type `1`:
 
 ```
 Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
 A cat sat on the mat
+
 Token 1 of 6: A
+
 ##  Tag          Confidence
 --  -----------  ----------
 1   Adjective    —
@@ -144,13 +149,16 @@ Token 1 of 6: A
 4   Preposition  —
 5   Unknown      —
 6   Verb         —
+
 Enter the number to select the correct tag or C to cancel.
+>
 ```
 
 The edit screen lists every tag your tag provider defines. Type the number of the
 right one, `2` for `Determiner`, and you return to the sequence screen with token
-1 updated. A changed row also shows the confidence it had before, as
-`— (was —)`. `C` cancels and changes nothing.
+1 updated. While a token's tag differs from the one it started with, its row also
+shows the confidence of the starting tag, as `— (was —)`. `C` cancels and changes
+nothing.
 
 Work through the rest the same way. `U` undoes your last tag change if you pick
 the wrong one. `S` skips the whole line: it is written as a
@@ -285,6 +293,7 @@ pre-tagged by the model:
 Continuing at sequence 3 of 4.
 Sequence 3 of 4 (2 accepted, 0 skipped, 2 left)
 The quick brown fox jumps over the lazy dog
+
 ##  Token  Tag          Confidence
 --  -----  -----------  ----------
 1   The    Determiner   0.8274
@@ -298,7 +307,10 @@ The quick brown fox jumps over the lazy dog
 9   dog    Noun         0.8181
 
 Total likelihood: 0.1315
-Enter A to accept, the number to edit the token, FA to show all features, S to skip, U to undo, or X to exit.
+
+A accept   # change tag   S skip   U undo   X exit
+FA show all features
+>
 ```
 
 Every token carries the model's tag and its confidence, so the `Confidence`
@@ -357,10 +369,11 @@ those, the second in the file, stores `quick` as `Noun`:
 ```
 Sequence 2 of 5 (0 accepted, 0 skipped, 2 left)
 The quick brown fox jumps over the lazy dog
-##  Token  Tag          Confidence  Model Tag  Model Confidence
---  -----  -----------  ----------  ---------  ----------------
+
+##  Token  Tag          Confidence  Suggestion
+--  -----  -----------  ----------  ------------------
 1   The    Determiner   0.9823
-2   quick  Noun         0.0180      Adjective  0.9604
+2   quick  Noun         0.0180      Adjective (0.9604)
 3   brown  Adjective    0.9745
 4   fox    Noun         0.9851
 5   jumps  Verb         0.9818
@@ -370,15 +383,18 @@ The quick brown fox jumps over the lazy dog
 9   dog    Noun         0.9838
 
 Total likelihood: 0.0116
-Enter A to accept, the number to edit the token, FA to show all features, S to skip, U to undo, or X to exit.
+
+A accept   # change tag   S skip   U undo   X exit
+FA show all features
+>
 ```
 
 The header gives the sequence's position in the file, and its counts cover the
 flagged sequences only. The `Tag` column holds the stored tag, and `Confidence`
 is the probability the model gives it, or `—` for a tag the model does not know.
-The `Model Tag` and `Model Confidence` columns show the model's own choice on
-rows where it scores a tag above the stored one. Rows below the threshold are in
-bold yellow, here `quick`.
+The `Suggestion` column shows the model's own choice and its probability on rows
+where it scores a tag above the stored one, and appears only when at least one row
+has such a tag. Rows below the threshold are in bold yellow, here `quick`.
 
 Correct a tag with the same number-then-edit step as before, then accept. Each
 key writes something different:

@@ -17,7 +17,6 @@ package org.coordinatekit.crf.annotator.terminal;
 
 import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStringBuilder;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -25,22 +24,49 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EditScreenRendererTest {
-    record AppendToParameters(String name, List<EditViewModel.TagRow> tagRows, List<String> expectedRowPatterns) {}
+    record AppendToParameters(String name, List<EditViewModel.TagRow> tagRows, String expectedScreen) {}
 
     static Stream<AppendToParameters> appendTo() {
         return Stream.of(
                 new AppendToParameters(
-                        "populated_rows_render_number_tag_and_confidence",
+                        "tag_rows",
                         List.of(
-                                new EditViewModel.TagRow("1", "DT", "0.9000"),
-                                new EditViewModel.TagRow("2", "NN", "0.1000")
+                                new EditViewModel.TagRow("1", "Adjective", "—"),
+                                new EditViewModel.TagRow("2", "Determiner", "—"),
+                                new EditViewModel.TagRow("3", "Noun", "—"),
+                                new EditViewModel.TagRow("4", "Preposition", "—"),
+                                new EditViewModel.TagRow("5", "Unknown", "—"),
+                                new EditViewModel.TagRow("6", "Verb", "—")
                         ),
-                        List.of("1\\s+DT\\s+0\\.9000", "2\\s+NN\\s+0\\.1000")
+                        """
+                                Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+                                A cat sat on the mat
+
+                                Token 1 of 6: A
+
+                                ##  Tag          Confidence
+                                --  -----------  ----------
+                                1   Adjective    —
+                                2   Determiner   —
+                                3   Noun         —
+                                4   Preposition  —
+                                5   Unknown      —
+                                6   Verb         —
+
+                                Enter the number to select the correct tag or C to cancel."""
                 ),
-                new AppendToParameters("empty_rows_render_header_and_prompt_only", List.of(), List.of())
+                new AppendToParameters("no_tag_rows", List.of(), """
+                        Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+                        A cat sat on the mat
+
+                        Token 1 of 6: A
+
+                        ##  Tag  Confidence
+                        --  ---  ----------
+
+                        Enter the number to select the correct tag or C to cancel.""")
         );
     }
 
@@ -49,9 +75,9 @@ class EditScreenRendererTest {
     void appendTo(AppendToParameters parameters) {
         // ARRANGE //
         EditViewModel viewModel = new EditViewModel(
-                "Sequence 1 of 1",
-                "the fox",
-                "Token 1 of 2: the",
+                "Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)",
+                "A cat sat on the mat",
+                "Token 1 of 6: A",
                 parameters.tagRows(),
                 "Enter the number to select the correct tag or C to cancel."
         );
@@ -60,36 +86,8 @@ class EditScreenRendererTest {
         String output = render(viewModel);
 
         // ASSERT //
-        assertTrue(output.contains("Sequence 1 of 1"), "expected the header line");
-        assertTrue(output.contains("Token 1 of 2: the"), "expected the token line");
-        assertTrue(
-                output.lines()
-                        .anyMatch(line -> line.contains("##") && line.contains("Tag") && line.contains("Confidence")),
-                "expected the column header row"
-        );
-        for (String rowPattern : parameters.expectedRowPatterns()) {
-            assertTrue(
-                    output.lines().anyMatch(line -> line.trim().matches(rowPattern)),
-                    "expected a tag row matching: " + rowPattern
-            );
-        }
-        assertTrue(
-                output.contains("Enter the number to select the correct tag or C to cancel."),
-                "expected the selection prompt"
-        );
-    }
-
-    @Test
-    void appendTo__surfaceLine() {
-        // ARRANGE //
-        EditViewModel viewModel = new EditViewModel("HEADER", "$5", "TOKEN LINE", List.of(), "PROMPT");
-
-        // ACT //
-        String output = render(viewModel);
-
-        // ASSERT //
-        List<String> lines = AttributedString.stripAnsi(output).lines().toList();
-        assertEquals(List.of("HEADER", "$5", "TOKEN LINE"), lines.subList(0, 3));
+        List<String> lines = AttributedString.stripAnsi(output).lines().map(String::stripTrailing).toList();
+        assertEquals(parameters.expectedScreen().lines().toList(), lines);
     }
 
     private static String render(EditViewModel viewModel) {

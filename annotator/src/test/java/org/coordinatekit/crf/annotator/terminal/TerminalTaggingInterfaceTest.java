@@ -26,13 +26,12 @@ import static org.coordinatekit.crf.annotator.TaggingAction.accept;
 import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
 import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.annotator.TaggingAction.undo;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.ALL_VIEW_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_FEATURES_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_ONLY_VIEW_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.KEY_VIEW_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.SEQUENCE_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.VERBOSE_FEATURES_PROMPT;
-import static org.coordinatekit.crf.annotator.terminal.TaggingPrompts.VERBOSE_ONLY_VIEW_PROMPT;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.ACTION_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_ALL_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_NONE_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -52,6 +51,7 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.tag.TaggedTokenizations;
+import org.jline.terminal.Size;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.impl.DumbTerminal;
 import org.jline.utils.AttributedString;
@@ -110,13 +110,6 @@ class TerminalTaggingInterfaceTest {
             long expectedHeadingCount
     ) {}
 
-    record FooterPromptParameters(
-            String name,
-            Supplier<AnnotatorSequence<PartOfSpeech>> sequenceSupplier,
-            String input,
-            String expectedPrompt
-    ) {}
-
     record InteractionResult<R> (R result, String output) {}
 
     enum PartOfSpeech {
@@ -152,8 +145,8 @@ class TerminalTaggingInterfaceTest {
     private static final String BOLD_YELLOW = AnnotatorTestSupport.boldYellowEscape();
     private static final String EDIT_PROMPT = "Enter the number to select the correct tag or C to cancel.";
     private static final String FEATURES_HEADING = "Features";
-    // Common prefix of every footer prompt; used to locate where a prompt begins in the output.
-    private static final String FOOTER_PROMPT_PREFIX = "Enter A to accept";
+    // Start of the first key line; used to locate where the key lines begin in the output.
+    private static final String KEY_LINES_PREFIX = "A accept";
     private static final List<Double> WITH_MODEL_CONFIDENCES = List
             .of(0.99, 0.55, 0.92, 0.97, 0.95, 0.88, 0.99, 0.62, 0.95, 0.91);
 
@@ -321,11 +314,11 @@ class TerminalTaggingInterfaceTest {
     }
 
     private static String editScreenRegion(String output) {
-        int sequencePromptIndex = output.indexOf(SEQUENCE_PROMPT);
-        if (sequencePromptIndex < 0) {
-            throw new AssertionError("sequence-screen prompt not found in output");
+        int keyLineIndex = output.indexOf(ACTION_KEY_LINE);
+        if (keyLineIndex < 0) {
+            throw new AssertionError("sequence-screen key line not found in output");
         }
-        int start = sequencePromptIndex + SEQUENCE_PROMPT.length();
+        int start = keyLineIndex + ACTION_KEY_LINE.length();
         int end = output.indexOf(EDIT_PROMPT, start);
         if (end < 0) {
             throw new AssertionError("edit-screen prompt not found in output");
@@ -395,9 +388,9 @@ class TerminalTaggingInterfaceTest {
         if (headingIndex < 0) {
             throw new AssertionError("features heading not found in output");
         }
-        int end = output.indexOf(FOOTER_PROMPT_PREFIX, headingIndex);
+        int end = output.indexOf(KEY_LINES_PREFIX, headingIndex);
         if (end < 0) {
-            throw new AssertionError("footer prompt not found after features heading");
+            throw new AssertionError("key lines not found after features heading");
         }
         return output.substring(headingIndex, end);
     }
@@ -558,62 +551,52 @@ class TerminalTaggingInterfaceTest {
         assertEquals(2, featuresHeadingCount(interaction.output()));
     }
 
-    static Stream<FooterPromptParameters> footerPrompt() {
+    private static List<PartOfSpeech> initialTagsWithSecondTokenSwapped(AnnotatorSequence<PartOfSpeech> sequence) {
+        List<PartOfSpeech> tags = new ArrayList<>(initialTagsOf(sequence));
+        List<PartOfSpeech> canonicalTags = List.copyOf(sequence.tokens().get(1).alternativeTagScores().keySet());
+        tags.set(1, canonicalTags.get(1));
+        return tags;
+    }
+
+    record KeyLineParameters(
+            String name,
+            Supplier<AnnotatorSequence<PartOfSpeech>> sequenceSupplier,
+            String input,
+            String expectedKeyLine
+    ) {}
+
+    static Stream<KeyLineParameters> keyLineFollowsFeatureView() {
         return Stream.of(
-                new FooterPromptParameters(
-                        "no_features_legacy_prompt",
-                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
-                        "A\n",
-                        SEQUENCE_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "key_features_only",
-                        () -> featureAnnotatorSequence(true, false),
-                        "A\n",
-                        KEY_FEATURES_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "key_and_verbose_features",
-                        () -> featureAnnotatorSequence(true, true),
-                        "A\n",
-                        KEY_FEATURES_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "verbose_features_only",
-                        () -> featureAnnotatorSequence(false, true),
-                        "A\n",
-                        VERBOSE_FEATURES_PROMPT
-                ),
-                new FooterPromptParameters(
-                        "key_view_offers_hide_and_show_all",
+                new KeyLineParameters(
+                        "F_with_key_and_verbose_features",
                         () -> featureAnnotatorSequence(true, true),
                         "F\nA\n",
-                        KEY_VIEW_PROMPT
+                        BOTH_KEY_VIEW
                 ),
-                new FooterPromptParameters(
-                        "all_view_offers_show_key_only",
+                new KeyLineParameters(
+                        "FA_with_key_and_verbose_features",
                         () -> featureAnnotatorSequence(true, true),
                         "FA\nA\n",
-                        ALL_VIEW_PROMPT
+                        BOTH_ALL_VIEW
                 ),
-                new FooterPromptParameters(
-                        "key_only_view_offers_hide",
+                new KeyLineParameters(
+                        "F_with_key_features_only",
                         () -> featureAnnotatorSequence(true, false),
                         "F\nA\n",
-                        KEY_ONLY_VIEW_PROMPT
+                        KEY_ONLY_KEY_VIEW
                 ),
-                new FooterPromptParameters(
-                        "verbose_only_view_offers_hide",
+                new KeyLineParameters(
+                        "FA_with_verbose_features_only",
                         () -> featureAnnotatorSequence(false, true),
                         "FA\nA\n",
-                        VERBOSE_ONLY_VIEW_PROMPT
+                        VERBOSE_ONLY_ALL_VIEW
                 )
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void footerPrompt(FooterPromptParameters parameters) throws Exception {
+    void keyLineFollowsFeatureView(KeyLineParameters parameters) throws Exception {
         // ARRANGE //
         var sequence = parameters.sequenceSupplier().get();
 
@@ -622,17 +605,10 @@ class TerminalTaggingInterfaceTest {
 
         // ASSERT //
         assertEquals(Choice.ACCEPT, interaction.result().choice());
-        boolean promptLineFound = interaction.output()
+        boolean keyLineFound = interaction.output()
                 .lines()
-                .anyMatch(line -> line.trim().equals(parameters.expectedPrompt()));
-        assertTrue(promptLineFound, "expected footer prompt: " + parameters.expectedPrompt());
-    }
-
-    private static List<PartOfSpeech> initialTagsWithSecondTokenSwapped(AnnotatorSequence<PartOfSpeech> sequence) {
-        List<PartOfSpeech> tags = new ArrayList<>(initialTagsOf(sequence));
-        List<PartOfSpeech> canonicalTags = List.copyOf(sequence.tokens().get(1).alternativeTagScores().keySet());
-        tags.set(1, canonicalTags.get(1));
-        return tags;
+                .anyMatch(line -> line.trim().equals(parameters.expectedKeyLine()));
+        assertTrue(keyLineFound, "expected key line: " + parameters.expectedKeyLine());
     }
 
     private static AnnotatorSequence<PartOfSpeech> noModelAnnotatorSequence() {
@@ -658,6 +634,23 @@ class TerminalTaggingInterfaceTest {
             boolean found = editRegion.lines().map(String::trim).anyMatch(line -> line.matches(rowPattern));
             assertTrue(found, "expected edit-screen row " + rowNumber + " to list tag " + tag);
         }
+    }
+
+    @Test
+    void present__promptsBelowTheKeysOnBothScreens() throws Exception {
+        // ARRANGE //
+        var sequence = featureAnnotatorSequence(true, true);
+
+        // ACT //
+        var interaction = run("1\nC\nA\n", sequence);
+
+        // ASSERT //
+        String output = AttributedString.stripAnsi(interaction.output()).replace("\r", "");
+        assertTrue(
+                output.contains(BOTH_NONE_VIEW + "\n> "),
+                "expected the prompt directly below the sequence screen's keys"
+        );
+        assertTrue(output.contains(EDIT_PROMPT + "\n> "), "expected the prompt directly below the edit screen");
     }
 
     record PresentReturnsParameters(
@@ -764,17 +757,13 @@ class TerminalTaggingInterfaceTest {
         assertTrue(
                 AttributedString.stripAnsi(firstScreen)
                         .lines()
-                        .anyMatch(
-                                line -> line.matches(
-                                        "##\\s+Token\\s+Tag\\s+Confidence\\s+Model Tag\\s+Model Confidence\\s*"
-                                )
-                        ),
-                "expected the Model Tag and Model Confidence column headers"
+                        .anyMatch(line -> line.matches("##\\s+Token\\s+Tag\\s+Confidence\\s+Suggestion\\s*")),
+                "expected the Suggestion column header"
         );
         String firstRow = thirdTokenRow(firstScreen);
         assertTrue(firstRow.contains(BOLD_YELLOW), "expected the disagreeing row to be highlighted");
         assertTrue(
-                AttributedString.stripAnsi(firstRow).matches(".*\\sVerb\\s+0\\.9700\\s*"),
+                AttributedString.stripAnsi(firstRow).matches(".*\\sVerb \\(0\\.9700\\)\\s*"),
                 "expected the model suggestion"
         );
 
@@ -785,7 +774,7 @@ class TerminalTaggingInterfaceTest {
         assertFalse(editedRow.contains(BOLD_YELLOW), "expected the edited row not to be highlighted");
         assertTrue(editedRow.contains("0.9700 (was 0.0200)"), "expected the original confidence");
         assertTrue(
-                AttributedString.stripAnsi(editedRow).matches(".*\\sVerb\\s+0\\.9700\\s*"),
+                AttributedString.stripAnsi(editedRow).matches(".*\\sVerb \\(0\\.9700\\)\\s*"),
                 "expected the suggestion to remain"
         );
 
@@ -873,6 +862,8 @@ class TerminalTaggingInterfaceTest {
         ByteArrayInputStream in = new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (Terminal terminal = new DumbTerminal("test", "ansi", in, out, StandardCharsets.UTF_8)) {
+            // At the default size of zero by zero, JLine does not draw the prompt as a real terminal would.
+            terminal.setSize(Size.of(120, 40));
             TerminalTaggingInterface.Builder<PartOfSpeech> builder = TerminalTaggingInterface.<PartOfSpeech>builder()
                     .tagProvider(new PartOfSpeechTagProvider())
                     .terminal(terminal);
@@ -902,11 +893,11 @@ class TerminalTaggingInterfaceTest {
     }
 
     private static String sequenceScreenRegion(String output) {
-        int end = output.indexOf(SEQUENCE_PROMPT);
+        int end = output.indexOf(ACTION_KEY_LINE);
         if (end < 0) {
-            throw new AssertionError("sequence-screen prompt not found in output");
+            throw new AssertionError("sequence-screen key line not found in output");
         }
-        return output.substring(0, end + SEQUENCE_PROMPT.length());
+        return output.substring(0, end + ACTION_KEY_LINE.length());
     }
 
     private static AnnotatorSequence<PartOfSpeech> simpleAnnotatorSequence() {

@@ -25,17 +25,16 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.TAG_COLUM
 import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.TOTAL_LIKELIHOOD_LABEL;
 
 /**
- * Lays out a {@link TaggingViewModel} into a JLine {@link AttributedStringBuilder}: the header, the
- * surface line, the token table (low-confidence rows highlighted, with model tag and model
- * confidence columns when any row has a suggestion), an optional wrapping feature table, an
- * optional total-likelihood line, and the footer prompt. This is the only place the sequence
+ * Lays out a {@link TaggingViewModel} into a JLine {@link AttributedStringBuilder}: the header and
+ * surface line, the token table (low-confidence rows highlighted, with a suggestion column when any
+ * row has a suggestion), an optional wrapping feature table, an optional total-likelihood line, and
+ * the key lines. A blank line separates each of these parts. This is the only place the sequence
  * screen's styling and {@link TerminalTable} assembly live; all the content it lays out is
  * pre-derived on the view model.
  */
 final class SequenceScreenRenderer {
     private static final String FEATURES_COLUMN = "Features";
-    private static final String MODEL_CONFIDENCE_COLUMN = "Model Confidence";
-    private static final String MODEL_TAG_COLUMN = "Model Tag";
+    private static final String SUGGESTION_COLUMN = "Suggestion";
     private static final String TOKEN_COLUMN = "Token";
 
     private final int maxTokenDisplayWidth;
@@ -62,29 +61,29 @@ final class SequenceScreenRenderer {
         builder.append(System.lineSeparator());
         builder.append(viewModel.surfaceLine());
         builder.append(System.lineSeparator());
+        builder.append(System.lineSeparator());
 
         TerminalTable.Builder tokenTable = TerminalTable.builder()
                 .column(NUMBER_COLUMN)
                 .column(TOKEN_COLUMN, maxTokenDisplayWidth)
                 .column(TAG_COLUMN)
                 .column(CONFIDENCE_COLUMN);
-        boolean hasSuggestions = viewModel.tokenRows().stream().anyMatch(row -> row.suggestion() != null);
+        boolean hasSuggestions = viewModel.tokenRows().stream().anyMatch(row -> row.suggestionText() != null);
         if (hasSuggestions) {
-            tokenTable.column(MODEL_TAG_COLUMN).column(MODEL_CONFIDENCE_COLUMN);
+            tokenTable.column(SUGGESTION_COLUMN);
         }
         for (TaggingViewModel.TokenRow row : viewModel.tokenRows()) {
             AttributedStyle style = row.lowConfidence() ? AttributedStyle.BOLD.foreground(AttributedStyle.YELLOW)
                     : AttributedStyle.DEFAULT;
             if (hasSuggestions) {
-                TaggingViewModel.Suggestion suggestion = row.suggestion();
+                String suggestionText = row.suggestionText();
                 tokenTable.row(
                         style,
                         row.number(),
                         row.token(),
                         row.tagText(),
                         row.confidenceText(),
-                        suggestion == null ? "" : suggestion.tagText(),
-                        suggestion == null ? "" : suggestion.confidenceText()
+                        suggestionText == null ? "" : suggestionText
                 );
             } else {
                 tokenTable.row(style, row.number(), row.token(), row.tagText(), row.confidenceText());
@@ -112,6 +111,7 @@ final class SequenceScreenRenderer {
             builder.append(System.lineSeparator());
         }
 
-        builder.append(viewModel.footerPrompt());
+        builder.append(System.lineSeparator());
+        builder.append(String.join(System.lineSeparator(), viewModel.keyLines()));
     }
 }

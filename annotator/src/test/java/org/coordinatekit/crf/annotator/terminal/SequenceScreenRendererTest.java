@@ -18,7 +18,6 @@ package org.coordinatekit.crf.annotator.terminal;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport;
 import org.jline.utils.AttributedString;
 import org.jline.utils.AttributedStringBuilder;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -30,157 +29,153 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SequenceScreenRendererTest {
-    record FeatureSectionParameters(
-            String name,
-            @Nullable List<TaggingViewModel.FeatureRow> featureRows,
-            @Nullable String expectedFeatureCell
-    ) {}
-
-    record TotalLikelihoodParameters(
-            String name,
-            @Nullable String totalLikelihoodText,
-            @Nullable String expectedText
-    ) {}
-
     private static final String BOLD_YELLOW = AnnotatorTestSupport.boldYellowEscape();
 
-    static Stream<FeatureSectionParameters> appendTo__featureSectionVisibility() {
+    record AppendToParameters(String name, TaggingViewModel viewModel, String expectedScreen) {}
+
+    static Stream<AppendToParameters> appendTo() {
+        List<TaggingViewModel.TokenRow> addressRows = List.of(
+                new TaggingViewModel.TokenRow("1", "123", "Number", "0.9912", false, null),
+                new TaggingViewModel.TokenRow("2", "Main", "Street", "0.9874", false, null),
+                new TaggingViewModel.TokenRow("3", "St", "City", "0.0310", true, "Street (0.9417)"),
+                new TaggingViewModel.TokenRow("4", "Boston", "City", "0.9903", false, null)
+        );
+        String addressHeader = "Sequence 812 of 5,000 (43 accepted, 3 skipped, 14 left)";
+        String actionKeys = "A accept   # change tag   S skip   U undo   X exit";
         return Stream.of(
-                new FeatureSectionParameters("omits_section_when_feature_rows_null", null, null),
-                new FeatureSectionParameters(
-                        "renders_section_when_present",
-                        List.of(new TaggingViewModel.FeatureRow("1", "The", "CAP")),
-                        "CAP"
-                )
-        );
-    }
-
-    @MethodSource
-    @ParameterizedTest
-    void appendTo__featureSectionVisibility(FeatureSectionParameters parameters) {
-        // ARRANGE //
-        TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1",
-                "The fox",
-                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
-                parameters.featureRows(),
-                null,
-                "PROMPT"
-        );
-
-        // ACT //
-        String output = render(viewModel);
-
-        // ASSERT //
-        assertEquals(
-                parameters.featureRows() != null,
-                output.contains("Features"),
-                "expected the feature-section heading presence to match"
-        );
-        if (parameters.expectedFeatureCell() != null) {
-            assertTrue(
-                    output.contains(parameters.expectedFeatureCell()),
-                    "expected the feature cell: " + parameters.expectedFeatureCell()
-            );
-        }
-    }
-
-    record ModelColumnsParameters(
-            String name,
-            List<TaggingViewModel.TokenRow> tokenRows,
-            String expectedHeader,
-            List<String> expectedRows
-    ) {}
-
-    static Stream<ModelColumnsParameters> appendTo__modelColumns() {
-        return Stream.of(
-                new ModelColumnsParameters(
-                        "omitted_without_suggestions",
-                        List.of(
-                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null),
-                                new TaggingViewModel.TokenRow("2", "jumps", "NN", "0.0200", true, null)
+                new AppendToParameters(
+                        "suggestion_and_total_likelihood",
+                        new TaggingViewModel(
+                                addressHeader,
+                                "123 Main St Boston",
+                                addressRows,
+                                null,
+                                "0.0301",
+                                List.of(actionKeys, "FA show all features")
                         ),
-                        "##  Token  Tag  Confidence",
-                        List.of("1   The    DT   0.9900", "2   jumps  NN   0.0200")
+                        """
+                                Sequence 812 of 5,000 (43 accepted, 3 skipped, 14 left)
+                                123 Main St Boston
+
+                                ##  Token   Tag     Confidence  Suggestion
+                                --  ------  ------  ----------  ---------------
+                                1   123     Number  0.9912
+                                2   Main    Street  0.9874
+                                3   St      City    0.0310      Street (0.9417)
+                                4   Boston  City    0.9903
+
+                                Total likelihood: 0.0301
+
+                                A accept   # change tag   S skip   U undo   X exit
+                                FA show all features"""
                 ),
-                new ModelColumnsParameters(
-                        "rendered_with_one_suggestion",
-                        List.of(
-                                new TaggingViewModel.TokenRow("1", "The", "DT", "0.9900", false, null),
-                                new TaggingViewModel.TokenRow(
-                                        "2",
-                                        "jumps",
-                                        "NN",
-                                        "0.0200",
-                                        true,
-                                        new TaggingViewModel.Suggestion("VB", "0.9700")
-                                )
+                new AppendToParameters(
+                        "feature_table",
+                        new TaggingViewModel(
+                                addressHeader,
+                                "123 Main St Boston",
+                                addressRows,
+                                List.of(
+                                        new TaggingViewModel.FeatureRow("1", "123", "DIGITS"),
+                                        new TaggingViewModel.FeatureRow("2", "Main", "CAPITALIZED"),
+                                        new TaggingViewModel.FeatureRow("3", "St", "CAPITALIZED, SHORT"),
+                                        new TaggingViewModel.FeatureRow("4", "Boston", "CAPITALIZED")
+                                ),
+                                "0.0301",
+                                List.of(actionKeys, "FA hide features")
                         ),
-                        "##  Token  Tag  Confidence  Model Tag  Model Confidence",
-                        List.of("1   The    DT   0.9900", "2   jumps  NN   0.0200      VB         0.9700")
+                        """
+                                Sequence 812 of 5,000 (43 accepted, 3 skipped, 14 left)
+                                123 Main St Boston
+
+                                ##  Token   Tag     Confidence  Suggestion
+                                --  ------  ------  ----------  ---------------
+                                1   123     Number  0.9912
+                                2   Main    Street  0.9874
+                                3   St      City    0.0310      Street (0.9417)
+                                4   Boston  City    0.9903
+
+                                ##  Token   Features
+                                --  ------  ------------------
+                                1   123     DIGITS
+                                2   Main    CAPITALIZED
+                                3   St      CAPITALIZED, SHORT
+                                4   Boston  CAPITALIZED
+
+                                Total likelihood: 0.0301
+
+                                A accept   # change tag   S skip   U undo   X exit
+                                FA hide features"""
+                ),
+                new AppendToParameters(
+                        "feature_table_without_total_likelihood",
+                        new TaggingViewModel(
+                                "Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)",
+                                "A cat",
+                                List.of(
+                                        new TaggingViewModel.TokenRow("1", "A", "Unknown", "—", false, null),
+                                        new TaggingViewModel.TokenRow("2", "cat", "Unknown", "—", false, null)
+                                ),
+                                List.of(
+                                        new TaggingViewModel.FeatureRow("1", "A", "—"),
+                                        new TaggingViewModel.FeatureRow("2", "cat", "—")
+                                ),
+                                null,
+                                List.of(actionKeys, "F hide features")
+                        ),
+                        """
+                                Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+                                A cat
+
+                                ##  Token  Tag      Confidence
+                                --  -----  -------  ----------
+                                1   A      Unknown  —
+                                2   cat    Unknown  —
+
+                                ##  Token  Features
+                                --  -----  --------
+                                1   A      —
+                                2   cat    —
+
+                                A accept   # change tag   S skip   U undo   X exit
+                                F hide features"""
+                ),
+                new AppendToParameters(
+                        "no_model_suggestions_or_features",
+                        new TaggingViewModel(
+                                "Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)",
+                                "A cat",
+                                List.of(
+                                        new TaggingViewModel.TokenRow("1", "A", "Unknown", "—", false, null),
+                                        new TaggingViewModel.TokenRow("2", "cat", "Unknown", "—", false, null)
+                                ),
+                                null,
+                                null,
+                                List.of(actionKeys)
+                        ),
+                        """
+                                Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+                                A cat
+
+                                ##  Token  Tag      Confidence
+                                --  -----  -------  ----------
+                                1   A      Unknown  —
+                                2   cat    Unknown  —
+
+                                A accept   # change tag   S skip   U undo   X exit"""
                 )
         );
     }
 
     @MethodSource
     @ParameterizedTest
-    void appendTo__modelColumns(ModelColumnsParameters parameters) {
-        // ARRANGE //
-        TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1",
-                "The jumps",
-                parameters.tokenRows(),
-                null,
-                null,
-                "PROMPT"
-        );
-
+    void appendTo(AppendToParameters parameters) {
         // ACT //
-        String output = render(viewModel);
+        String output = render(parameters.viewModel());
 
         // ASSERT //
-        // Lines 0, 1, and 3 are the sequence header, the surface line, and the dash underline.
         List<String> lines = AttributedString.stripAnsi(output).lines().map(String::stripTrailing).toList();
-        assertEquals(parameters.expectedHeader(), lines.get(2));
-        assertEquals(parameters.expectedRows(), lines.subList(4, 6));
-    }
-
-    @Test
-    void appendTo__rendersHeaderTableAndPrompt() {
-        // ARRANGE //
-        TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1",
-                "The fox",
-                List.of(
-                        new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null),
-                        new TaggingViewModel.TokenRow("2", "fox", "NN", "0.5000", true, null)
-                ),
-                null,
-                null,
-                "Enter A to accept, the number to edit the token, S to skip, U to undo, or X to exit."
-        );
-
-        // ACT //
-        String output = render(viewModel);
-
-        // ASSERT //
-        assertTrue(output.contains("Sequence 1 of 1"), "expected the header line");
-        assertTrue(
-                output.lines()
-                        .anyMatch(
-                                line -> line.contains("##") && line.contains("Token") && line.contains("Tag")
-                                        && line.contains("Confidence")
-                        ),
-                "expected the column header row"
-        );
-        assertTrue(
-                output.lines().anyMatch(line -> line.trim().matches("1\\s+The\\s+DT\\s+0\\.9000")),
-                "expected the first token row"
-        );
-        assertTrue(
-                output.contains("Enter A to accept, the number to edit the token, S to skip, U to undo, or X to exit."),
-                "expected the footer prompt"
-        );
+        assertEquals(parameters.expectedScreen().lines().toList(), lines);
     }
 
     @Test
@@ -195,7 +190,7 @@ class SequenceScreenRendererTest {
                 ),
                 null,
                 null,
-                "PROMPT"
+                List.of("KEYS")
         );
 
         // ACT //
@@ -215,11 +210,11 @@ class SequenceScreenRendererTest {
         String columns = "##  Token  Tag  Confidence";
         String longSurface = "123 Main Street, ".repeat(10).strip();
         return Stream.of(
-                new SurfaceLineParameters("printed_below_the_header", "$5", List.of("$5", columns)),
+                new SurfaceLineParameters("printed_below_the_header", "$5", List.of("$5", "", columns)),
                 new SurfaceLineParameters(
                         "printed_in_full_past_the_terminal_width",
                         longSurface,
-                        List.of(longSurface, columns)
+                        List.of(longSurface, "", columns)
                 )
         );
     }
@@ -234,7 +229,7 @@ class SequenceScreenRendererTest {
                 List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
                 null,
                 null,
-                "PROMPT"
+                List.of("KEYS")
         );
 
         // ACT //
@@ -247,47 +242,6 @@ class SequenceScreenRendererTest {
                 parameters.expectedLinesBelowHeader(),
                 lines.subList(1, 1 + parameters.expectedLinesBelowHeader().size())
         );
-    }
-
-    static Stream<TotalLikelihoodParameters> appendTo__totalLikelihoodLine() {
-        return Stream.of(
-                new TotalLikelihoodParameters("omitted_when_null", null, null),
-                new TotalLikelihoodParameters(
-                        "rendered_when_present",
-                        "0.6210 (was 0.8804)",
-                        "Total likelihood: 0.6210 (was 0.8804)"
-                )
-        );
-    }
-
-    @MethodSource
-    @ParameterizedTest
-    void appendTo__totalLikelihoodLine(TotalLikelihoodParameters parameters) {
-        // ARRANGE //
-        TaggingViewModel viewModel = new TaggingViewModel(
-                "Sequence 1 of 1",
-                "The fox",
-                List.of(new TaggingViewModel.TokenRow("1", "The", "DT", "0.9000", false, null)),
-                null,
-                parameters.totalLikelihoodText(),
-                "PROMPT"
-        );
-
-        // ACT //
-        String output = render(viewModel);
-
-        // ASSERT //
-        assertEquals(
-                parameters.totalLikelihoodText() != null,
-                output.contains("Total likelihood:"),
-                "expected the total-likelihood line presence to match"
-        );
-        if (parameters.expectedText() != null) {
-            assertTrue(
-                    output.contains(parameters.expectedText()),
-                    "expected the total-likelihood text: " + parameters.expectedText()
-            );
-        }
     }
 
     private static String render(TaggingViewModel viewModel) {

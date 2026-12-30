@@ -22,16 +22,16 @@ import java.util.List;
 /**
  * An immutable, terminal-free description of one sequence screen: the header line, the surface
  * line, one row per token, an optional feature section, an optional total-likelihood line, and the
- * footer prompt. Cell contents are pre-formatted strings, so a renderer only has to lay them out
- * and a test can assert on them without scraping a terminal.
+ * key lines. Cell contents are pre-formatted strings, so a renderer only has to lay them out and a
+ * test can assert on them without scraping a terminal.
  *
  * @param headerLine the sequence header shown above the table
  * @param surfaceLine the sequence's text shown below the header
  * @param tokenRows the per-token rows, in token order
  * @param featureRows the per-token feature rows, or {@code null} when no feature view is active
- * @param totalLikelihoodText the formatted total-likelihood line shown between the table and the
- *        footer, or {@code null} when no scorer is available (no model)
- * @param footerPrompt the action prompt shown below the table
+ * @param totalLikelihoodText the formatted total likelihood shown below the tables, or {@code null}
+ *        when no scorer is available (no model)
+ * @param keyLines the lines at the bottom of the screen that name the keys it accepts
  */
 record TaggingViewModel(
         String headerLine,
@@ -39,7 +39,7 @@ record TaggingViewModel(
         List<TokenRow> tokenRows,
         @Nullable List<FeatureRow> featureRows,
         @Nullable String totalLikelihoodText,
-        String footerPrompt
+        List<String> keyLines
 ) {
     /**
      * A feature row: the row number, the token, and its formatted feature list.
@@ -51,14 +51,6 @@ record TaggingViewModel(
     record FeatureRow(String number, String token, String featuresText) {}
 
     /**
-     * The model's preferred tag for a token whose initial tag it scores lower.
-     *
-     * @param tagText the suggested tag, as displayed
-     * @param confidenceText the formatted confidence of the suggested tag
-     */
-    record Suggestion(String tagText, String confidenceText) {}
-
-    /**
      * A token row: the row number, the token, its current tag, its confidence, whether the confidence
      * is below the highlight threshold, and the model's suggestion when it has one.
      *
@@ -67,7 +59,8 @@ record TaggingViewModel(
      * @param tagText the current tag, as displayed
      * @param confidenceText the formatted confidence, or a placeholder when absent
      * @param lowConfidence whether the row should be highlighted as low-confidence
-     * @param suggestion the model's suggestion, or {@code null} when no tag outscores the initial tag
+     * @param suggestionText the model's preferred tag and its confidence, or {@code null} when no tag
+     *        outscores the initial tag
      */
     record TokenRow(
             String number,
@@ -75,11 +68,12 @@ record TaggingViewModel(
             String tagText,
             String confidenceText,
             boolean lowConfidence,
-            @Nullable Suggestion suggestion
+            @Nullable String suggestionText
     ) {}
 
     TaggingViewModel {
         tokenRows = List.copyOf(tokenRows);
         featureRows = featureRows == null ? null : List.copyOf(featureRows);
+        keyLines = List.copyOf(keyLines);
     }
 }
