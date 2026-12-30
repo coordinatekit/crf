@@ -206,11 +206,13 @@ stops the run before anything is written.
 Running the same command again continues a run that you stopped with `X` or that
 was killed. The command continues by counting the entries in the output, so keep
 each output with the input it came from, and do not add or remove sequences in
-that input between runs.
+that input between runs. A finished output does not change, so reviewing again
+with another threshold needs a new output file. Pass the finished output as the
+input to keep its corrections.
 
 ```bash
 crf review --input labeled.xml --output reviewed.xml --model pos.crf
-crf review --input labeled.xml --output reviewed.xml --model pos.crf --threshold 0.9
+crf review --input reviewed.xml --output rereviewed.xml --model pos.crf --threshold 0.9
 ```
 
 | Flag                      | Required | Default  | Notes                                                                                   |
@@ -218,7 +220,7 @@ crf review --input labeled.xml --output reviewed.xml --model pos.crf --threshold
 | `--input`, `-i`           | yes      | —        | XML training-data file to review.                                                       |
 | `--output`, `-o`          | yes      | —        | XML output, a different file from the input. An existing output is continued.           |
 | `--model`, `-m`           | yes      | —        | Path to the serialized model that scores the stored tags.                               |
-| `--threshold`, `-t`       | no       | `0.80`   | Score below which a stored tag flags its sequence. Must be in `[0.0, 1.0]`.             |
+| `--threshold`, `-t`       | no       | `0.80`   | Score below which a tag is highlighted and flags its sequence. In `[0.0, 1.0]`.         |
 | `--feature-configuration` | no       | none     | Feature-configuration file that declares the extractors, overriding any registered one. |
 | `--tagger-loader`         | no       | `mallet` | Model loader to select when more than one is on the classpath.                          |
 | `--help`, `-h`            | —        | —        | Print the usage banner and exit.                                                        |
@@ -226,7 +228,6 @@ crf review --input labeled.xml --output reviewed.xml --model pos.crf --threshold
 
 [The annotating guide](../docs/annotating.md#reviewing-labels-with-a-model)
 covers the screen, what each key writes, and how to continue a stopped review.
-The threshold also decides which rows are highlighted.
 
 ### `revisit`
 

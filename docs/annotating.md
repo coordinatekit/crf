@@ -412,9 +412,15 @@ Continuing at sequence 4 of 5.
 ```
 
 As with `annotate`, the position is a count, so keep each output with the input
-it came from. A run that was killed continues the same way. A different model or
-threshold on a later run affects only the sequences that the output does not
-hold yet.
+it came from. A run that was killed continues the same way.
+
+A different model or threshold on a later run changes what is written only for
+the sequences that the output does not hold yet, but it still applies to the
+whole input. The header counts are worked out again, so with a higher threshold,
+sequences that an earlier run passed over can become flagged and count as
+accepted. Every stored sequence is also checked against the new model, and one
+that it splits differently stops the run, even if the output already holds it. A
+complete output does not change, so reviewing it again needs a new output file.
 
 The model's tokenizer must split each sequence into its stored tokens, or the
 stored tags cannot be scored. Every sequence is checked before anything is

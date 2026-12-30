@@ -97,21 +97,37 @@ AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfigur
         .build();
 int exitCode = AnnotationSessionRunner.run(
         configuration,
-        terminal -> AnnotationSession.<String>builder()
-                .tagProvider(tagProvider)
-                .tokenizer(tokenizer)
-                .tagger(tagger)
-                .filter(EntryFilters.doubtful(tagger, 0.80))
-                .taggingInterface(
-                        TerminalTaggingInterface.<String>builder()
-                                .tagProvider(tagProvider)
-                                .terminal(terminal)
-                                .threshold(0.80)
-                                .build()
-                )
-                .build()
+        terminal -> {
+            CrfTagger<String> tagger = loader.load(
+                    modelFile,
+                    featureExtractor,
+                    featureFormat,
+                    tagProvider,
+                    tokenizer
+            );
+            return AnnotationSession.<String>builder()
+                    .tagProvider(tagProvider)
+                    .tokenizer(tokenizer)
+                    .tagger(tagger)
+                    .filter(EntryFilters.doubtful(tagger, 0.80))
+                    .taggingInterface(
+                            TerminalTaggingInterface.<String>builder()
+                                    .tagProvider(tagProvider)
+                                    .terminal(terminal)
+                                    .threshold(0.80)
+                                    .build()
+                    )
+                    .build();
+        }
 );
 ```
+
+The `loader` is a `CrfTaggerLoader`, such as `MalletCrfTaggerLoader`, and
+`featureExtractor` and `featureFormat` match those the model was trained with.
+Load the tagger inside the factory, which the runner calls only after the files
+pass their checks and only when there is work to do. A tagger loaded before
+`run` delays the report of a wrong path, and is loaded even when the output is
+already complete.
 
 A sequence is presented when the model gives any of its stored tags a probability
 strictly below the threshold, so at `0.80` a tag scoring `0.79` flags its
