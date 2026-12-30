@@ -16,8 +16,6 @@
 package org.coordinatekit.crf.cli;
 
 import org.coordinatekit.crf.annotator.AnnotationSession;
-import org.coordinatekit.crf.annotator.Annotator;
-import org.coordinatekit.crf.annotator.AnnotatorRunner;
 import org.coordinatekit.crf.annotator.ReviewRunner;
 import org.coordinatekit.crf.annotator.TaggingInterface;
 import org.coordinatekit.crf.annotator.TrainingDataReviewer;
@@ -41,21 +39,20 @@ import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * Turns a resolved {@link ResolvedServices} set into what a command runs: a runner factory that
- * assembles an {@link Annotator} or {@link TrainingDataReviewer}, or the
- * {@link AnnotationSession.Builder} of a command that runs a session.
+ * Turns a resolved {@link ResolvedServices} set into what a command runs: the
+ * {@link AnnotationSession.Builder} of a command that runs a session, or the runner factory that
+ * assembles a {@link TrainingDataReviewer}.
  *
  * <p>
- * The two runner factories resolve the services and load the model eagerly, when the factory is
- * requested, so a missing tag provider or an unreadable model fails with a
- * {@link CrfStartupException} before the runner opens a terminal. The returned factory only
- * assembles the terminal-bound objects when the runner invokes it. A session command resolves its
- * services itself and loads the model inside its session factory, after the files pass their
- * checks.
+ * A session command resolves its services itself and loads the model inside its session factory,
+ * after the files pass their checks. The reviewer factory resolves the services and loads the model
+ * eagerly, when the factory is requested, so a missing tag provider or an unreadable model fails
+ * with a {@link CrfStartupException} before the runner opens a terminal. The returned factory only
+ * assembles the terminal-bound objects when the runner invokes it.
  *
  * <p>
- * The resolved services are untyped (see {@link ResolvedServices}). The runner factories therefore
- * assemble with raw builders and unchecked casts, while {@link #sessionBuilder sessionBuilder}
+ * The resolved services are untyped (see {@link ResolvedServices}). The reviewer factory therefore
+ * assembles with a raw builder and unchecked casts, while {@link #sessionBuilder sessionBuilder}
  * takes the tag provider as a typed argument and needs neither. There is no separate coherence
  * check because none is needed: the resolved full feature extractor and tag provider are shared
  * into both the tagger and the verbose view, so their feature and tag types agree by construction.
@@ -78,74 +75,6 @@ final class ResolvedServicesFactory {
         throw new UnsupportedOperationException(
                 "ResolvedServicesFactory is a utility class and cannot be instantiated"
         );
-    }
-
-    // The production path: builds the terminal-bound tagging interface, then delegates the extractor
-    // routing to the package-private seam below.
-    private static Annotator<?> annotator(
-            ResolvedServices resolvedServices,
-            @Nullable CrfTagger<?> tagger,
-            Terminal terminal,
-            double threshold
-    ) {
-        warnIfMissingFeatureExtractor(resolvedServices, tagger, terminal);
-        return annotator(
-                resolvedServices,
-                tagger,
-                terminal,
-                taggingInterface(resolvedServices.tagProvider(), resolvedServices.featureFormat(), terminal, threshold)
-        );
-    }
-
-    /**
-     * Assembles an annotator over a supplied tagging interface, routing the key feature extractor to
-     * the key view and the full feature extractor to the verbose view.
-     *
-     * <p>
-     * This is the wiring seam exercised by tests: the production overload builds a
-     * {@link TerminalTaggingInterface} and delegates here, while a test can supply a capturing
-     * interface to observe which extractor reaches which view.
-     */
-    // The services are discovered independently, so their feature and tag types cannot be proven to
-    // agree at compile time; the builders are driven raw and the result is returned as Annotator<?>.
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    static Annotator<?> annotator(
-            ResolvedServices resolvedServices,
-            @Nullable CrfTagger<?> tagger,
-            Terminal terminal,
-            TaggingInterface taggingInterface
-    ) {
-        TagProvider tagProvider = resolvedServices.tagProvider();
-        return Annotator.builder()
-                .tagProvider(tagProvider)
-                .trainingData(new XmlTrainingData(tagProvider))
-                .taggingInterface(taggingInterface)
-                .terminal(terminal)
-                .tokenizer(resolvedServices.tokenizer())
-                .featureExtractor(resolvedServices.keyFeatureExtractor())
-                .verboseFeatureExtractor(resolvedServices.fullFeatureExtractor())
-                .tagger(tagger)
-                .build();
-    }
-
-    /**
-     * Resolves the services, loads the optional model, and returns a factory that assembles an
-     * annotator on the runner's terminal.
-     *
-     * @param servicesBuilder the builder whose {@link ResolvedServices.Builder#resolve() resolve}
-     *        supplies the services
-     * @param modelPath the model to load, or {@code null} to run without tag suggestions
-     * @return a factory for {@link AnnotatorRunner}
-     * @throws CrfStartupException if the services cannot be resolved or the model is not valid
-     * @throws IOException if reading the model fails
-     */
-    static AnnotatorRunner.AnnotatorFactory annotatorFactory(
-            ResolvedServices.Builder servicesBuilder,
-            @Nullable Path modelPath
-    ) throws IOException {
-        ResolvedServices resolvedServices = servicesBuilder.resolve();
-        CrfTagger<?> tagger = resolvedServices.loadTagger(modelPath);
-        return (configuration, terminal) -> annotator(resolvedServices, tagger, terminal, configuration.threshold());
     }
 
     /**
@@ -280,7 +209,9 @@ final class ResolvedServicesFactory {
      * <p>
      * No tokenizer is set, because the reviewer uses the tagger's.
      */
-    // See annotator(...): the same erasure gap applies to the reviewer's services.
+    // The services are discovered independently, so their feature and tag types cannot be proven to
+    // agree at compile time; the builder is driven raw and the result is returned as
+    // TrainingDataReviewer<?>.
     @SuppressWarnings({"rawtypes", "unchecked"})
     static TrainingDataReviewer<?> trainingDataReviewer(
             ResolvedServices resolvedServices,

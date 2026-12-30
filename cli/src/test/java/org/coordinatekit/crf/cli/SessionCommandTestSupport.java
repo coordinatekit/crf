@@ -33,6 +33,7 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
 import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
@@ -53,6 +54,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -69,9 +71,14 @@ import picocli.CommandLine.Model.CommandSpec;
  *
  * <p>
  * Subclasses supply the command through {@link #commandName}, {@link #newCommand}, and
- * {@link #inputEntries}. Every input holds, in order, {@link #TAGGED}, which a session passes over,
- * and then two entries that it presents, with the texts {@code 123 Main} and {@code N/A unit}. Each
- * command therefore writes the same output for the same answers.
+ * {@link #inputEntries}. Every input holds, in order, the {@link #passedOverEntries}, and then two
+ * entries that the session presents, with the texts {@code 123 Main} and {@code N/A unit}. Each
+ * command therefore writes the same entries for those two, for the same answers.
+ *
+ * <p>
+ * The input is an XML training-data file with a provenance header, and the output carries that
+ * header over. A command whose input is in another format overrides {@link #writeInput} and
+ * {@link #keepsProvenance}.
  */
 abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
     private static final FeatureExtractor FULL_EXTRACTOR = (sequence, position) -> Set
@@ -94,20 +101,30 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
     @RegisterExtension
     final ScriptedTerminal terminal = new ScriptedTerminal();
 
-    private static TrainingEntry<String> acceptedAddress(String firstTag) {
+    static TrainingEntry<String> acceptedAddress(String firstTag) {
         return tagged(TrainingSequence.ofSegments(List.of(token(firstTag, "123"), excluded(" "), token("NN", "Main"))));
     }
 
     /** Returns the name of the subcommand under test, such as {@code revisit}. */
     abstract String commandName();
 
-    /** Returns the text of a training-data file with the provenance and {@code entries}. */
-    static String document(Path directory, List<TrainingEntry<String>> entries) throws IOException {
+    /**
+     * Returns the text of a training-data file with {@code entries}, under the provenance header when
+     * {@link #keepsProvenance} is true.
+     */
+    String document(Path directory, List<TrainingEntry<String>> entries) throws IOException {
         Path file = directory.resolve("expected.xml");
+        // The appending writer would add to the document of an earlier call.
+        Files.deleteIfExists(file);
         XmlTrainingData<String> xml = new XmlTrainingData<>(TAG_PROVIDER);
-        try (OutputStream stream = Files.newOutputStream(file); var writer = xml.writer(stream, PROVENANCE)) {
-            for (TrainingEntry<String> entry : entries) {
-                writer.write(entry);
+        if (keepsProvenance()) {
+            try (OutputStream stream = Files.newOutputStream(file);
+                    TrainingEntryWriter<String> writer = xml.writer(stream, PROVENANCE)) {
+                writeEntries(writer, entries);
+            }
+        } else {
+            try (TrainingEntryWriter<String> writer = xml.appendingWriter(file)) {
+                writeEntries(writer, entries);
             }
         }
         return Files.readString(file);
@@ -128,11 +145,15 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         // ASSERT //
         assertEquals(0, exitCode);
         assertEquals(
-                document(tempDirectory, List.of(TAGGED, acceptedAddress("VB"), SKIPPED_UNIT)),
+                expectedOutput(tempDirectory, List.of(acceptedAddress("VB"), SKIPPED_UNIT)),
                 Files.readString(output)
         );
         assertEquals(originalInput, Files.readString(input), "the input is never modified");
-        assertFalse(terminal.output().contains("Sequence 1 of 3"), "the first sequence is not presented");
+        assertEquals(
+                passedOverEntries().isEmpty(),
+                terminal.output().contains("Sequence 1 of " + totalSequences()),
+                "the first sequence is presented only when nothing is passed over"
+        );
     }
 
     record FeatureViewParameters(String name, String command, boolean expectFullFeatures) {}
@@ -183,7 +204,7 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         return Stream.of(
                 new LoaderNotCalledParameters(
                         "input_missing",
-                        "missing.xml",
+                        "missing",
                         "out.xml",
                         1,
                         "",
@@ -191,18 +212,18 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
                 ),
                 new LoaderNotCalledParameters(
                         "output_is_input",
-                        "in.xml",
-                        "in.xml",
+                        "input",
+                        "input",
                         1,
                         "",
                         List.of("The input %1$s and the output %2$s are the same file.")
                 ),
                 new LoaderNotCalledParameters(
                         "output_complete",
-                        "in.xml",
+                        "input",
                         "complete.xml",
                         0,
-                        "%2$s is already complete: it holds all 3 sequences.",
+                        "%2$s is already complete: it holds all %3$d sequences.",
                         List.of()
                 )
         );
@@ -213,7 +234,8 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
     void execute__loaderNotCalled(LoaderNotCalledParameters parameters, @TempDir Path tempDirectory)
             throws IOException {
         // ARRANGE //
-        Files.copy(writeInput(tempDirectory), tempDirectory.resolve("complete.xml"));
+        writeInput(tempDirectory);
+        Files.writeString(tempDirectory.resolve("complete.xml"), document(tempDirectory, inputEntries()));
         Path model = Files.createFile(tempDirectory.resolve("model.bin"));
         Path input = tempDirectory.resolve(parameters.inputName());
         Path output = tempDirectory.resolve(parameters.outputName());
@@ -233,7 +255,10 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         // ASSERT //
         assertEquals(parameters.expectedExitCode(), exitCode);
         assertNull(loader.capturedFeatureExtractor(), "the tagger loader must not be called");
-        assertEquals(String.format(parameters.expectedOutput(), input, output), streams.out().strip());
+        assertEquals(
+                String.format(parameters.expectedOutput(), input, output, totalSequences()),
+                streams.out().strip()
+        );
         assertEquals(
                 parameters.expectedErrorMessages()
                         .stream()
@@ -298,7 +323,7 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         Path input = writeInput(tempDirectory);
         Path model = Files.createFile(tempDirectory.resolve("model.bin"));
         Path output = tempDirectory.resolve("out.xml");
-        String complete = document(tempDirectory, List.of(TAGGED, acceptedAddress("NN")));
+        String complete = expectedOutput(tempDirectory, List.of(acceptedAddress("NN")));
         // Cut off in the last entry, so that opening the output for the session would rewrite it.
         String unfinished = complete.substring(0, complete.lastIndexOf("</crf:Sequence>"));
         Files.writeString(output, unfinished);
@@ -362,22 +387,17 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
             String name,
             UnaryOperator<String> interruption,
             String resumeInput,
-            String expectedMessage
+            int expectedSettledPresented
     ) {}
 
     static Stream<ResumedSessionParameters> execute__resumedSession() {
         return Stream.of(
-                new ResumedSessionParameters(
-                        "stopped_by_exit",
-                        UnaryOperator.identity(),
-                        "S\n",
-                        "Continuing at sequence 3 of 3."
-                ),
+                new ResumedSessionParameters("stopped_by_exit", UnaryOperator.identity(), "S\n", 1),
                 new ResumedSessionParameters(
                         "cut_off_in_last_entry",
                         content -> content.substring(0, content.lastIndexOf("</crf:Sequence>")),
                         "A\nS\n",
-                        "Continuing at sequence 2 of 3."
+                        0
                 )
         );
     }
@@ -399,14 +419,21 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
 
         // ASSERT //
         assertEquals(0, exitCode);
+        int settled = passedOverEntries().size() + parameters.expectedSettledPresented();
+        // An output with nothing settled starts over, which is not announced.
+        assertEquals(
+                settled > 0,
+                terminal.output().contains("Continuing at sequence " + (settled + 1) + " of " + totalSequences() + "."),
+                "unexpected terminal output: " + terminal.output()
+        );
         assertTrue(
-                terminal.output().contains(parameters.expectedMessage()),
+                terminal.output().contains("Sequence " + (settled + 1) + " of " + totalSequences()),
                 "unexpected terminal output: " + terminal.output()
         );
         // The same file that accepting the first presented sequence and skipping the second gives in one
         // run.
         assertEquals(
-                document(tempDirectory, List.of(TAGGED, acceptedAddress("NN"), SKIPPED_UNIT)),
+                expectedOutput(tempDirectory, List.of(acceptedAddress("NN"), SKIPPED_UNIT)),
                 Files.readString(output)
         );
     }
@@ -541,8 +568,20 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         );
     }
 
-    /** Returns the entries of the input, {@link #TAGGED} first. */
+    /** Returns the output that holds the passed-over entries and then {@code presented}. */
+    private String expectedOutput(Path directory, List<TrainingEntry<String>> presented) throws IOException {
+        List<TrainingEntry<String>> entries = new ArrayList<>(passedOverEntries());
+        entries.addAll(presented);
+        return document(directory, entries);
+    }
+
+    /** Returns the entries of the input, the {@link #passedOverEntries} first. */
     abstract List<TrainingEntry<String>> inputEntries();
+
+    /** Whether the input carries the provenance, which the output then keeps. */
+    boolean keepsProvenance() {
+        return true;
+    }
 
     private CommandSpec parse(String... arguments) {
         CommandLine commandLine = new CommandLine(newCommand(ResolvedServices.builder()));
@@ -583,6 +622,11 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         }
     }
 
+    /** Returns the entries at the start of the input that the command writes without presenting. */
+    List<TrainingEntry<String>> passedOverEntries() {
+        return List.of(TAGGED);
+    }
+
     /** Runs the subcommand under test with {@code arguments} and returns the exit code. */
     int runCommand(ResolvedServices.Builder servicesBuilder, String... arguments) {
         CommandLine commandLine = CrfLauncher.commandLine(servicesBuilder);
@@ -602,6 +646,10 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         return commandName() + ": ";
     }
 
+    private int totalSequences() {
+        return inputEntries().size();
+    }
+
     @Override
     String unreadableInputMessage(Path input) {
         return commandName() + ": The input " + input
@@ -612,9 +660,21 @@ abstract class SessionCommandTestSupport extends CommandExecutionTestSupport {
         return command.findOption(option).getValue();
     }
 
+    private static void writeEntries(TrainingEntryWriter<String> writer, List<TrainingEntry<String>> entries)
+            throws IOException {
+        for (TrainingEntry<String> entry : entries) {
+            writer.write(entry);
+        }
+    }
+
     private Path writeInput(Path directory) throws IOException {
-        Path input = directory.resolve("in.xml");
-        Files.writeString(input, document(directory, inputEntries()));
+        Path input = directory.resolve("input");
+        writeInput(input, inputEntries());
         return input;
+    }
+
+    /** Writes {@code entries} to {@code input} in the format that the command reads. */
+    void writeInput(Path input, List<TrainingEntry<String>> entries) throws IOException {
+        Files.writeString(input, document(Objects.requireNonNull(input.getParent()), entries));
     }
 }

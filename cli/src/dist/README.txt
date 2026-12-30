@@ -22,7 +22,8 @@ With no subcommand, `crf` prints usage and exits `2`. Four subcommands do the
 work.
 
 `annotate` walks a plain-text input file line by line, tags each line through an
-interactive prompt, and appends accepted sequences to an XML training-data file:
+interactive prompt, and writes the accepted and skipped lines to an XML
+training-data file. The same command continues a run that stopped partway:
 
 ```
 bin/crf annotate --input addresses.txt --output training.xml

@@ -23,15 +23,14 @@ import java.io.IOException;
 import java.io.PrintWriter;
 
 /**
- * Shared, parser-free terminal glue for the annotator's runners ({@link AnnotatorRunner} and
- * {@link ReviewRunner}).
+ * Parser-free terminal glue for {@link ReviewRunner}.
  *
  * <p>
- * Each runner opens an interactive terminal, rejects JLine "dumb" terminal types (which signal a
+ * The runner opens an interactive terminal, rejects JLine "dumb" terminal types (which signal a
  * non-TTY context such as CI scripts, piped input, or {@code nohup}-style backgrounding), runs its
  * work inside the terminal, and maps a {@link CrfException} from that work to exit code {@code 1}.
  * A failure to open or close the terminal propagates as an {@link IOException}. That skeleton lives
- * here so each runner only supplies its command-specific labels and the action to run.
+ * here, and the runner only supplies its command-specific labels and the action to run.
  *
  * <p>
  * {@link AnnotationSessionRunner} maps its own failures, because it checks its files before it

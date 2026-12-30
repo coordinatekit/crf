@@ -69,7 +69,7 @@ public final class CrfLauncher {
         Map<String, CommandLine.IHelpSectionRenderer> sections = commandLine.getHelpSectionMap();
         sections.put(CommandLine.Model.UsageMessageSpec.SECTION_KEY_HEADER, new BannerHeaderRenderer());
         commandLine.setHelpSectionMap(sections);
-        return commandLine.addSubcommand(new AnnotatorCommand(servicesBuilder))
+        return commandLine.addSubcommand(new AnnotateCommand(servicesBuilder))
                 .addSubcommand(new RetokenizeCommand(servicesBuilder))
                 .addSubcommand(new ReviewCommand(servicesBuilder))
                 .addSubcommand(new RevisitCommand(servicesBuilder));

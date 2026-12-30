@@ -21,12 +21,13 @@ import org.jspecify.annotations.NullMarked;
 import java.io.Serial;
 
 /**
- * Thrown when a training data document cannot be used: it is not well-formed XML, it carries a
- * {@code DOCTYPE} declaration, it does not match its schema, or it cannot be appended to. Writing a
- * sequence with an empty token or a character that XML 1.0 does not allow throws it too.
+ * Thrown when training data cannot be used: a document is not well-formed XML, carries a
+ * {@code DOCTYPE} declaration, does not match its schema, or cannot be appended to, or text is not
+ * in its declared encoding. Writing a sequence with an empty token or a character that XML 1.0 does
+ * not allow throws it too.
  *
  * <p>
- * An I/O failure while reading the document is not one of these cases, and surfaces as an
+ * An I/O failure while reading the data is not one of these cases, and surfaces as an
  * {@link java.io.UncheckedIOException} or an {@link java.io.IOException}.
  */
 @NullMarked

@@ -88,7 +88,8 @@ you set the rest by hand. This is slower than correcting suggestions, but it is 
 you produce the first batch of training data, the data your first model trains
 on.
 
-Start with a plain-text file, one sequence per line:
+Start with a plain-text UTF-8 file, one sequence per line. Blank lines are
+ignored:
 
 ```text
 A cat sat on the mat
@@ -107,8 +108,8 @@ crf annotate --input lines.txt --output pos-training.xml
 `crf` opens an interactive screen on the first line:
 
 ```
-Sequence 1 of 4: A cat sat on the mat
-
+Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+A cat sat on the mat
 ##  Token  Tag      Confidence
 --  -----  -------  ----------
 1   A      Unknown  —
@@ -117,9 +118,11 @@ Sequence 1 of 4: A cat sat on the mat
 4   on     Unknown  —
 5   the    Unknown  —
 6   mat    Unknown  —
-
 Enter A to accept, the number to edit the token, S to skip, U to undo, or X to exit.
 ```
+
+The header gives the position in the input and how many sequences you have
+accepted, skipped, and left, with the text of the line under it.
 
 Each row is one token. `Tag` is the tag currently assigned. Here it reads
 `Unknown` on every row, because nothing has tagged the tokens yet. `Confidence`
@@ -130,9 +133,9 @@ press enter.
 To correct a token, type its number. Token 1 is `A`, a determiner, so type `1`:
 
 ```
-Sequence 1 of 4: A cat sat on the mat
+Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+A cat sat on the mat
 Token 1 of 6: A
-
 ##  Tag          Confidence
 --  -----------  ----------
 1   Adjective    —
@@ -141,27 +144,29 @@ Token 1 of 6: A
 4   Preposition  —
 5   Unknown      —
 6   Verb         —
-
 Enter the number to select the correct tag or C to cancel.
 ```
 
 The edit screen lists every tag your tag provider defines. Type the number of the
 right one, `2` for `Determiner`, and you return to the sequence screen with token
-1 updated. `C` cancels and changes nothing.
+1 updated. A changed row also shows the confidence it had before, as
+`— (was —)`. `C` cancels and changes nothing.
 
 Work through the rest the same way. `U` undoes your last tag change if you pick
-the wrong one, and `S` skips the whole line, leaving it for a later run. When
-every token is right, the screen reads:
+the wrong one. `S` skips the whole line: it is written as a
+`<crf:SkippedSequence>` element that holds its text and no tags, and `annotate`
+does not present it again. The `crf revisit` command returns to it. When every
+token is right, the table reads:
 
 ```
 ##  Token  Tag          Confidence
 --  -----  -----------  ----------
-1   A      Determiner   —
-2   cat    Noun         —
-3   sat    Verb         —
-4   on     Preposition  —
-5   the    Determiner   —
-6   mat    Noun         —
+1   A      Determiner   — (was —)
+2   cat    Noun         — (was —)
+3   sat    Verb         — (was —)
+4   on     Preposition  — (was —)
+5   the    Determiner   — (was —)
+6   mat    Noun         — (was —)
 ```
 
 Make sure no token is left on `Unknown` before you accept: `crf` writes whatever
@@ -172,12 +177,21 @@ held in memory. The closing `</crf:Collection>` tag is added when the file is
 closed on exit, which is when the document becomes complete.
 
 You do not have to label the whole file in one sitting. Press `X` to stop. `crf`
-closes the file, writes that final tag, and your accepted sequences are saved:
+closes the file, writes that final tag, and says how far you got. Stopping at
+the second line prints:
+
+```
+This run: 1 accepted (1 changed).
+pos-training.xml is incomplete: it holds 1 of 4 sequences, and 3 are left.
+Run the same command again to continue.
+```
+
+Your accepted sequence is saved:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <crf:Collection xmlns:crf="https://coordinatekit.org/schema/crf/training-data">
-<crf:Sequence><Determiner>A</Determiner><crf:Excluded> </crf:Excluded><Noun>cat</Noun><crf:Excluded> </crf:Excluded><Verb>sat</Verb><crf:Excluded> </crf:Excluded><Preposition>on</Preposition><crf:Excluded> </crf:Excluded><Determiner>the</Determiner><crf:Excluded> </crf:Excluded><Noun>mat</Noun></crf:Sequence>
+    <crf:Sequence><Determiner>A</Determiner><crf:Excluded> </crf:Excluded><Noun>cat</Noun><crf:Excluded> </crf:Excluded><Verb>sat</Verb><crf:Excluded> </crf:Excluded><Preposition>on</Preposition><crf:Excluded> </crf:Excluded><Determiner>the</Determiner><crf:Excluded> </crf:Excluded><Noun>mat</Noun></crf:Sequence>
 </crf:Collection>
 ```
 
@@ -192,41 +206,49 @@ Re-running against the same output file continues from where you stopped.
 
 ## Resuming across sessions
 
-When you re-run `annotate` against an output file that already holds sequences,
-`crf` walks the input from the top and skips any line already written there. Run
-the command from the first pass again:
+Run the command from the first pass again, with the same input and output:
 
 ```bash
 crf annotate --input lines.txt --output pos-training.xml
 ```
 
-At startup it reports how many lines it skipped, then presents the first line that
-is not yet in the output:
+`crf` counts the entries already in the output and continues with the next line
+of the input:
 
 ```
-Resumed: skipped 1 of 4 input lines already present in output.
+Continuing at sequence 2 of 4.
 ```
 
-`A cat sat on the mat` was accepted in the first pass, so it is in
-`pos-training.xml` and `crf` passes over it, presenting `The dog chased a ball` as
-`Sequence 2 of 4`. Tag it and accept.
+`A cat sat on the mat` was accepted in the first pass, so `crf` presents
+`The dog chased a ball`. Tag it, accept it, and press `X` on the third line.
 
-What comes back is decided by the output, not by where you stopped. Only accepted
-lines are written, so only those are skipped. A line you ended with `S` was never
-written and is presented again on the next run, ahead of the lines you had not yet
-reached. Across sessions the output grows, and no accepted line is presented twice.
+The output holds one entry for each line that is done, in input order: a
+`<crf:Sequence>` for an accepted line and a `<crf:SkippedSequence>` for a
+skipped one. Blank lines are not counted. A line that appears twice in the input
+is presented and written twice. A run that is killed keeps every entry already
+written, and the next run repairs the unfinished file before it continues.
 
-The skip compares tokens, not raw text. `crf` tokenizes each input line and matches
-the token list against the sequences already written, by a content fingerprint.
-Keep the tokenizer fixed for the life of an output file. If you change tokenizers
-between sessions, a line accepted earlier may tokenize differently, no longer match
-what is on disk, and be presented again. A skip count lower than you expect is the
-sign that tokenization changed.
+The position is a count, and `crf` does not compare text. Keep each output with
+the input it came from, and do not add, remove, or reorder lines between runs,
+or the run continues at the wrong line. An output that holds more entries than
+the input has lines stops the run with an error. Changing the tokenizer does not
+change where a run continues, but entries already written keep their old tokens,
+and `crf retokenize` brings them in line.
 
-Resuming looks only at the output file. It does not depend on a model, and a model
-does not depend on it. They still combine naturally: once you have tagged enough to
-train a model, you resume with it, and the model pre-tags the lines you have not
-reached yet.
+A line that cannot be prepared, such as one that the tokenizer rejects, is
+reported with a warning. It is written as skipped once a later line is prepared.
+If there is none, the output stays incomplete and the next run tries the line
+again.
+
+Once the output holds every line, running the command again changes nothing:
+
+```
+pos-training.xml is already complete: it holds all 4 sequences.
+```
+
+Resuming does not depend on a model, and a model does not depend on it. They
+still combine naturally: once you have tagged enough to train a model, you resume
+with it, and the model pre-tags the lines you have not reached yet.
 
 ## Tagging with a model
 
@@ -256,39 +278,43 @@ Then point `annotate` at the model with `--model`:
 crf annotate --input lines.txt --output pos-training.xml --model pos-model.crf
 ```
 
-Resume still applies. The lines you have already tagged are skipped, and `crf`
-opens on the next one, now pre-tagged by the model:
+The run continues where the last one stopped, and the line now arrives
+pre-tagged by the model:
 
 ```
-Sequence 3 of 4: The quick brown fox jumps over the lazy dog
-
+Continuing at sequence 3 of 4.
+Sequence 3 of 4 (2 accepted, 0 skipped, 2 left)
+The quick brown fox jumps over the lazy dog
 ##  Token  Tag          Confidence
 --  -----  -----------  ----------
-1   The    Determiner   0.9900
-2   quick  Adjective    0.5500
-3   brown  Adjective    0.9200
-4   fox    Noun         0.9700
-5   jumps  Verb         0.9500
-6   over   Preposition  0.8800
-7   the    Determiner   0.9900
-8   lazy   Adjective    0.6200
-9   dog    Noun         0.9500
+1   The    Determiner   0.8274
+2   quick  Noun         0.5485
+3   brown  Adjective    0.4314
+4   fox    Noun         0.7576
+5   jumps  Verb         0.8850
+6   over   Preposition  0.9015
+7   the    Determiner   0.9230
+8   lazy   Adjective    0.7318
+9   dog    Noun         0.8181
 
-Enter A to accept, the number to edit the token, S to skip, U to undo, or X to exit.
+Total likelihood: 0.1315
+Enter A to accept, the number to edit the token, FA to show all features, S to skip, U to undo, or X to exit.
 ```
 
 Every token carries the model's tag and its confidence, so the `Confidence`
 column is no longer `—`. Rows whose confidence falls below the threshold are shown
-in bold yellow, here `quick` at `0.5500` and `lazy` at `0.6200`, to draw your eye
-to the tags the model was least sure of. The threshold defaults to `0.80`; set `--threshold` to raise or lower it. It only
-changes which rows are highlighted, not the tags the model assigns.
+in bold yellow, here `quick`, `brown`, `fox`, and `lazy`, to draw your eye to the
+tags the model was least sure of. The threshold defaults to `0.80`; set
+`--threshold` to raise or lower it. It only changes which rows are highlighted,
+not the tags the model assigns. `Total likelihood` is the probability the model
+gives the whole sequence of tags, and `FA` shows the features behind each token.
 
 Read the whole sequence before accepting, because a high-confidence tag can still
-be wrong. The highlights flag the model's shakiest guesses, so give `quick` and
-`lazy` the closest look. Both are right here, so press `A` to accept. When a tag is
-wrong, highlighted or not, fix it with the same number-then-edit step from the
-first pass, then accept. Correcting the model's pass is still far less work than
-tagging nine tokens from scratch.
+be wrong. The highlights flag the model's shakiest guesses, so give those four
+rows the closest look. Here `quick` is wrong: it is an `Adjective`, not a `Noun`.
+Fix it with the same number-then-edit step from the first pass, then press `A`.
+Correcting the model's pass is still far less work than tagging nine tokens from
+scratch.
 
 The model and resume stay independent. A model can pre-tag the very first run when
 you already have one, and resuming works with no model at all.
@@ -437,9 +463,14 @@ over.
 
 ## When things go wrong
 
-Adding a model is where most problems start. Before that, the one thing to know is
-that the annotator needs an interactive terminal: launch it under CI, `nohup`, or
-with input piped in, and it stops before it starts rather than running blind.
+Adding a model is where most problems start. Before that, know that the
+`crf annotate` command needs an interactive terminal when a line is left to tag:
+launch it under CI, `nohup`, or with input piped in, and it stops before it
+starts rather than running blind.
+
+A line that holds a character XML does not allow, such as a form feed, ends the
+run with an error when you accept or skip it. Earlier entries are kept. Remove
+the character from that line, then run the command again.
 
 `--model` brings three requirements. Its model loader comes from the `mallet`
 module, so passing `--model` without `mallet` on the classpath stops `crf` before

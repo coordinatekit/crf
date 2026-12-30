@@ -51,10 +51,16 @@ class CrfLauncherTest {
     @RegisterExtension
     final CapturedStandardStreams streams = new CapturedStandardStreams();
 
+    @RegisterExtension
+    final ScriptedTerminal terminal = new ScriptedTerminal();
+
     @Test
     void commandLine__defectPrintsStackTraceAndReturnsOne(@TempDir Path temporaryDirectory) throws IOException {
         // ARRANGE //
-        Path input = Files.createFile(temporaryDirectory.resolve("in.txt"));
+        Path input = Files.writeString(temporaryDirectory.resolve("in.txt"), "123 Main\n");
+        Path output = temporaryDirectory.resolve("out.xml");
+        // The model loads only for a session with work to do, on an interactive terminal.
+        terminal.script("");
         Path model = Files.createFile(temporaryDirectory.resolve("model.bin"));
         ResolvedServices.Builder servicesBuilder = ResolvedServices.builder()
                 .tagProvider(new StringTagProvider(Set.of("NN"), "NN"))
@@ -64,7 +70,8 @@ class CrfLauncherTest {
         commandLine.setErr(new PrintWriter(sink, true));
 
         // ACT //
-        int exitCode = commandLine.execute("annotate", "-i", input.toString(), "-o", "out.xml", "-m", model.toString());
+        int exitCode = commandLine
+                .execute("annotate", "-i", input.toString(), "-o", output.toString(), "-m", model.toString());
 
         // ASSERT //
         assertEquals(1, exitCode);
@@ -100,8 +107,8 @@ class CrfLauncherTest {
         // ASSERT //
         assertEquals(1, exitCode);
         assertTrue(
-                streams.err().contains("TagProvider"),
-                "stderr should guide the user to register a TagProvider; was: " + streams.err()
+                streams.err().contains("crf annotate: no TagProvider"),
+                "stderr should name the command and the missing TagProvider; was: " + streams.err()
         );
     }
 

@@ -40,9 +40,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 /**
- * Direct tests for the parser-free terminal glue {@link TerminalSupport} shared by
- * {@link AnnotatorRunner} and {@link ReviewRunner}: the interactive-terminal precondition, the
- * action-failure mapping, and the terminal lifecycle of the supplier-based entry.
+ * Direct tests for the parser-free terminal glue {@link TerminalSupport} of {@link ReviewRunner}:
+ * the interactive-terminal precondition, the action-failure mapping, and the terminal lifecycle of
+ * the supplier-based entry.
  */
 class TerminalSupportTest {
     record ActionFailureParameters(String name, RuntimeException thrown, String expectedMessage) {}
