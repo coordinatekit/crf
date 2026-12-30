@@ -3,4 +3,6 @@ dependencies {
 
     implementation libs.coordinatekit.concordance
     implementation libs.jline
+
+    testImplementation libs.logback.classic
 }

@@ -158,7 +158,12 @@ public final class TrainingDataReviewer<T extends Comparable<T>> {
             } else if (trainingDataStreamer == null) {
                 throw new IllegalStateException("trainingDataStreamer must be set");
             }
-            requireProvenanceWriter(trainingDataReader, trainingDataStreamer);
+            requireProvenanceWriter(
+                    trainingDataReader,
+                    trainingDataStreamer,
+                    "trainingDataReader",
+                    "trainingDataStreamer"
+            );
 
             return new TrainingDataReviewer<>(this);
         }

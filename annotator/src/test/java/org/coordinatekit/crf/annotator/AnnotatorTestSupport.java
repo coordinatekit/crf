@@ -23,6 +23,7 @@ import org.coordinatekit.crf.core.StringTagProvider;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.io.Provenance;
 import org.coordinatekit.crf.core.io.ProvenanceSource;
+import org.coordinatekit.crf.core.io.TrainingDataReader;
 import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.io.TrainingEntryWriter;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
@@ -331,7 +332,12 @@ public final class AnnotatorTestSupport {
 
     /** Renders each entry of an XML file as its kind and surface, in document order. */
     public static List<String> describe(Path file) throws IOException {
-        try (Stream<TrainingEntry<String>> entries = new XmlTrainingData<>(TAG_PROVIDER).readEntries(file)) {
+        return describe(file, new XmlTrainingData<>(TAG_PROVIDER));
+    }
+
+    /** Renders each entry that {@code reader} finds in a file as its kind and surface, in order. */
+    public static List<String> describe(Path file, TrainingDataReader<String> reader) throws IOException {
+        try (Stream<TrainingEntry<String>> entries = reader.readEntries(file)) {
             return entries.map(entry -> (entry.sequence().isPresent() ? "tagged:" : "untagged:") + entry.surface())
                     .toList();
         }

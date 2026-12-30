@@ -27,7 +27,7 @@ import org.coordinatekit.crf.core.io.EmptyTagSetException;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceReader;
 import org.coordinatekit.crf.core.io.TrainingDataProvenanceWriter;
 import org.coordinatekit.crf.core.io.TrainingDataReader;
-import org.coordinatekit.crf.core.io.TrainingDataStreamer;
+import org.coordinatekit.crf.core.io.TrainingEntry;
 import org.coordinatekit.crf.core.preprocessing.Segment;
 import org.coordinatekit.crf.core.preprocessing.SegmentKind;
 import org.coordinatekit.crf.core.preprocessing.Tokenization;
@@ -38,23 +38,53 @@ import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
- * Pure helpers shared by the orchestrators in this package: {@link Annotator},
- * {@link RetokenizeReviewer}, and {@link TrainingDataReviewer}.
+ * Helpers shared by the orchestrators in this package: {@link AnnotationSession},
+ * {@link Annotator}, {@link RetokenizeReviewer}, and {@link TrainingDataReviewer}.
  *
  * <p>
- * Each method is stateless: it derives its result solely from its arguments, with no dependence on
- * any orchestrator's configuration. Keeping them here lets the orchestrators present, persist, and
- * validate identically. The display-feature projection, the verbose-feature source priority, the
- * surface-preserving segment assembly, and the shared builder checks are each defined once.
+ * Each method is stateless: it derives its result from its arguments and the files they name, with
+ * no dependence on any orchestrator's configuration. Keeping them here lets the orchestrators
+ * present, persist, and validate identically. The display-feature projection, the verbose-feature
+ * source priority, the surface-preserving segment assembly, the entry count, and the shared builder
+ * checks are each defined once.
  */
 @NullMarked
 final class AnnotatorSupport {
     private AnnotatorSupport() {}
+
+    /**
+     * Counts the entries in a training data file, tagged or not, parsing every one of them.
+     *
+     * @param reader the reader of the file's format
+     * @param path the file to count
+     * @param <T> the tag type
+     * @return the number of entries in the file
+     * @throws IOException if the file cannot be opened or closed, or the reader fails to read it
+     * @throws org.coordinatekit.crf.core.io.InvalidTrainingDataException if the file is malformed; a
+     *         format may report this with a different
+     *         {@link org.coordinatekit.crf.core.CrfInputException}
+     * @throws java.io.UncheckedIOException if reading the file fails after it is opened
+     */
+    static <T extends Comparable<T>> int countEntries(TrainingDataReader<T> reader, Path path) throws IOException {
+        try (Stream<TrainingEntry<T>> stream = reader.readEntries(path)) {
+            // Not Stream.count(), which may skip the pipeline of a sized source and so parse nothing. Every
+            // entry has to be parsed here, so malformed input fails before anything is written.
+            int count = 0;
+            for (Iterator<TrainingEntry<T>> entries = stream.iterator(); entries.hasNext(); entries.next()) {
+                count++;
+            }
+            return count;
+        }
+    }
 
     /**
      * Runs a display feature extractor over every position of a positioned-token sequence.
@@ -78,6 +108,23 @@ final class AnnotatorSupport {
     }
 
     /**
+     * Returns a training data format as a provenance writer.
+     *
+     * @param format the object that writes the output file
+     * @param <T> the tag type
+     * @return the format itself, or {@code null} if it cannot write provenance
+     */
+    static <T extends Comparable<T>> @Nullable TrainingDataProvenanceWriter<T> provenanceWriterOf(Object format) {
+        if (format instanceof TrainingDataProvenanceWriter<?> writer) {
+            // The format's tag type is not reified, so the writer is assumed to share it.
+            @SuppressWarnings("unchecked")
+            TrainingDataProvenanceWriter<T> typedWriter = (TrainingDataProvenanceWriter<T>) writer;
+            return typedWriter;
+        }
+        return null;
+    }
+
+    /**
      * Returns a copy of a stored sequence with its tags replaced. Its token text and excluded runs are
      * kept as stored.
      *
@@ -98,18 +145,25 @@ final class AnnotatorSupport {
     }
 
     /**
-     * Checks that a reader which reads provenance is paired with a streamer which writes it.
+     * Checks that a reader which reads provenance is paired with a format which writes it.
      *
      * @param reader the reader that reads the input file
-     * @param streamer the streamer that writes the output file
+     * @param writer the object that writes the output file
+     * @param readerName what the message calls the reader
+     * @param writerName what the message calls the writer
      * @throws IllegalStateException if the reader is a {@link TrainingDataProvenanceReader} and the
-     *         streamer is not a {@link TrainingDataProvenanceWriter}
+     *         writer is not a {@link TrainingDataProvenanceWriter}
      */
-    static void requireProvenanceWriter(TrainingDataReader<?> reader, TrainingDataStreamer<?> streamer) {
-        if (reader instanceof TrainingDataProvenanceReader && !(streamer instanceof TrainingDataProvenanceWriter<?>)) {
+    static void requireProvenanceWriter(
+            TrainingDataReader<?> reader,
+            Object writer,
+            String readerName,
+            String writerName
+    ) {
+        if (reader instanceof TrainingDataProvenanceReader && !(writer instanceof TrainingDataProvenanceWriter<?>)) {
             throw new IllegalStateException(
-                    "trainingDataReader can read provenance, but trainingDataStreamer cannot write it; pass a"
-                            + " method reference such as `format::readEntries` as the reader to drop provenance"
+                    readerName + " can read provenance, but " + writerName + " cannot write it; pass a method"
+                            + " reference such as `format::readEntries` as the reader to drop provenance"
             );
         }
     }

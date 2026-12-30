@@ -314,6 +314,30 @@ class AnnotatorSequenceTest {
                         () -> AnnotatorSequence.builder(singleTokenTagging()).initialTags(null),
                         NullPointerException.class,
                         "initialTags must not be null"
+                ),
+                new ExceptionParameters(
+                        "tagged_with_provider_null_tagging",
+                        () -> AnnotatorSequence.builder((TaggedTokenization<TestTag>) null, provider),
+                        NullPointerException.class,
+                        "taggedTokenization must not be null"
+                ),
+                new ExceptionParameters(
+                        "tagged_with_provider_null_provider",
+                        () -> AnnotatorSequence.builder(singleTokenTagging(), (TagProvider<TestTag>) null),
+                        NullPointerException.class,
+                        "tagProvider must not be null"
+                ),
+                new ExceptionParameters(
+                        "tagged_with_provider_no_tags",
+                        () -> AnnotatorSequence.builder(singleTokenTagging(), new TestTagProvider()),
+                        IllegalArgumentException.class,
+                        "tagProvider.tags() must not be empty"
+                ),
+                new ExceptionParameters(
+                        "tagged_with_provider_undefined_top_tag",
+                        () -> AnnotatorSequence.builder(singleTokenTagging(), new TestTagProvider(TestTag.BETA)),
+                        IllegalArgumentException.class,
+                        "the tagger's top tag is not one of tagProvider.tags(), token: a, tag: ALPHA"
                 )
         );
     }
@@ -458,6 +482,79 @@ class AnnotatorSequenceTest {
         Assertions.assertNull(token.initialConfidence());
         assertEquals(parameters.expectedKeyOrder(), List.copyOf(token.alternativeTagScores().keySet()));
         token.alternativeTagScores().values().forEach(Assertions::assertNull);
+    }
+
+    @Test
+    void builder__offersEveryDefinedTagAndDropsTheOthers() {
+        // ARRANGE //
+        TaggedTokenization<TestTag> tagged = tagging(
+                new TaggedSequence<>(
+                        List.of("a"),
+                        List.of(Set.of()),
+                        List.of(Map.of(TestTag.BETA, 0.7, TestTag.GAMMA, 0.3))
+                )
+        );
+
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = AnnotatorSequence
+                .builder(tagged, new TestTagProvider(TestTag.ALPHA, TestTag.BETA))
+                .position(1, 1)
+                .build();
+
+        // ASSERT //
+        AnnotatorToken<TestTag> token = sequence.tokens().getFirst();
+        assertEquals(TestTag.BETA, token.initialTag());
+        assertEquals(0.7, token.initialConfidence());
+        assertEquals(List.of(TestTag.BETA, TestTag.ALPHA), List.copyOf(token.alternativeTagScores().keySet()));
+        Assertions.assertNull(token.alternativeTagScores().get(TestTag.ALPHA));
+        assertEquals(1.0, sequence.probabilityOf(List.of(TestTag.BETA)));
+    }
+
+    record UnscoredStartingTagParameters(
+            String name,
+            AnnotatorSequence.Builder<TestTag> builder,
+            TestTag initialTag,
+            @Nullable Double expectedConfidence
+    ) {}
+
+    static Stream<UnscoredStartingTagParameters> builder__unscoredStartingTag() {
+        TestTagProvider everyTag = new TestTagProvider(TestTag.values());
+        return Stream.of(
+                new UnscoredStartingTagParameters(
+                        "tagger_alone",
+                        AnnotatorSequence.builder(singleTokenTagging()),
+                        TestTag.GAMMA,
+                        0.0
+                ),
+                new UnscoredStartingTagParameters(
+                        "tagger_and_provider",
+                        AnnotatorSequence.builder(singleTokenTagging(), everyTag),
+                        TestTag.GAMMA,
+                        null
+                ),
+                new UnscoredStartingTagParameters(
+                        "tagger_and_provider_with_tag_outside_it",
+                        AnnotatorSequence.builder(singleTokenTagging(), new TestTagProvider(TestTag.ALPHA)),
+                        TestTag.GAMMA,
+                        null
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void builder__unscoredStartingTag(UnscoredStartingTagParameters parameters) {
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = parameters.builder()
+                .position(1, 1)
+                .initialTags(List.of(parameters.initialTag()))
+                .build();
+
+        // ASSERT //
+        AnnotatorToken<TestTag> token = sequence.tokens().getFirst();
+        assertEquals(parameters.initialTag(), token.initialTag());
+        assertEquals(parameters.expectedConfidence(), token.initialConfidence());
+        Assertions.assertTrue(token.alternativeTagScores().containsKey(parameters.initialTag()));
     }
 
     static Stream<CanonicalOrderingParameters> canonicalOrdering() {
