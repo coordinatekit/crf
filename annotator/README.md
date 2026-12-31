@@ -39,18 +39,14 @@ the flow directly if the `crf` command doesn't fit.
 
 A session configuration takes a format beside each file and has no default one,
 so an embedding application supplies both, and a session can read one format and
-write another. To tag raw text, the input format is a reader that returns each
-line as an untagged entry. The library has no public reader for raw text, so the
-application supplies one, such as `rawText` below, which reads UTF-8 and leaves
-out blank lines. The output is XML:
+write another. To tag raw text, use `UntaggedPlainTextReader` for the input. It
+reads UTF-8, returns each line as an untagged entry, and leaves out blank lines.
+The output is XML:
 
 ```java
-TrainingDataReader<String> rawText = input -> new BufferedReader(
-        new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder())
-).lines().filter(line -> !line.isBlank()).map(TrainingEntry::untagged);
 AnnotationSessionConfiguration<String> configuration = AnnotationSessionConfiguration.<String>builder()
         .commandName("annotate")
-        .input(inputFile, rawText)
+        .input(inputFile, new UntaggedPlainTextReader<>())
         .output(outputFile, new XmlTrainingData<>(tagProvider))
         .build();
 int exitCode = AnnotationSessionRunner.run(

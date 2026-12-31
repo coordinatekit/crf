@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.coordinatekit.crf.cli;
+package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.TrainingDataReader;
@@ -32,17 +32,25 @@ import java.util.Objects;
 import java.util.stream.Stream;
 
 /**
- * Reads raw UTF-8 text as training data: one untagged entry for each line that is not blank.
+ * Reads UTF-8 text as training data, with one untagged entry for each line that is not blank.
  *
  * <p>
  * An entry holds its line without the line end and otherwise unchanged. A line that repeats gives
  * an entry each time. A byte order mark at the start of the text is not part of the first line.
  *
+ * <p>
+ * This reader supplies the input of an {@link AnnotationSession} that tags raw text. It assigns no
+ * tags, so {@link #readSequences(InputStream) readSequences} always returns an empty stream and a
+ * CRF model cannot be trained from it.
+ *
  * @param <T> the tag type of the entries
  */
 @NullMarked
-final class PlainTextReader<T extends Comparable<T>> implements TrainingDataReader<T> {
+public final class UntaggedPlainTextReader<T extends Comparable<T>> implements TrainingDataReader<T> {
     private static final String BYTE_ORDER_MARK = "\uFEFF";
+
+    /** Creates a reader of untagged plain text. */
+    public UntaggedPlainTextReader() {}
 
     /**
      * {@inheritDoc}

@@ -53,7 +53,7 @@ import java.util.function.Function;
  * <p>
  * The {@code crf} command stores training data as XML only, so the output of every command is given
  * an {@link org.coordinatekit.crf.core.io.XmlTrainingData}. The raw text that {@code annotate}
- * takes as input is read by {@link PlainTextReader}.
+ * takes as input is read by {@link org.coordinatekit.crf.annotator.UntaggedPlainTextReader}.
  */
 @NullMarked
 final class ResolvedServicesFactory {

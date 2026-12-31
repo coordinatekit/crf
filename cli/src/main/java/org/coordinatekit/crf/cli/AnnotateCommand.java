@@ -18,6 +18,7 @@ package org.coordinatekit.crf.cli;
 import org.coordinatekit.crf.annotator.AnnotationSessionConfiguration;
 import org.coordinatekit.crf.annotator.AnnotationSessionRunner;
 import org.coordinatekit.crf.annotator.EntryFilters;
+import org.coordinatekit.crf.annotator.UntaggedPlainTextReader;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.io.XmlTrainingData;
 import org.jspecify.annotations.NullMarked;
@@ -103,7 +104,10 @@ final class AnnotateCommand implements Callable<Integer> {
             throws IOException {
         AnnotationSessionConfiguration<T> configuration = AnnotationSessionConfiguration.<T>builder()
                 .commandName(options.commandName())
-                .input(Objects.requireNonNull(input, "input must not be null after parsing"), new PlainTextReader<>())
+                .input(
+                        Objects.requireNonNull(input, "input must not be null after parsing"),
+                        new UntaggedPlainTextReader<>()
+                )
                 .output(
                         Objects.requireNonNull(output, "output must not be null after parsing"),
                         new XmlTrainingData<>(tagProvider)

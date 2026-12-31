@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.coordinatekit.crf.cli;
+package org.coordinatekit.crf.annotator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -36,9 +37,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Stream;
 
-class PlainTextReaderTest {
+class UntaggedPlainTextReaderTest {
     private static List<TrainingEntry<String>> read(byte[] content) {
-        try (Stream<TrainingEntry<String>> entries = new PlainTextReader<String>()
+        try (Stream<TrainingEntry<String>> entries = new UntaggedPlainTextReader<String>()
                 .readEntries(new ByteArrayInputStream(content))) {
             return entries.toList();
         }
@@ -96,7 +97,7 @@ class PlainTextReaderTest {
         // ACT //
         UncheckedIOException exception = assertThrows(
                 UncheckedIOException.class,
-                () -> new PlainTextReader<String>().readEntries(input)
+                () -> new UntaggedPlainTextReader<String>().readEntries(input)
         );
 
         // ASSERT //
@@ -128,5 +129,20 @@ class PlainTextReaderTest {
         // ASSERT //
         assertEquals("The text is not valid UTF-8.", exception.getMessage());
         assertInstanceOf(CharacterCodingException.class, exception.getCause());
+    }
+
+    @Test
+    void readSequences__leavesOutEveryLine() throws IOException {
+        // ARRANGE //
+        InputStream input = new ByteArrayInputStream("a\nb\n".getBytes(StandardCharsets.UTF_8));
+
+        // ACT //
+        List<TrainingSequence<String>> actual;
+        try (Stream<TrainingSequence<String>> sequences = new UntaggedPlainTextReader<String>().readSequences(input)) {
+            actual = sequences.toList();
+        }
+
+        // ASSERT //
+        assertEquals(List.of(), actual);
     }
 }
