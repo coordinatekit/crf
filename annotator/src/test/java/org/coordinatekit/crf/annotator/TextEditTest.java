@@ -16,6 +16,8 @@
 package org.coordinatekit.crf.annotator;
 
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.PunctuationTokenizer;
+import org.coordinatekit.crf.core.preprocessing.Segments;
+import org.coordinatekit.crf.core.preprocessing.Tokenization;
 import org.coordinatekit.crf.core.preprocessing.Tokenizer;
 import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -126,6 +128,21 @@ class TextEditTest {
                         "123 Main St",
                         "123   Main St",
                         List.of(0, 1, 2)
+                ),
+                new KeptPositionsParameters(
+                        "adjacent_empty_tokens_keep_later_positions",
+                        input -> new Tokenization(
+                                List.of(
+                                        Segments.token("a"),
+                                        Segments.token(""),
+                                        Segments.token(""),
+                                        Segments.token("b"),
+                                        Segments.token("c")
+                                )
+                        ),
+                        "abc",
+                        "abc",
+                        List.of(0, 1, 1, 3, 4)
                 )
         );
     }

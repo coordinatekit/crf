@@ -66,9 +66,13 @@ final class TextEdit {
             suffix++;
         }
 
+        // Counted per token, not per distinct span, so that repeated empty tokens keep later positions
+        // right.
         Map<Span, Integer> previousPositions = new HashMap<>();
+        int previousPosition = 0;
         for (Span span : spans(previous)) {
-            previousPositions.put(span, previousPositions.size());
+            previousPositions.putIfAbsent(span, previousPosition);
+            previousPosition++;
         }
         int suffixStart = editedText.length() - suffix;
         int shift = editedText.length() - previousText.length();
