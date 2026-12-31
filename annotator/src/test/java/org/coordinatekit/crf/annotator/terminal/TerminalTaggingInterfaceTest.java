@@ -879,6 +879,13 @@ class TerminalTaggingInterfaceTest {
                         0
                 ),
                 new PresentReturnsParameters(
+                        "filled_in_text_keeps_line_breaks_and_tabs",
+                        () -> untaggedAnnotatorSequence("a\nb\tc"),
+                        "E\n\n",
+                        editText("a\nb\tc"),
+                        0
+                ),
+                new PresentReturnsParameters(
                         "cancelled_text_edit_does_not_return",
                         TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
                         "E\nabc\003U\n",

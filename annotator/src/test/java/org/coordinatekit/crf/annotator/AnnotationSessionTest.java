@@ -956,6 +956,7 @@ class AnnotationSessionTest {
         assertThrows(parameters.expectedClass(), () -> run(session, files));
 
         // ASSERT //
+        assertEquals(List.of("a"), actions.presented.stream().map(AnnotatorSequence::surface).toList());
         assertEquals("", Files.readString(outputFile()));
         assertEquals(List.of(), failures);
         assertEquals(List.of(), logAppender.list);
