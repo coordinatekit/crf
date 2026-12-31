@@ -52,6 +52,7 @@ class UntaggedPlainTextReaderTest {
                 new ReadEntriesParameters("empty_input", "", List.of()),
                 new ReadEntriesParameters("line_feed_ends", "a\nb\n", List.of("a", "b")),
                 new ReadEntriesParameters("carriage_return_line_feed_ends", "a\r\nb\r\n", List.of("a", "b")),
+                new ReadEntriesParameters("carriage_return_ends", "a\rb\r", List.of("a", "b")),
                 new ReadEntriesParameters("no_final_line_break", "a\nb", List.of("a", "b")),
                 new ReadEntriesParameters("empty_and_whitespace_only_lines", "\n \na\n\t \n\nb\n\n", List.of("a", "b")),
                 new ReadEntriesParameters("spaces_kept_at_both_ends", "  a  b \t\n", List.of("  a  b \t")),
@@ -99,6 +100,40 @@ class UntaggedPlainTextReaderTest {
                 UncheckedIOException.class,
                 () -> new UntaggedPlainTextReader<String>().readEntries(input)
         );
+
+        // ASSERT //
+        assertSame(failure, exception.getCause());
+    }
+
+    @Test
+    void readEntries__laterFailedReadIsUnchecked() {
+        // ARRANGE //
+        IOException failure = new IOException("disk is gone");
+        InputStream input = new InputStream() {
+            private final InputStream start = new ByteArrayInputStream("a\n".getBytes(StandardCharsets.UTF_8));
+
+            @Override
+            public int read() throws IOException {
+                int next = start.read();
+                if (next < 0) {
+                    throw failure;
+                }
+                return next;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                int count = start.read(buffer, offset, length);
+                if (count < 0) {
+                    throw failure;
+                }
+                return count;
+            }
+        };
+        Stream<TrainingEntry<String>> entries = new UntaggedPlainTextReader<String>().readEntries(input);
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(UncheckedIOException.class, entries::toList);
 
         // ASSERT //
         assertSame(failure, exception.getCause());

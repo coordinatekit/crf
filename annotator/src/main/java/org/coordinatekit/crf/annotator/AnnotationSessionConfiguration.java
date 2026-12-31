@@ -109,6 +109,7 @@ public final class AnnotationSessionConfiguration<T extends Comparable<T>> {
          * @param inputReader the reader of the input's format
          * @return this builder
          * @throws NullPointerException if either argument is {@code null}
+         * @see UntaggedPlainTextReader
          */
         public Builder<T> input(Path input, TrainingDataReader<T> inputReader) {
             this.input = Objects.requireNonNull(input, "input must not be null");

@@ -36,12 +36,14 @@ import java.util.stream.Stream;
  *
  * <p>
  * An entry holds its line without the line end and otherwise unchanged. A line that repeats gives
- * an entry each time. A byte order mark at the start of the text is not part of the first line.
+ * an entry each time. A byte order mark at the start of the text is not part of the first line. A
+ * line ends at a line feed, a carriage return, or the two together, and the last line needs no line
+ * end.
  *
  * <p>
- * This reader supplies the input of an {@link AnnotationSession} that tags raw text. It assigns no
- * tags, so {@link #readSequences(InputStream) readSequences} always returns an empty stream and a
- * CRF model cannot be trained from it.
+ * Pass it to {@link AnnotationSessionConfiguration.Builder#input input} to tag raw text in an
+ * {@link AnnotationSession}. Its entries have no tags, so {@link #readSequences(InputStream)
+ * readSequences} always returns an empty stream, which gives a CRF trainer nothing to learn from.
  *
  * @param <T> the tag type of the entries
  */
