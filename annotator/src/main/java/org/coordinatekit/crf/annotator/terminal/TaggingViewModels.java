@@ -289,8 +289,8 @@ final class TaggingViewModels {
      * A token has a suggestion when its top-scoring tag scores strictly higher than the
      * {@link AnnotatorToken#initialConfidence() initial confidence}. An initial tag that the model gave
      * no score counts as {@code 0.0}, and a token without model scores has no suggestion. The
-     * comparison is against the initial tag and not the current one, so edits neither add, remove, nor
-     * change a suggestion.
+     * comparison is against the initial tag and not the current one, so a change of tag neither adds,
+     * removes, nor changes a suggestion. An edit to the text brings new scores, so it can do all three.
      *
      * @param token the token to compare
      * @param tagProvider the tag provider used to render the suggested tag

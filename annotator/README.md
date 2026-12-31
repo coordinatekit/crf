@@ -2,11 +2,12 @@
 
 A terminal-based interactive annotator that walks a user through tagging
 sequences for CRF training. It reads an input through a `TrainingDataReader`,
-presents each sequence in a JLine-rendered table, accepts edits to its tags and text, and
-appends each accepted or skipped sequence to a training data file, flushing it as
-it goes. The `crf annotate` command reads one sequence per line of plain text and
-writes XML. In XML, the closing tag is written when the file is closed on exit,
-so the document is completed on a clean exit, not on each acceptance.
+presents each sequence in a JLine-rendered table, accepts edits to its tags and
+text, and appends each accepted or skipped sequence to a training data file,
+flushing it as it goes. The `crf annotate` command reads one sequence per line
+of plain text and writes XML. In XML, the closing tag is written when the file
+is closed on exit, so the document is completed on a clean exit, not on each
+acceptance.
 
 ## When to use this
 

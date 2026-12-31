@@ -64,6 +64,9 @@ public final class TaggingAction<T extends Comparable<T>> {
     /**
      * Returns the action that accepts the sequence with its current tags.
      *
+     * <p>
+     * The sequence is written with its current text, including any {@link #editText(String) edit}.
+     *
      * @param <T> the tag type
      * @return the accept action
      */
@@ -156,6 +159,10 @@ public final class TaggingAction<T extends Comparable<T>> {
 
     /**
      * Returns the action that leaves the sequence without a tagging.
+     *
+     * <p>
+     * Any {@link #editText(String) edit} is discarded, and the sequence is written with the text from
+     * the input.
      *
      * @param <T> the tag type
      * @return the skip action

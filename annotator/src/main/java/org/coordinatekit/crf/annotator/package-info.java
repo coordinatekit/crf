@@ -21,7 +21,7 @@
  * of an {@link org.coordinatekit.crf.annotator.AnnotatorSequence} with the
  * {@link org.coordinatekit.crf.annotator.SessionProgress progress} of the session, and returns one
  * {@link org.coordinatekit.crf.annotator.TaggingAction}. The session applies each action and keeps
- * the tags and the undo history, so an implementation holds neither.
+ * the text, the tags, and the undo history, so an implementation holds none of them.
  *
  * <p>
  * The {@link org.coordinatekit.crf.annotator.AnnotationSession} ties the I/O surface from
