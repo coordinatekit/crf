@@ -37,6 +37,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class TerminalScreenTest {
     /**
@@ -112,14 +113,9 @@ class TerminalScreenTest {
     void readLine__signalBeforeKey(ReadLineSignalBeforeKeyParameters parameters) throws Exception {
         // ARRANGE //
         SignalFirstInput input = new SignalFirstInput(parameters.input());
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
         List<@Nullable String> actual = new ArrayList<>();
-        try (Terminal terminal = new DumbTerminal(
-                "test",
-                "ansi",
-                input,
-                new ByteArrayOutputStream(),
-                StandardCharsets.UTF_8
-        )) {
+        try (Terminal terminal = new DumbTerminal("test", "ansi", input, output, StandardCharsets.UTF_8)) {
             terminal.setSize(Size.of(120, 40));
             // A dumb terminal defines no interrupt character, so JLine would not bind Ctrl-C.
             Attributes attributes = terminal.getAttributes();
@@ -138,5 +134,7 @@ class TerminalScreenTest {
 
         // ASSERT //
         assertEquals(parameters.expectedLines(), actual);
+        // JLine rings the bell when a widget reports that it did not handle its key.
+        assertFalse(output.toString(StandardCharsets.UTF_8).contains("\u0007"), "the terminal bell rang");
     }
 }
