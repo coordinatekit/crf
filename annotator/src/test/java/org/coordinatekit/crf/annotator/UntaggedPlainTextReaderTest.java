@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.coordinatekit.crf.cli;
+package org.coordinatekit.crf.annotator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.coordinatekit.crf.core.io.InvalidTrainingDataException;
 import org.coordinatekit.crf.core.io.TrainingEntry;
+import org.coordinatekit.crf.core.preprocessing.TrainingSequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -36,9 +37,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Stream;
 
-class PlainTextReaderTest {
+class UntaggedPlainTextReaderTest {
     private static List<TrainingEntry<String>> read(byte[] content) {
-        try (Stream<TrainingEntry<String>> entries = new PlainTextReader<String>()
+        try (Stream<TrainingEntry<String>> entries = new UntaggedPlainTextReader<String>()
                 .readEntries(new ByteArrayInputStream(content))) {
             return entries.toList();
         }
@@ -51,6 +52,7 @@ class PlainTextReaderTest {
                 new ReadEntriesParameters("empty_input", "", List.of()),
                 new ReadEntriesParameters("line_feed_ends", "a\nb\n", List.of("a", "b")),
                 new ReadEntriesParameters("carriage_return_line_feed_ends", "a\r\nb\r\n", List.of("a", "b")),
+                new ReadEntriesParameters("carriage_return_ends", "a\rb\r", List.of("a", "b")),
                 new ReadEntriesParameters("no_final_line_break", "a\nb", List.of("a", "b")),
                 new ReadEntriesParameters("empty_and_whitespace_only_lines", "\n \na\n\t \n\nb\n\n", List.of("a", "b")),
                 new ReadEntriesParameters("spaces_kept_at_both_ends", "  a  b \t\n", List.of("  a  b \t")),
@@ -96,8 +98,42 @@ class PlainTextReaderTest {
         // ACT //
         UncheckedIOException exception = assertThrows(
                 UncheckedIOException.class,
-                () -> new PlainTextReader<String>().readEntries(input)
+                () -> new UntaggedPlainTextReader<String>().readEntries(input)
         );
+
+        // ASSERT //
+        assertSame(failure, exception.getCause());
+    }
+
+    @Test
+    void readEntries__laterFailedReadIsUnchecked() {
+        // ARRANGE //
+        IOException failure = new IOException("disk is gone");
+        InputStream input = new InputStream() {
+            private final InputStream start = new ByteArrayInputStream("a\n".getBytes(StandardCharsets.UTF_8));
+
+            @Override
+            public int read() throws IOException {
+                int next = start.read();
+                if (next < 0) {
+                    throw failure;
+                }
+                return next;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) throws IOException {
+                int count = start.read(buffer, offset, length);
+                if (count < 0) {
+                    throw failure;
+                }
+                return count;
+            }
+        };
+        Stream<TrainingEntry<String>> entries = new UntaggedPlainTextReader<String>().readEntries(input);
+
+        // ACT //
+        UncheckedIOException exception = assertThrows(UncheckedIOException.class, entries::toList);
 
         // ASSERT //
         assertSame(failure, exception.getCause());
@@ -128,5 +164,20 @@ class PlainTextReaderTest {
         // ASSERT //
         assertEquals("The text is not valid UTF-8.", exception.getMessage());
         assertInstanceOf(CharacterCodingException.class, exception.getCause());
+    }
+
+    @Test
+    void readSequences__leavesOutEveryLine() throws IOException {
+        // ARRANGE //
+        InputStream input = new ByteArrayInputStream("a\nb\n".getBytes(StandardCharsets.UTF_8));
+
+        // ACT //
+        List<TrainingSequence<String>> actual;
+        try (Stream<TrainingSequence<String>> sequences = new UntaggedPlainTextReader<String>().readSequences(input)) {
+            actual = sequences.toList();
+        }
+
+        // ASSERT //
+        assertEquals(List.of(), actual);
     }
 }

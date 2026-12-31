@@ -33,10 +33,10 @@
  *
  * <p>
  * The rule decides what a session is for. With
- * {@link org.coordinatekit.crf.annotator.EntryFilters#all EntryFilters.all} and a reader that
- * returns each line as an untagged entry, a session tags raw text. With the
- * {@link org.coordinatekit.crf.annotator.EntryFilters#misaligned EntryFilters.misaligned} rule, it
- * brings stored sequences in line with a tokenizer. With the
+ * {@link org.coordinatekit.crf.annotator.EntryFilters#all EntryFilters.all} and an
+ * {@link org.coordinatekit.crf.annotator.UntaggedPlainTextReader}, a session tags raw text. With
+ * the {@link org.coordinatekit.crf.annotator.EntryFilters#misaligned EntryFilters.misaligned} rule,
+ * it brings stored sequences in line with a tokenizer. With the
  * {@link org.coordinatekit.crf.annotator.EntryFilters#doubtful EntryFilters.doubtful} rule, it
  * corrects stored tags that a model finds unlikely. The default presentation implementation is
  * {@link org.coordinatekit.crf.annotator.terminal.TerminalTaggingInterface}, which renders to a
