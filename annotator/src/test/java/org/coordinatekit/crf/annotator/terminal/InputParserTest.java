@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.accept;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editText;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editToken;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.exit;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.noop;
@@ -38,6 +39,8 @@ class InputParserTest {
                 new ParseParameters("accept", "A", 3, accept()),
                 new ParseParameters("accept_lowercase", "a", 3, accept()),
                 new ParseParameters("accept_trimmed", " a ", 3, accept()),
+                new ParseParameters("edit_text", "E", 3, editText()),
+                new ParseParameters("edit_text_lowercase", "e", 3, editText()),
                 new ParseParameters("skip", "S", 3, skip()),
                 new ParseParameters("skip_lowercase", "s", 3, skip()),
                 new ParseParameters("exit", "X", 3, exit()),

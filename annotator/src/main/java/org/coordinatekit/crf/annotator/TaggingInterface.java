@@ -20,12 +20,19 @@ package org.coordinatekit.crf.annotator;
  *
  * <p>
  * Implementations render the sequence, read the user's input, and translate it into a
- * {@link TaggingAction}. The caller owns the tags and the undo history: it applies the action and
- * calls {@link #present(AnnotatorSequence, SessionProgress) present} again after each action other
- * than {@link TaggingAction#accept() accept}, {@link TaggingAction#skip() skip}, and
+ * {@link TaggingAction}. The caller owns the text, the tags, and the undo history: it applies the
+ * action and calls {@link #present(AnnotatorSequence, SessionProgress) present} again after each
+ * action other than {@link TaggingAction#accept() accept}, {@link TaggingAction#skip() skip}, and
  * {@link TaggingAction#exit() exit}. The sequence passed in carries the
- * {@link AnnotatorSequence#currentTags() current tags}, so an implementation keeps no tags or undo
- * history of its own.
+ * {@link AnnotatorSequence#surface() text} and the {@link AnnotatorSequence#currentTags() current
+ * tags}, so an implementation keeps no text, tags, or undo history of its own.
+ *
+ * <p>
+ * An {@link TaggingAction#editText(String) edit text} action replaces the text of the sequence.
+ * When the new text cannot be prepared, the next presentation carries a
+ * {@link AnnotatorSequence#rejectedEdit() rejected edit}. An implementation then reopens its editor
+ * with the edit's {@link RejectedEdit#text() text} and shows its {@link RejectedEdit#reason()
+ * reason}. A rejection comes with one presentation only.
  *
  * <p>
  * The {@link SessionProgress} passed in describes the session. Its

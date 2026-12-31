@@ -25,8 +25,8 @@ import java.util.Objects;
  * <p>
  * A {@link TaggingInterface} shows one state of a sequence and returns an action. {@link #accept()
  * Accept}, {@link #skip() skip}, and {@link #exit() exit} finish the sequence.
- * {@link #changeTag(int, Comparable) Change tag} and {@link #undo() undo} revise it, after which
- * the interface is asked to present the sequence again.
+ * {@link #changeTag(int, Comparable) Change tag}, {@link #editText(String) edit text}, and
+ * {@link #undo() undo} revise it, after which the interface is asked to present the sequence again.
  *
  * <p>
  * Actions are values, so two actions of the same kind with the same content are equal:
@@ -42,25 +42,30 @@ import java.util.Objects;
  */
 public final class TaggingAction<T extends Comparable<T>> {
     enum Kind {
-        ACCEPT, CHANGE_TAG, EXIT, SKIP, UNDO
+        ACCEPT, CHANGE_TAG, EDIT_TEXT, EXIT, SKIP, UNDO
     }
 
     private final Kind kind;
     private final int position;
     private final @Nullable T tag;
+    private final @Nullable String text;
 
     private TaggingAction(Kind kind) {
-        this(kind, 0, null);
+        this(kind, 0, null, null);
     }
 
-    private TaggingAction(Kind kind, int position, @Nullable T tag) {
+    private TaggingAction(Kind kind, int position, @Nullable T tag, @Nullable String text) {
         this.kind = kind;
         this.position = position;
         this.tag = tag;
+        this.text = text;
     }
 
     /**
      * Returns the action that accepts the sequence with its current tags.
+     *
+     * <p>
+     * The sequence is written with its current text, including any {@link #editText(String) edit}.
      *
      * @param <T> the tag type
      * @return the accept action
@@ -88,7 +93,27 @@ public final class TaggingAction<T extends Comparable<T>> {
             throw new IllegalArgumentException("position must not be negative, got: " + position);
         }
         Objects.requireNonNull(tag, "tag must not be null");
-        return new TaggingAction<>(Kind.CHANGE_TAG, position, tag);
+        return new TaggingAction<>(Kind.CHANGE_TAG, position, tag, null);
+    }
+
+    /**
+     * Returns the action that replaces the text of the sequence.
+     *
+     * <p>
+     * The new text is split into tokens and tagged again. Text equal to the sequence's
+     * {@link AnnotatorSequence#surface() surface} changes nothing and adds nothing to undo. Text that
+     * cannot be prepared changes nothing either, and the next presentation carries it as the
+     * {@link AnnotatorSequence#rejectedEdit() rejected edit}. In every case the sequence is presented
+     * again.
+     *
+     * @param text the new text, exactly as the user typed it, which may be empty
+     * @param <T> the tag type
+     * @return the edit text action
+     * @throws NullPointerException if {@code text} is {@code null}
+     */
+    public static <T extends Comparable<T>> TaggingAction<T> editText(String text) {
+        Objects.requireNonNull(text, "text must not be null");
+        return new TaggingAction<>(Kind.EDIT_TEXT, 0, null, text);
     }
 
     @Override
@@ -97,7 +122,7 @@ public final class TaggingAction<T extends Comparable<T>> {
             return true;
         }
         return other instanceof TaggingAction<?> action && kind == action.kind && position == action.position
-                && Objects.equals(tag, action.tag);
+                && Objects.equals(tag, action.tag) && Objects.equals(text, action.text);
     }
 
     /**
@@ -112,7 +137,7 @@ public final class TaggingAction<T extends Comparable<T>> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(kind, position, tag);
+        return Objects.hash(kind, position, tag, text);
     }
 
     Kind kind() {
@@ -135,6 +160,10 @@ public final class TaggingAction<T extends Comparable<T>> {
     /**
      * Returns the action that leaves the sequence without a tagging.
      *
+     * <p>
+     * Any {@link #editText(String) edit} is discarded, and the sequence is written with the text from
+     * the input.
+     *
      * @param <T> the tag type
      * @return the skip action
      */
@@ -155,9 +184,22 @@ public final class TaggingAction<T extends Comparable<T>> {
         return tag;
     }
 
+    /**
+     * Returns the new text of the sequence.
+     *
+     * @return the text
+     * @throws IllegalStateException if this is not an edit text action
+     */
+    String text() {
+        if (text == null) {
+            throw new IllegalStateException("only EDIT_TEXT has a text, not " + kind);
+        }
+        return text;
+    }
+
     @Override
     public String toString() {
-        return "TaggingAction[kind=" + kind + ", position=" + position + ", tag=" + tag + "]";
+        return "TaggingAction[kind=" + kind + ", position=" + position + ", tag=" + tag + ", text=" + text + "]";
     }
 
     /**

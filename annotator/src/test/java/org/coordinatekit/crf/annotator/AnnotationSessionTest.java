@@ -19,6 +19,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ActionsTaggingInterface;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.Answer;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.ComponentInputException;
 import org.coordinatekit.crf.annotator.AnnotatorTestSupport.FixedTagger;
@@ -61,6 +62,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -77,6 +79,9 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.skip;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerOf;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.taggerWithTagNames;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.words;
+import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
+import static org.coordinatekit.crf.annotator.TaggingAction.editText;
+import static org.coordinatekit.crf.annotator.TaggingAction.undo;
 import static org.coordinatekit.crf.core.align.AlignmentModels.exactMatchStrategy;
 import static org.coordinatekit.crf.core.feature.Feature.createFeature;
 import static org.coordinatekit.crf.core.io.TrainingEntry.tagged;
@@ -232,6 +237,16 @@ class AnnotationSessionTest {
 
         // ACT + ASSERT //
         assertThrows(EmptyTagSetException.class, builder::build);
+    }
+
+    /** Returns a tokenizer that throws {@code failure} for {@code text} and splits every other text. */
+    private static Tokenizer failingOn(String text, RuntimeException failure) {
+        return input -> {
+            if (input.equals(text)) {
+                throw failure;
+            }
+            return new PunctuationTokenizer().tokenize(input);
+        };
     }
 
     private static List<Set<Feature>> features(String... names) {
@@ -544,6 +559,38 @@ class AnnotationSessionTest {
         assertEquals(new SessionSummary(0, 0, 0, 0, 2, 0, 2, 0), summary);
         assertEquals(List.of(), presentedSurfaces());
         assertEquals("=a\n=b\n", Files.readString(outputFile()));
+    }
+
+    record EditChangedParameters(String name, List<TaggingAction<String>> actions, int expectedChanged) {}
+
+    static Stream<EditChangedParameters> run__countsAnEditAsChanged() {
+        return Stream.of(
+                new EditChangedParameters("edited_text", List.of(editText("c"), TaggingAction.accept()), 1),
+                new EditChangedParameters("edited_spacing", List.of(editText("a "), TaggingAction.accept()), 1),
+                new EditChangedParameters("edit_undone", List.of(editText("c"), undo(), TaggingAction.accept()), 0),
+                new EditChangedParameters(
+                        "edited_back_to_the_first_text",
+                        List.of(editText("c"), editText("a"), TaggingAction.accept()),
+                        0
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__countsAnEditAsChanged(EditChangedParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        AnnotationSession<String> session = builder()
+                .taggingInterface(new ActionsTaggingInterface(parameters.actions()))
+                .build();
+
+        // ACT //
+        SessionSummary summary = run(session, files);
+
+        // ASSERT //
+        assertEquals(1, summary.accepted());
+        assertEquals(parameters.expectedChanged(), summary.changed());
     }
 
     record ChangedParameters(String name, Answer<String> answer, int expectedChanged) {}
@@ -864,6 +911,55 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(List.of("1: " + parameters.expectedReason()), failures);
+    }
+
+    record FatalEditFailureParameters(
+            String name,
+            UnaryOperator<AnnotationSession.Builder<String>> configure,
+            Class<? extends RuntimeException> expectedClass
+    ) {}
+
+    static Stream<FatalEditFailureParameters> run__fatalEditFailure() {
+        CrfTagger<String> whitespaceTagger = new FixedTagger(
+                Map.of("a", List.of(Map.of("NN", 1.0)), "x,", List.of(Map.of("NN", 1.0))),
+                new WhitespaceTokenizer()
+        );
+        return Stream.of(
+                new FatalEditFailureParameters(
+                        "tokenizer_mismatch",
+                        builder -> builder.tagger(whitespaceTagger),
+                        TokenizerMismatchException.class
+                ),
+                new FatalEditFailureParameters(
+                        "configuration",
+                        builder -> builder.tokenizer(failingOn("x,", new EmptyTagSetException("setup is wrong"))),
+                        EmptyTagSetException.class
+                ),
+                new FatalEditFailureParameters(
+                        "input_output",
+                        builder -> builder
+                                .tokenizer(failingOn("x,", new UncheckedIOException(new IOException("disk is gone")))),
+                        UncheckedIOException.class
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__fatalEditFailure(FatalEditFailureParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a"));
+        ActionsTaggingInterface actions = new ActionsTaggingInterface(List.of(editText("x,")));
+        AnnotationSession<String> session = parameters.configure().apply(builder().taggingInterface(actions)).build();
+
+        // ACT //
+        assertThrows(parameters.expectedClass(), () -> run(session, files));
+
+        // ASSERT //
+        assertEquals(List.of("a"), actions.presented.stream().map(AnnotatorSequence::surface).toList());
+        assertEquals("", Files.readString(outputFile()));
+        assertEquals(List.of(), failures);
+        assertEquals(List.of(), logAppender.list);
     }
 
     record FatalFailureParameters(String name, RuntimeException failure, Site site, @Nullable String existingOutput) {}
@@ -1299,6 +1395,77 @@ class AnnotationSessionTest {
         assertFalse(Files.exists(outputFile()));
     }
 
+    record RejectedEditParameters(
+            String name,
+            String text,
+            Function<String, Tokenization> tokenize,
+            String expectedReason,
+            boolean expectedLogged
+    ) {}
+
+    static Stream<RejectedEditParameters> run__rejectedEdit() {
+        return Stream.of(
+                new RejectedEditParameters(
+                        "text_without_tokens",
+                        "rejected",
+                        input -> new Tokenization(List.of(Segments.excluded(input))),
+                        "The tokenizer found no tokens.",
+                        false
+                ),
+                new RejectedEditParameters(
+                        "text_the_tokenizer_does_not_keep",
+                        "rejected ",
+                        input -> new Tokenization(List.of(Segments.token(input.strip()))),
+                        "The input sequence `rejected ` is invalid with the following reason: `the tokenizer does not"
+                                + " keep this text unchanged`.",
+                        false
+                ),
+                new RejectedEditParameters("input_failure_on_two_lines", "rejected", input -> {
+                    throw new ComponentInputException("first\nsecond");
+                }, "first second", false),
+                new RejectedEditParameters("unexpected_exception", "rejected", input -> {
+                    throw new IllegalStateException("bug");
+                }, "bug", true)
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__rejectedEdit(RejectedEditParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a", "b"));
+        Tokenizer tokenizer = input -> input.startsWith("rejected") ? parameters.tokenize().apply(input)
+                : new PunctuationTokenizer().tokenize(input);
+        ActionsTaggingInterface actions = new ActionsTaggingInterface(
+                List.of(editText(parameters.text()), TaggingAction.accept(), TaggingAction.accept())
+        );
+        AnnotationSession<String> session = builder().tokenizer(tokenizer).taggingInterface(actions).build();
+
+        // ACT //
+        SessionSummary summary = run(session, files);
+
+        // ASSERT //
+        assertEquals(new SessionSummary(2, 0, 0, 0, 2, 0, 2, 0), summary);
+        assertEquals(List.of("a", "a", "b"), actions.presented.stream().map(AnnotatorSequence::surface).toList());
+        assertEquals(
+                List.of(
+                        Optional.empty(),
+                        Optional.of(new RejectedEdit(parameters.text(), parameters.expectedReason())),
+                        Optional.empty()
+                ),
+                actions.presented.stream().map(AnnotatorSequence::rejectedEdit).toList()
+        );
+        assertEquals(List.of("NN=a", "NN=b"), Files.readAllLines(outputFile()));
+        assertEquals(List.of(), failures);
+        assertEquals(parameters.expectedLogged() ? 1 : 0, logAppender.list.size());
+        if (parameters.expectedLogged()) {
+            ILoggingEvent event = logAppender.list.getFirst();
+            assertEquals(Level.WARN, event.getLevel());
+            assertEquals("Could not prepare the edited text of sequence 1.", event.getFormattedMessage());
+            assertNotNull(event.getThrowableProxy());
+        }
+    }
+
     @Test
     void run__repeatedSequencesAreEachPresented() throws IOException {
         // ARRANGE //
@@ -1333,6 +1500,22 @@ class AnnotationSessionTest {
 
         // ASSERT //
         assertEquals(List.of(List.of("a", "b", "c")), seenAtEachPresentation);
+    }
+
+    @Test
+    void run__skipAfterAnEditWritesTheOriginalText() throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a b"));
+        AnnotationSession<String> session = builder()
+                .taggingInterface(new ActionsTaggingInterface(List.of(editText("c"), TaggingAction.skip())))
+                .build();
+
+        // ACT //
+        SessionSummary summary = run(session, files);
+
+        // ASSERT //
+        assertEquals(new SessionSummary(0, 0, 0, 0, 1, 1, 1, 0), summary);
+        assertEquals(List.of("=a+b"), Files.readAllLines(outputFile()));
     }
 
     record StartingTagsParameters(
@@ -1508,6 +1691,56 @@ class AnnotationSessionTest {
         );
     }
 
+    record EditedTextParameters(
+            String name,
+            boolean withTagger,
+            List<TaggingAction<String>> actions,
+            String expectedLine
+    ) {}
+
+    static Stream<EditedTextParameters> run__writesTheEditedText() {
+        return Stream.of(
+                new EditedTextParameters(
+                        "without_a_tagger",
+                        false,
+                        List.of(changeTag(0, "VB"), editText("a  c,"), TaggingAction.accept()),
+                        "VB=a\t=++\tNN=c\tNN=%2C"
+                ),
+                new EditedTextParameters(
+                        "with_a_tagger",
+                        true,
+                        List.of(editText("a  c,"), TaggingAction.accept()),
+                        "VB=a\t=++\tDT=c\tDT=%2C"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void run__writesTheEditedText(EditedTextParameters parameters) throws IOException {
+        // ARRANGE //
+        SessionFiles<String> files = files(lines("a b"));
+        AnnotationSession.Builder<String> builder = builder()
+                .taggingInterface(new ActionsTaggingInterface(parameters.actions()));
+        if (parameters.withTagger()) {
+            // The kept token keeps VB, though the tagger gives it DT in the edited text.
+            Map<String, Double> verb = scoreMap("VB", 0.9, "DT", 0.1);
+            Map<String, Double> determiner = scoreMap("DT", 0.9, "VB", 0.1);
+            builder.tagger(
+                    new FixedTagger(
+                            Map.of("a b", List.of(verb, verb), "a  c,", List.of(determiner, determiner, determiner))
+                    )
+            );
+        }
+
+        // ACT //
+        SessionSummary summary = run(builder.build(), files);
+
+        // ASSERT //
+        assertEquals(new SessionSummary(1, 1, 0, 0, 1, 0, 1, 0), summary);
+        assertEquals(List.of(parameters.expectedLine()), Files.readAllLines(outputFile()));
+    }
+
     @Test
     void run__writesTheTokenizersSegments() throws IOException {
         // ARRANGE //
@@ -1532,6 +1765,7 @@ class AnnotationSessionTest {
         // ASSERT //
         assertEquals(List.of("DT=a\t=+\tDT=b"), Files.readAllLines(outputFile()));
         assertEquals(List.of("a", "b"), tokens(taggingInterface.presented.getFirst()));
+        assertEquals(List.of("a b"), presentedSurfaces());
     }
 
     @BeforeEach

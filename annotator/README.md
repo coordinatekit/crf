@@ -2,11 +2,12 @@
 
 A terminal-based interactive annotator that walks a user through tagging
 sequences for CRF training. It reads an input through a `TrainingDataReader`,
-presents each sequence in a JLine-rendered table, accepts per-token edits, and
-appends each accepted or skipped sequence to a training data file, flushing it as
-it goes. The `crf annotate` command reads one sequence per line of plain text and
-writes XML. In XML, the closing tag is written when the file is closed on exit,
-so the document is completed on a clean exit, not on each acceptance.
+presents each sequence in a JLine-rendered table, accepts edits to its tags and
+text, and appends each accepted or skipped sequence to a training data file,
+flushing it as it goes. The `crf annotate` command reads one sequence per line
+of plain text and writes XML. In XML, the closing tag is written when the file
+is closed on exit, so the document is completed on a clean exit, not on each
+acceptance.
 
 ## When to use this
 
@@ -147,9 +148,10 @@ The sequence screen accepts a single key plus `<enter>`:
 
 - `A` — accept the current tagging and write the sequence.
 - `<number>` — edit the tag for that token (1-based).
-- `S` — skip; the text is written as a skipped entry without tags, and the next
-  run does not present it again.
-- `U` — undo the last per-token edit.
+- `E` — edit the text of the sequence.
+- `S` — skip; the text from the input is written as a skipped entry without tags,
+  and the next run does not present it again.
+- `U` — undo the last change to a tag or to the text.
 - `X` — exit; previously accepted sequences are preserved.
 
 When the text arrived with stored tags, as in a `retokenize` or `review` run,
@@ -163,6 +165,16 @@ accepts:
   that matches one tag, selects it. Text that matches several lists only those.
 - `<enter>` — list every tag again.
 - Ctrl-C — cancel and return to the sequence screen.
+
+The editor, which `E` opens, starts with the text of the sequence at the prompt
+and accepts:
+
+- `<enter>` — apply the text. It is tokenized and tagged again, and a token
+  outside the edited part keeps its tag. Unchanged text changes nothing.
+- Ctrl-C — cancel and return to the sequence screen.
+
+A text that cannot be prepared reopens the editor with the reason and the text as
+typed.
 
 ## Resume behavior
 

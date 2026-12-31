@@ -63,8 +63,20 @@ final class TerminalScreen {
      */
     @Nullable
     String readLine() {
+        return readLine("");
+    }
+
+    /**
+     * Prompts with {@code >} and reads a line that starts out holding {@code initialText}, with the
+     * cursor at its end. The line is returned as it stands when the user presses Enter.
+     *
+     * @param initialText the text to edit
+     * @return the line read, or null when input ends or the user interrupts it
+     */
+    @Nullable
+    String readLine(String initialText) {
         try {
-            return lineReader.readLine(PROMPT);
+            return lineReader.readLine(PROMPT, null, initialText);
         } catch (EndOfFileException | UserInterruptException exception) {
             return null;
         }
@@ -90,6 +102,18 @@ final class TerminalScreen {
      * @param viewModel the screen description to render
      */
     void render(TagScreenRenderer renderer, TagScreenViewModel viewModel) {
+        AttributedStringBuilder builder = new AttributedStringBuilder();
+        renderer.appendTo(builder, viewModel);
+        write(builder);
+    }
+
+    /**
+     * Renders the text screen described by {@code viewModel} using {@code renderer}.
+     *
+     * @param renderer the text screen renderer
+     * @param viewModel the screen description to render
+     */
+    void render(TextScreenRenderer renderer, TextScreenViewModel viewModel) {
         AttributedStringBuilder builder = new AttributedStringBuilder();
         renderer.appendTo(builder, viewModel);
         write(builder);

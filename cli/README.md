@@ -152,14 +152,14 @@ that are still split as stored, and skipped ones, pass through as read. A
 the file are not. The command stops before writing if the header is not the
 first element inside the root, or if there is more than one.
 
-On each sequence, `A` writes the new tokens with the tags on screen. `S` writes
-it as skipped, a `<crf:SkippedSequence>` element that holds its text and no
-tags, so the stored tags are dropped from the output and remain only in the
-input. A sequence that cannot be prepared, such as one that the tokenizer
-rejects or whose text it does not keep unchanged, is reported with a warning. It
-is written as skipped once the run goes on to a sequence that it can present or
-pass through. If there is none, the output stays incomplete and the next run
-tries the sequence again.
+On each sequence, `A` writes the text and tags on screen, split into the new
+tokens. `S` writes it as skipped, a `<crf:SkippedSequence>` element that holds
+the text from the input and no tags, so the stored tags are dropped from the
+output and remain only in the input. A sequence that cannot be prepared, such as
+one that the tokenizer rejects or whose text it does not keep unchanged, is
+reported with a warning. It is written as skipped once the run goes on to a
+sequence that it can present or pass through. If there is none, the output stays
+incomplete and the next run tries the sequence again.
 
 Running the same command again continues a run that you stopped with `X` or that
 was killed. The command continues by counting the entries in the output, so keep
@@ -195,13 +195,13 @@ output holds every entry of the input in its original position: sequences that
 are not presented, and skipped ones, pass through as read. A `crf:Provenance`
 header is carried over as it is for `retokenize`.
 
-On each sequence, `A` writes it with the tags on screen. `S` writes it as
-skipped, so its stored tags are dropped from the output and remain only in the
-input. A sequence that the model throws an error on is reported with a warning.
-It is written as skipped once the run goes on to a sequence that it can present
-or pass through, and otherwise the next run tries it again. The model must split
-every stored sequence into its stored tokens, and one that it splits differently
-stops the run before anything is written.
+On each sequence, `A` writes it with the text and tags on screen. `S` writes it
+as skipped with the text from the input, so its stored tags are dropped from the
+output and remain only in the input. A sequence that the model throws an error
+on is reported with a warning. It is written as skipped once the run goes on to
+a sequence that it can present or pass through, and otherwise the next run tries
+it again. The model must split every stored sequence into its stored tokens, and
+one that it splits differently stops the run before anything is written.
 
 Running the same command again continues a run that you stopped with `X` or that
 was killed. The command continues by counting the entries in the output, so keep
@@ -239,9 +239,10 @@ every sequence of the input in its original position: tagged sequences pass
 through as read, and a `crf:Provenance` header is carried over. Comments in the
 input are not kept.
 
-On each sequence, `A` writes it with the tags on screen and `S` writes it back as
-skipped. A sequence that cannot be prepared, such as one in which the tokenizer
-finds no tokens, is reported with a warning and stays skipped.
+On each sequence, `A` writes it with the text and tags on screen and `S` writes
+it back as skipped, with the text from the input. A sequence that cannot be
+prepared, such as one in which the tokenizer finds no tokens, is reported with a
+warning and stays skipped.
 
 Running the same command again continues a run that you stopped with `X` or that
 was killed. The command continues by counting the entries in the output, so keep

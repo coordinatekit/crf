@@ -39,14 +39,15 @@ import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.FEATURE_S
 import static org.coordinatekit.crf.annotator.terminal.TerminalDisplay.NULL_VALUE_PLACEHOLDER;
 
 /**
- * Builds the terminal-free {@link TaggingViewModel} and {@link TagScreenViewModel} screen
- * descriptions from a sequence and the display settings. Every method here is pure: the derivations
- * that turn tags, confidences, and features into displayed text live here, away from the terminal,
- * so they can be asserted on directly.
+ * Builds the terminal-free {@link TaggingViewModel}, {@link TagScreenViewModel}, and
+ * {@link TextScreenViewModel} screen descriptions from a sequence and the display settings. Every
+ * method here is pure: the derivations that turn tags, confidences, and features into displayed
+ * text live here, away from the terminal, so they can be asserted on directly.
  */
 final class TaggingViewModels {
-    private static final String ACTION_KEY_LINE = "A accept   # change tag   S skip   U undo   X exit";
+    private static final String ACTION_KEY_LINE = "A accept   # change tag   E edit text   S skip   U undo   X exit";
     private static final String KEY_SEPARATOR = "   ";
+    private static final String TEXT_KEY_LINE = "Enter apply   Ctrl-C cancel";
 
     private TaggingViewModels() {}
 
@@ -172,7 +173,7 @@ final class TaggingViewModels {
     }
 
     /**
-     * Builds the header line shown above both screens: the sequence's position in the input, followed
+     * Builds the header line shown above every screen: the sequence's position in the input, followed
      * by the counts of the session.
      *
      * @param progress the position and the counts to show
@@ -288,8 +289,8 @@ final class TaggingViewModels {
      * A token has a suggestion when its top-scoring tag scores strictly higher than the
      * {@link AnnotatorToken#initialConfidence() initial confidence}. An initial tag that the model gave
      * no score counts as {@code 0.0}, and a token without model scores has no suggestion. The
-     * comparison is against the initial tag and not the current one, so edits neither add, remove, nor
-     * change a suggestion.
+     * comparison is against the initial tag and not the current one, so a change of tag neither adds,
+     * removes, nor changes a suggestion. An edit to the text brings new scores, so it can do all three.
      *
      * @param token the token to compare
      * @param tagProvider the tag provider used to render the suggested tag
@@ -410,5 +411,29 @@ final class TaggingViewModels {
     static <T extends Comparable<T>> String tagToString(TagProvider<T> tagProvider, T tag) {
         String encoded = tagProvider.encode(tag);
         return encoded != null ? encoded : String.valueOf(tag);
+    }
+
+    /**
+     * Builds the screen that edits the text of {@code sequence}. The reason passes through
+     * {@link #replaceControlCharacters(String)}.
+     *
+     * @param sequence the sequence whose text is edited
+     * @param progress the position of the sequence in the input and the counts of the session
+     * @param reason why the last edit was not applied, or {@code null} to show no notice
+     * @param <T> the tag type
+     * @return the text screen view model
+     */
+    static <T extends Comparable<T>> TextScreenViewModel textScreenViewModel(
+            AnnotatorSequence<T> sequence,
+            SessionProgress progress,
+            @Nullable String reason
+    ) {
+        return new TextScreenViewModel(
+                sequenceHeaderLine(progress),
+                surfaceLine(sequence),
+                "Edit the text",
+                reason == null ? null : "Not applied: " + replaceControlCharacters(reason),
+                TEXT_KEY_LINE
+        );
     }
 }

@@ -28,7 +28,7 @@ import java.util.Objects;
  */
 final class TaggingCommand {
     enum Kind {
-        ACCEPT, EDIT_TOKEN, EXIT, NOOP, SKIP, TOGGLE_ALL_FEATURES, TOGGLE_KEY_FEATURES, UNDO
+        ACCEPT, EDIT_TEXT, EDIT_TOKEN, EXIT, NOOP, SKIP, TOGGLE_ALL_FEATURES, TOGGLE_KEY_FEATURES, UNDO
     }
 
     private final Kind kind;
@@ -46,6 +46,11 @@ final class TaggingCommand {
     /** Returns the command that accepts the current tags for the sequence. */
     static TaggingCommand accept() {
         return new TaggingCommand(Kind.ACCEPT);
+    }
+
+    /** Returns the command that opens the text of the sequence for editing. */
+    static TaggingCommand editText() {
+        return new TaggingCommand(Kind.EDIT_TEXT);
     }
 
     /**
@@ -122,7 +127,7 @@ final class TaggingCommand {
         return "TaggingCommand[kind=" + kind + ", position=" + position + "]";
     }
 
-    /** Returns the command that undoes the most recent tag change. */
+    /** Returns the command that undoes the most recent change to the sequence. */
     static TaggingCommand undo() {
         return new TaggingCommand(Kind.UNDO);
     }

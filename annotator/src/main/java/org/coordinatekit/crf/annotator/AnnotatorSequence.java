@@ -16,6 +16,7 @@
 package org.coordinatekit.crf.annotator;
 
 import static org.coordinatekit.crf.annotator.AnnotatorSupport.tokensOf;
+import static org.coordinatekit.crf.annotator.TextEdit.keptPositions;
 
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
@@ -31,6 +32,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.SortedSet;
 
@@ -41,7 +44,8 @@ import java.util.SortedSet;
  * The sequence carries a non-empty, immutable list of {@link AnnotatorToken} entries, one per
  * token, each bundling the data the user-interface needs to render and edit that token. It also
  * carries the {@link #surface() surface} the tokens were split from and the tag each token
- * currently has.
+ * currently has. After an edit to the text that could not be prepared, it also carries that
+ * {@link #rejectedEdit() rejected edit}.
  *
  * <p>
  * {@link #builder(TaggedTokenization, TagProvider)} starts from a tagger's output, and
@@ -71,7 +75,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         private @Nullable List<T> initialTags;
         private final List<Map<T, @Nullable Double>> scoreMaps;
         private final @Nullable TaggedTokenization<T> taggedTokenization;
-        private final Tokenization tokenization;
+        private Tokenization tokenization;
         private final List<String> tokens;
         private @Nullable List<Set<Feature>> verboseFeatures;
 
@@ -122,6 +126,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             return new AnnotatorSequence<>(
                     annotatorTokens,
                     FeatureAvailability.of(features != null, verboseFeatures != null),
+                    null,
                     tokenization,
                     taggedTokenization,
                     annotatorTokens.stream().map(AnnotatorToken::initialTag).toList()
@@ -160,6 +165,26 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             return this;
         }
 
+        /**
+         * Replaces the tokenization that supplies the {@link AnnotatorSequence#surface() surface}. A
+         * tagger's tokenization can lose the spacing that the session's tokenizer keeps.
+         *
+         * @param tokenization a tokenization with the same tokens
+         * @return this builder
+         * @throws IllegalArgumentException if the tokens differ from the ones the builder started from
+         */
+        Builder<T> tokenization(Tokenization tokenization) {
+            List<String> replacements = tokensOf(tokenization.sequence());
+            if (!replacements.equals(tokens)) {
+                throw new IllegalArgumentException(
+                        "tokenization must have the same tokens, got: tokenization=" + replacements + ", tokens="
+                                + tokens
+                );
+            }
+            this.tokenization = tokenization;
+            return this;
+        }
+
         private void validateSize(String name, @Nullable List<?> values) {
             if (values != null && values.size() != tokens.size()) {
                 throw new IllegalArgumentException(
@@ -185,6 +210,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
 
     private final List<T> currentTags;
     private final FeatureAvailability featureAvailability;
+    private final @Nullable RejectedEdit rejectedEdit;
     private final @Nullable TaggedTokenization<T> taggedTokenization;
     private final Tokenization tokenization;
     private final List<AnnotatorToken<T>> tokens;
@@ -192,12 +218,14 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
     private AnnotatorSequence(
             List<AnnotatorToken<T>> tokens,
             FeatureAvailability featureAvailability,
+            @Nullable RejectedEdit rejectedEdit,
             Tokenization tokenization,
             @Nullable TaggedTokenization<T> taggedTokenization,
             List<T> currentTags
     ) {
         this.currentTags = List.copyOf(currentTags);
         this.featureAvailability = featureAvailability;
+        this.rejectedEdit = rejectedEdit;
         this.taggedTokenization = taggedTokenization;
         this.tokenization = tokenization;
         this.tokens = List.copyOf(tokens);
@@ -292,7 +320,8 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
             return true;
         }
         return other instanceof AnnotatorSequence<?> sequence && currentTags.equals(sequence.currentTags)
-                && featureAvailability == sequence.featureAvailability && surface().equals(sequence.surface())
+                && featureAvailability == sequence.featureAvailability
+                && Objects.equals(rejectedEdit, sequence.rejectedEdit) && surface().equals(sequence.surface())
                 && Objects.equals(taggedTokenization, sequence.taggedTokenization) && tokens.equals(sequence.tokens);
     }
 
@@ -311,7 +340,7 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
 
     @Override
     public int hashCode() {
-        return Objects.hash(currentTags, featureAvailability, surface(), taggedTokenization, tokens);
+        return Objects.hash(currentTags, featureAvailability, rejectedEdit, surface(), taggedTokenization, tokens);
     }
 
     /**
@@ -333,6 +362,16 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         return taggedTokenization == null ? null : taggedTokenization.probabilityOf(tags);
     }
 
+    /**
+     * Returns the edit to the text that could not be prepared. A session sets one for the presentation
+     * that follows the edit, and for no other.
+     *
+     * @return the rejected edit, or empty when there is none
+     */
+    public Optional<RejectedEdit> rejectedEdit() {
+        return Optional.ofNullable(rejectedEdit);
+    }
+
     private static <T extends Comparable<T>> SortedSet<T> requireAvailableTags(TagProvider<T> tagProvider) {
         SortedSet<T> availableTags = tagProvider.tags();
         if (availableTags.isEmpty()) {
@@ -351,6 +390,11 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
         return tokenization.surface();
     }
 
+    /** Returns the tokenization that supplies the {@link #surface() surface}. */
+    Tokenization tokenization() {
+        return tokenization;
+    }
+
     /**
      * Returns the per-token entries for the sequence.
      *
@@ -363,7 +407,8 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
     @Override
     public String toString() {
         return "AnnotatorSequence[currentTags=" + currentTags + ", featureAvailability=" + featureAvailability
-                + ", surface=" + surface() + ", taggedTokenization=" + taggedTokenization + ", tokens=" + tokens + "]";
+                + ", rejectedEdit=" + rejectedEdit + ", surface=" + surface() + ", taggedTokenization="
+                + taggedTokenization + ", tokens=" + tokens + "]";
     }
 
     private static <T> Map<T, @Nullable Double> unscored(SortedSet<T> tags) {
@@ -375,7 +420,8 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
     }
 
     /**
-     * Returns a sequence with other current tags that shares everything else with this one.
+     * Returns a sequence with other current tags and no rejected edit that shares everything else with
+     * this one.
      *
      * @param currentTags the tag for each token, in token order
      * @return the new sequence
@@ -390,6 +436,86 @@ public final class AnnotatorSequence<T extends Comparable<T>> {
                             + tokens.size()
             );
         }
-        return new AnnotatorSequence<>(tokens, featureAvailability, tokenization, taggedTokenization, currentTags);
+        return new AnnotatorSequence<>(
+                tokens,
+                featureAvailability,
+                null,
+                tokenization,
+                taggedTokenization,
+                currentTags
+        );
+    }
+
+    /**
+     * Returns a token that starts from the tag {@code previous} started from, with the confidence that
+     * the scores of {@code token} give that tag.
+     */
+    private static <T extends Comparable<T>> AnnotatorToken<T> withInitialTagOf(
+            AnnotatorToken<T> token,
+            AnnotatorToken<T> previous
+    ) {
+        T initialTag = previous.initialTag();
+        Map<T, @Nullable Double> scoreMap = new LinkedHashMap<>(token.alternativeTagScores());
+        // A starting tag outside the tag space was never a choice, and must not become one.
+        if (previous.alternativeTagScores().containsKey(initialTag)) {
+            scoreMap.putIfAbsent(initialTag, null);
+        }
+        return new AnnotatorToken<>(
+                token.token(),
+                token.features(),
+                initialTag,
+                scoreMap.get(initialTag),
+                scoreMap,
+                token.verboseFeatures()
+        );
+    }
+
+    /**
+     * Returns this sequence with a rejected edit.
+     *
+     * @param rejectedEdit the edit that could not be prepared
+     * @return the new sequence
+     */
+    AnnotatorSequence<T> withRejectedEdit(RejectedEdit rejectedEdit) {
+        return new AnnotatorSequence<>(
+                tokens,
+                featureAvailability,
+                rejectedEdit,
+                tokenization,
+                taggedTokenization,
+                currentTags
+        );
+    }
+
+    /**
+     * Returns this sequence with the tags of the tokens that an edit to the text of {@code previous}
+     * left alone. Such a token has the current tag and the initial tag that it had in {@code previous},
+     * and the confidence that this sequence's scores give that initial tag. Every other token is as it
+     * is here.
+     *
+     * @param previous the sequence from before the edit
+     * @return the new sequence
+     * @see TextEdit
+     */
+    AnnotatorSequence<T> withTagsKeptFrom(AnnotatorSequence<T> previous) {
+        List<OptionalInt> keptPositions = keptPositions(previous.tokenization, tokenization);
+        List<AnnotatorToken<T>> keptTokens = new ArrayList<>(tokens);
+        List<T> keptTags = new ArrayList<>(currentTags);
+        for (int position = 0; position < tokens.size(); position++) {
+            OptionalInt previousPosition = keptPositions.get(position);
+            if (previousPosition.isPresent()) {
+                int index = previousPosition.getAsInt();
+                keptTokens.set(position, withInitialTagOf(tokens.get(position), previous.tokens.get(index)));
+                keptTags.set(position, previous.currentTags.get(index));
+            }
+        }
+        return new AnnotatorSequence<>(
+                keptTokens,
+                featureAvailability,
+                null,
+                tokenization,
+                taggedTokenization,
+                keptTags
+        );
     }
 }

@@ -61,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -72,6 +73,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Shared fixtures and helpers for the annotator tests. */
 public final class AnnotatorTestSupport {
+    /** Returns its actions in order and records what came with each presentation. */
+    static final class ActionsTaggingInterface implements TaggingInterface<String> {
+        private final Deque<TaggingAction<String>> actions;
+        final List<AnnotatorSequence<String>> presented = new ArrayList<>();
+        final List<SessionProgress> presentedProgress = new ArrayList<>();
+
+        ActionsTaggingInterface(List<TaggingAction<String>> actions) {
+            this.actions = new ArrayDeque<>(actions);
+        }
+
+        @Override
+        public TaggingAction<String> present(AnnotatorSequence<String> sequence, SessionProgress progress) {
+            presented.add(sequence);
+            presentedProgress.add(progress);
+            return actions.removeFirst();
+        }
+    }
+
     /**
      * How the user finishes with a sequence: the answer a {@link ScriptedTaggingInterface} is scripted
      * with, and the result of {@link #presentToDecision}.
@@ -323,6 +342,13 @@ public final class AnnotatorTestSupport {
         );
     }
 
+    /** Returns a preparer of edited texts that fails the test when it is called. */
+    static <T extends Comparable<T>> BiFunction<AnnotatorSequence<T>, String, AnnotatorSequence<T>> noEdits() {
+        return (sequence, text) -> {
+            throw new AssertionError("no edit to the text was expected: " + text);
+        };
+    }
+
     /**
      * Returns a {@link DumbTerminal} carrying the {@link Terminal#TYPE_DUMB} type, which <em>fails</em>
      * the interactive-terminal precondition. Contrast {@link #interactiveTerminal(String)}.
@@ -339,7 +365,7 @@ public final class AnnotatorTestSupport {
 
     /**
      * Presents {@code sequence} through {@code taggingInterface} as a session does, applying each
-     * action until the sequence is finished.
+     * action until the sequence is finished. An edit to the text fails the test.
      */
     public static <T extends Comparable<T>> Answer<T> presentToDecision(
             TaggingInterface<T> taggingInterface,
@@ -351,14 +377,15 @@ public final class AnnotatorTestSupport {
                 taggingInterface,
                 sequence,
                 progress,
-                definedTags
+                definedTags,
+                noEdits()
         ).present();
         Choice choice = switch (decision.outcome()) {
             case ACCEPT -> Choice.ACCEPT;
             case EXIT -> Choice.EXIT;
             case SKIP -> Choice.SKIP;
         };
-        return new Answer<>(choice, decision.tags());
+        return new Answer<>(choice, choice == Choice.ACCEPT ? decision.sequence().currentTags() : List.of());
     }
 
     /**
@@ -485,6 +512,15 @@ public final class AnnotatorTestSupport {
             List<T> currentTags
     ) {
         return sequence.withCurrentTags(currentTags);
+    }
+
+    /** Returns {@code sequence} with a rejected edit of {@code text} for {@code reason}. */
+    public static <T extends Comparable<T>> AnnotatorSequence<T> withRejectedEdit(
+            AnnotatorSequence<T> sequence,
+            String text,
+            String reason
+    ) {
+        return sequence.withRejectedEdit(new RejectedEdit(text, reason));
     }
 
     /**
