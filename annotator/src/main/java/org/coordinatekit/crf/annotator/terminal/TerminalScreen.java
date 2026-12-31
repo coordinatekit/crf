@@ -19,6 +19,7 @@ import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.LineReaderBuilder;
 import org.jline.reader.UserInterruptException;
+import org.jline.reader.Widget;
 import org.jline.terminal.Terminal;
 import org.jline.utils.AttributedStringBuilder;
 import org.jspecify.annotations.Nullable;
@@ -32,11 +33,19 @@ import java.util.Objects;
  * control loop, rendering, and tagging state terminal-free.
  *
  * <p>
+ * On a system terminal, JLine delivers one Ctrl-C twice: as a signal that interrupts the reading
+ * thread, and as a key that the line reader binds to its interrupt widget. When the signal ends the
+ * read first, the key is left for the next read, which this class makes ignore it, so that one
+ * Ctrl-C never ends two reads.
+ *
+ * <p>
  * The terminal supplied at construction is borrowed, not owned; this class never closes it.
  */
 final class TerminalScreen {
     private static final String PROMPT = "> ";
 
+    private boolean interruptKeyHandled;
+    private boolean interruptKeyPending;
     private final LineReader lineReader;
     private final Terminal terminal;
 
@@ -53,6 +62,24 @@ final class TerminalScreen {
                 .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
                 .variable(LineReader.HISTORY_SIZE, 0)
                 .build();
+        Widget interrupt = Objects.requireNonNull(lineReader.getBuiltinWidgets().get(LineReader.INTERRUPT));
+        lineReader.getWidgets().put(LineReader.INTERRUPT, () -> handleInterruptKey(interrupt));
+    }
+
+    /**
+     * Interrupts the current read, unless the key belongs to a Ctrl-C that already ended the previous
+     * read.
+     *
+     * @param interrupt the JLine widget that interrupts the read
+     * @return whether the key was handled
+     */
+    private boolean handleInterruptKey(Widget interrupt) {
+        if (interruptKeyPending) {
+            interruptKeyPending = false;
+            return true;
+        }
+        interruptKeyHandled = true;
+        return interrupt.apply();
     }
 
     /**
@@ -75,10 +102,18 @@ final class TerminalScreen {
      */
     @Nullable
     String readLine(String initialText) {
+        interruptKeyHandled = false;
+        boolean endedBySignal = false;
         try {
             return lineReader.readLine(PROMPT, null, initialText);
-        } catch (EndOfFileException | UserInterruptException exception) {
+        } catch (EndOfFileException exception) {
             return null;
+        } catch (UserInterruptException exception) {
+            endedBySignal = !interruptKeyHandled;
+            return null;
+        } finally {
+            // A signal sent from outside the terminal has no key, so the expectation lasts for one read only.
+            interruptKeyPending = endedBySignal;
         }
     }
 
