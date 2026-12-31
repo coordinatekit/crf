@@ -22,8 +22,10 @@ import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.presentToDeci
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.quietTerminal;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.scoreMap;
 import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.tokenization;
+import static org.coordinatekit.crf.annotator.AnnotatorTestSupport.withRejectedEdit;
 import static org.coordinatekit.crf.annotator.TaggingAction.accept;
 import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
+import static org.coordinatekit.crf.annotator.TaggingAction.editText;
 import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.annotator.TaggingAction.undo;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.ACTION_KEY_LINE;
@@ -33,6 +35,7 @@ import static org.coordinatekit.crf.annotator.terminal.KeyLines.BOTH_NONE_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.FILTERED_TAG_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.TAG_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.TEXT_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -50,6 +53,7 @@ import org.coordinatekit.crf.core.PositionedToken;
 import org.coordinatekit.crf.core.TagProvider;
 import org.coordinatekit.crf.core.feature.Feature;
 import org.coordinatekit.crf.core.io.EmptyTagSetException;
+import org.coordinatekit.crf.core.preprocessing.WhitespaceTokenizer;
 import org.coordinatekit.crf.core.tag.TaggedSequence;
 import org.coordinatekit.crf.core.tag.TaggedTokenization;
 import org.coordinatekit.crf.core.tag.TaggedTokenizations;
@@ -670,6 +674,53 @@ class TerminalTaggingInterfaceTest {
         assertTrue(output.contains(TAG_KEY_LINE + "\n> "), "expected the prompt directly below the tag screen");
     }
 
+    record PresentRejectedEditParameters(String name, String input, TaggingAction<PartOfSpeech> expectedAction) {}
+
+    static Stream<PresentRejectedEditParameters> present__rejectedEdit() {
+        return Stream.of(
+                new PresentRejectedEditParameters("enter_returns_the_rejected_text", "\n", editText("Thee fox")),
+                new PresentRejectedEditParameters("typed_text_is_added_to_it", "!\n", editText("Thee fox!")),
+                new PresentRejectedEditParameters("cancel_reaches_the_sequence_screen", "\003A\n", accept()),
+                new PresentRejectedEditParameters(
+                        "editing_after_cancel_starts_from_the_surface",
+                        "\003E\n\n",
+                        editText("The fox")
+                ),
+                new PresentRejectedEditParameters("eof_exits", "", exit())
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void present__rejectedEdit(PresentRejectedEditParameters parameters) throws Exception {
+        // ARRANGE //
+        var sequence = withRejectedEdit(simpleAnnotatorSequence(), "Thee fox", "The tokenizer found no tokens.");
+
+        // ACT //
+        var interaction = runOnTerminal(
+                parameters.input(),
+                builder -> {},
+                ui -> ui.present(sequence, ONE_SEQUENCE_PROGRESS)
+        );
+
+        // ASSERT //
+        assertEquals(parameters.expectedAction(), interaction.result());
+        String output = AttributedString.stripAnsi(interaction.output()).replace("\r", "");
+        String editor = "The fox\n\nEdit the text\nNot applied: The tokenizer found no tokens.\n\n" + TEXT_KEY_LINE
+                + "\n> Thee fox";
+        assertTrue(output.contains(editor), "expected the editor with the rejected text and its reason");
+        assertEquals(
+                output.indexOf("Not applied"),
+                output.lastIndexOf("Not applied"),
+                "expected the reason to be shown once"
+        );
+        int sequenceScreen = output.indexOf(ACTION_KEY_LINE);
+        assertTrue(
+                sequenceScreen < 0 || output.indexOf(editor) < sequenceScreen,
+                "expected the editor before the sequence screen"
+        );
+    }
+
     record PresentReturnsParameters(
             String name,
             Supplier<AnnotatorSequence<PartOfSpeech>> sequenceSupplier,
@@ -791,6 +842,55 @@ class TerminalTaggingInterfaceTest {
                         "2\n",
                         exit(),
                         0
+                ),
+                new PresentReturnsParameters(
+                        "text_editor_opens_filled_in",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "E\n\n",
+                        editText("The fox"),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "typed_text_is_added_at_the_end",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "e\n jumps\n",
+                        editText("The fox jumps"),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "typed_text_keeps_event_designators_and_backslashes",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "E\n !! a\\b \\\n",
+                        editText("The fox !! a\\b \\"),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "filled_in_text_keeps_edge_spaces",
+                        () -> untaggedAnnotatorSequence("  The  fox  "),
+                        "E\n\n",
+                        editText("  The  fox  "),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "filled_in_text_keeps_event_designators_and_backslashes",
+                        () -> untaggedAnnotatorSequence("a!! b\\c d\\"),
+                        "E\n\n",
+                        editText("a!! b\\c d\\"),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "cancelled_text_edit_does_not_return",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "E\nabc\003U\n",
+                        undo(),
+                        0
+                ),
+                new PresentReturnsParameters(
+                        "eof_in_text_screen",
+                        TerminalTaggingInterfaceTest::simpleAnnotatorSequence,
+                        "E\n",
+                        exit(),
+                        0
                 )
         );
     }
@@ -886,6 +986,22 @@ class TerminalTaggingInterfaceTest {
         String tagRegion = AttributedString.stripAnsi(tagScreenRegion(interaction.output()));
         assertTrue(sequenceRegion.replace("\r", "").contains(lines), "expected both lines on the sequence screen");
         assertTrue(tagRegion.replace("\r", "").contains(lines), "expected both lines on the tag screen");
+    }
+
+    @Test
+    void present__showsTextEditorWithoutANotice() throws Exception {
+        // ARRANGE //
+        var sequence = simpleAnnotatorSequence();
+
+        // ACT //
+        var interaction = runOnTerminal("E\n\n", builder -> {}, ui -> ui.present(sequence, ONE_SEQUENCE_PROGRESS));
+
+        // ASSERT //
+        String output = AttributedString.stripAnsi(interaction.output()).replace("\r", "");
+        assertTrue(
+                output.contains("The fox\n\nEdit the text\n\n" + TEXT_KEY_LINE + "\n> The fox"),
+                "expected the editor below the keys, filled with the surface"
+        );
     }
 
     record PresentTagScreenKeyLinesParameters(String name, String input, List<String> expectedKeyLines) {}
@@ -1122,6 +1238,11 @@ class TerminalTaggingInterfaceTest {
                 "expected full token only on sequence-header line, not in table cell"
         );
         assertTrue(tagRegion.contains("Token 1 of 2: " + longToken), "expected full token in tag-screen header");
+    }
+
+    private static AnnotatorSequence<PartOfSpeech> untaggedAnnotatorSequence(String text) {
+        return AnnotatorSequence.builder(new WhitespaceTokenizer().tokenize(text), new PartOfSpeechTagProvider())
+                .build();
     }
 
     private static AnnotatorSequence<PartOfSpeech> withModelAnnotatorSequence() {

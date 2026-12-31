@@ -41,7 +41,7 @@ class SequenceScreenRendererTest {
                 new TaggingViewModel.TokenRow("4", "Boston", "City", "0.9903", false, null)
         );
         String addressHeader = "Sequence 812 of 5,000 (43 accepted, 3 skipped, 14 left)";
-        String actionKeys = "A accept   # change tag   S skip   U undo   X exit";
+        String actionKeys = "A accept   # change tag   E edit text   S skip   U undo   X exit";
         return Stream.of(
                 new AppendToParameters(
                         "suggestion_and_total_likelihood",
@@ -66,7 +66,7 @@ class SequenceScreenRendererTest {
 
                                 Total likelihood: 0.0301
 
-                                A accept   # change tag   S skip   U undo   X exit
+                                A accept   # change tag   E edit text   S skip   U undo   X exit
                                 FA show all features"""
                 ),
                 new AppendToParameters(
@@ -104,7 +104,7 @@ class SequenceScreenRendererTest {
 
                                 Total likelihood: 0.0301
 
-                                A accept   # change tag   S skip   U undo   X exit
+                                A accept   # change tag   E edit text   S skip   U undo   X exit
                                 FA hide features"""
                 ),
                 new AppendToParameters(
@@ -137,7 +137,7 @@ class SequenceScreenRendererTest {
                                 1   A      —
                                 2   cat    —
 
-                                A accept   # change tag   S skip   U undo   X exit
+                                A accept   # change tag   E edit text   S skip   U undo   X exit
                                 F hide features"""
                 ),
                 new AppendToParameters(
@@ -162,7 +162,7 @@ class SequenceScreenRendererTest {
                                 1   A      Unknown  —
                                 2   cat    Unknown  —
 
-                                A accept   # change tag   S skip   U undo   X exit"""
+                                A accept   # change tag   E edit text   S skip   U undo   X exit"""
                 )
         );
     }

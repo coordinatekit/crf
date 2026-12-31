@@ -76,6 +76,12 @@ import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
  * {@link TaggingAction#exit() exit} ends the session without writing it.
  *
  * <p>
+ * {@link TaggingAction#editText(String) Edit text} splits and tags a new text in place of the
+ * entry's. A token outside the edited part keeps its tag. An accept then writes the new text, and a
+ * skip still writes the entry's. A new text that cannot be prepared leaves the sequence as it was,
+ * which is presented once more with a {@link RejectedEdit} that says why.
+ *
+ * <p>
  * Each sequence is presented with a {@link SessionProgress} that holds its position in the input
  * and counts the selected sequences of the whole input, so a later session shows the counts that an
  * uninterrupted one would show. A sequence that fails counts as skipped from the time it is
@@ -92,10 +98,10 @@ import static org.coordinatekit.crf.core.io.TrainingEntry.untagged;
  * {@link TagProvider#startingTag()} when there is no tagger.
  *
  * <p>
- * A sequence that the rule or the preparation fails on is reported and held back, and the session
- * goes on. It is written untagged once a later entry settles its position, and is otherwise tried
- * again by the next session. A failure of the setup, such as a {@link TokenizerMismatchException},
- * or of a read or write, ends the session instead.
+ * A sequence that the rule or the preparation of its entry fails on is reported and held back, and
+ * the session goes on. It is written untagged once a later entry settles its position, and is
+ * otherwise tried again by the next session. A failure of the setup, such as a
+ * {@link TokenizerMismatchException}, or of a read or write, ends the session instead.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}. A caller outside this package runs one
@@ -251,15 +257,6 @@ public final class AnnotationSession<T extends Comparable<T>> {
         }
     }
 
-    /**
-     * A sequence ready to present, with the tokenization whose segments an accept writes.
-     *
-     * @param tokenization the tokenizer's tokenization of the entry's text
-     * @param sequence the sequence to present
-     * @param <T> the tag type
-     */
-    private record Prepared<T extends Comparable<T>> (Tokenization tokenization, AnnotatorSequence<T> sequence) {}
-
     /** The writer of one run, with what the run has counted and what it still holds back. */
     private static final class Progress<T extends Comparable<T>> {
         int accepted;
@@ -385,14 +382,14 @@ public final class AnnotationSession<T extends Comparable<T>> {
     }
 
     /**
-     * Prepares a selected entry for presentation.
+     * Prepares a text for presentation, starting from the tags of {@code stored} when the tokenizer
+     * splits the text into its tokens. The result holds the tokenizer's tokenization.
      *
      * @throws TokenizerMismatchException if the tagger splits the text into other tokens than the
      *         tokenizer does
      * @throws InvalidInputException if the tokenizer does not keep the text unchanged
      */
-    private Prepared<T> prepare(TrainingEntry<T> entry, int sequenceNumber) {
-        String text = entry.surface();
+    private AnnotatorSequence<T> prepare(String text, @Nullable TrainingSequence<T> stored, int sequenceNumber) {
         Tokenization tokenization = tokenizer.tokenize(text);
         List<String> tokens = tokensOf(tokenization.sequence());
         TaggedTokenization<T> tagged = null;
@@ -410,7 +407,6 @@ public final class AnnotationSession<T extends Comparable<T>> {
 
         AnnotatorSequence.Builder<T> builder = tagged != null ? AnnotatorSequence.builder(tagged, tagProvider)
                 : AnnotatorSequence.builder(tokenization, tagProvider);
-        TrainingSequence<T> stored = entry.sequence().orElse(null);
         if (stored != null && tokensOf(stored).equals(tokens)) {
             builder.initialTags(stored.stream().map(TrainingPositionedToken::tag).toList());
         }
@@ -418,7 +414,27 @@ public final class AnnotationSession<T extends Comparable<T>> {
                 : tokenization.sequence();
         List<Set<Feature>> features = extractDisplayFeatures(featureExtractor, presentedTokens);
         List<Set<Feature>> verboseFeatures = resolveVerboseFeatures(verboseFeatureExtractor, tagged, presentedTokens);
-        return new Prepared<>(tokenization, builder.features(features).verboseFeatures(verboseFeatures).build());
+        return builder.features(features).tokenization(tokenization).verboseFeatures(verboseFeatures).build();
+    }
+
+    /**
+     * Prepares an edited text of the sequence with this number.
+     *
+     * @return the sequence of the new text, with the tags of {@code previous} outside the edited part,
+     *         or {@code previous} with a {@link RejectedEdit} when the text cannot be prepared
+     */
+    private AnnotatorSequence<T> prepareEdit(AnnotatorSequence<T> previous, String text, int sequenceNumber) {
+        AnnotatorSequence<T> edited;
+        try {
+            edited = prepare(text, null, sequenceNumber);
+        } catch (RuntimeException exception) {
+            requireSequenceFailure(exception);
+            if (!(exception instanceof CrfInputException)) {
+                LOG.warn("Could not prepare the edited text of sequence {}.", sequenceNumber, exception);
+            }
+            return previous.withRejectedEdit(new RejectedEdit(text, oneLineMessage(exception)));
+        }
+        return edited.withTagsKeptFrom(previous);
     }
 
     /**
@@ -447,9 +463,9 @@ public final class AnnotationSession<T extends Comparable<T>> {
 
         // Outside the try, so that wrong counts are not reported as a failure of this sequence.
         SessionProgress sessionProgress = progress.sessionProgress(index + 1);
-        Prepared<T> prepared;
+        AnnotatorSequence<T> prepared;
         try {
-            prepared = prepare(entry, index + 1);
+            prepared = prepare(entry.surface(), entry.sequence().orElse(null), index + 1);
         } catch (RuntimeException exception) {
             requireSequenceFailure(exception);
             fail(progress, entry, index + 1, exception, listener);
@@ -460,17 +476,20 @@ public final class AnnotationSession<T extends Comparable<T>> {
         progress.writeHeld();
         SequencePresenter.Decision<T> decision = new SequencePresenter<>(
                 taggingInterface,
-                prepared.sequence(),
+                prepared,
                 sessionProgress,
-                tagProvider.tags()
+                tagProvider.tags(),
+                (sequence, text) -> prepareEdit(sequence, text, index + 1)
         ).present();
         return switch (decision.outcome()) {
             case ACCEPT -> {
+                AnnotatorSequence<T> accepted = decision.sequence();
                 progress.write(
-                        tagged(TrainingSequence.ofSegments(toSegments(prepared.tokenization(), decision.tags())))
+                        tagged(TrainingSequence.ofSegments(toSegments(accepted.tokenization(), accepted.currentTags())))
                 );
                 progress.accepted++;
-                if (!decision.tags().equals(prepared.sequence().currentTags())) {
+                if (!accepted.surface().equals(prepared.surface())
+                        || !accepted.currentTags().equals(prepared.currentTags())) {
                     progress.changed++;
                 }
                 yield true;
@@ -535,7 +554,8 @@ public final class AnnotationSession<T extends Comparable<T>> {
      * @return the counts of the run
      * @throws IllegalArgumentException if the tagging interface changes the tag of a position past the
      *         last token, or to a tag that the tag provider does not define
-     * @throws TokenizerMismatchException if the tagger and the tokenizer split an entry differently
+     * @throws TokenizerMismatchException if the tagger and the tokenizer split an entry or an edited
+     *         text differently
      * @throws TokenMismatchException if the rule is {@link EntryFilters#doubtful} and the tagger splits
      *         a stored sequence into other tokens
      * @throws IOException if either file cannot be read, or the output cannot be written

@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.accept;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editText;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editToken;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.exit;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.noop;
@@ -42,6 +43,7 @@ class TaggingCommandTest {
         return Stream.of(
                 new EqualsParameters("same_instance", sameInstance, sameInstance, true),
                 new EqualsParameters("accept", accept(), accept(), true),
+                new EqualsParameters("edit_text", editText(), editText(), true),
                 new EqualsParameters("edit_token", editToken(0), editToken(0), true),
                 new EqualsParameters("exit", exit(), exit(), true),
                 new EqualsParameters("noop", noop(), noop(), true),

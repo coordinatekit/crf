@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Locale;
 
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.accept;
+import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editText;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.editToken;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.exit;
 import static org.coordinatekit.crf.annotator.terminal.TaggingCommand.noop;
@@ -49,6 +50,7 @@ final class InputParser {
         }
         return switch (trimmed.toUpperCase(Locale.ROOT)) {
             case "A" -> accept();
+            case "E" -> editText();
             case "S" -> skip();
             case "X" -> exit();
             case "U" -> undo();

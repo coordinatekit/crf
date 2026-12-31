@@ -23,15 +23,21 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 /**
  * Presents one sequence until the user accepts it, skips it, or exits, applying every other
  * {@link TaggingAction} along the way.
  *
  * <p>
- * The presenter holds the sequence's current tags and its undo history. Each change keeps the
- * earlier {@link AnnotatorSequence} on a stack, and undo returns to it. Sequences are immutable and
- * share their tokens, so an earlier state costs only its list of tags.
+ * The presenter holds the sequence and its undo history. Each change keeps the earlier
+ * {@link AnnotatorSequence} on a stack, and undo returns to it, so one undo restores the text,
+ * tokens, and tags together. Sequences are immutable, so a change of tag shares the earlier tokens
+ * and costs only a list of tags.
+ *
+ * <p>
+ * An edit to the text that cannot be prepared is shown in the next presentation only. It never
+ * becomes the presenter's sequence or enters the undo history.
  *
  * <p>
  * An instance handles one sequence and is not thread-safe.
@@ -43,15 +49,10 @@ final class SequencePresenter<T extends Comparable<T>> {
      * How the user finished with a sequence.
      *
      * @param outcome whether the sequence was accepted, skipped, or ended the session
-     * @param tags the accepted tags, one per token, or empty unless the outcome is
-     *        {@link Outcome#ACCEPT}
+     * @param sequence the sequence as the user left it
      * @param <T> the tag type
      */
-    record Decision<T extends Comparable<T>> (Outcome outcome, List<T> tags) {
-        Decision {
-            tags = List.copyOf(tags);
-        }
-    }
+    record Decision<T extends Comparable<T>> (Outcome outcome, AnnotatorSequence<T> sequence) {}
 
     /** The three ways to finish with a sequence. */
     enum Outcome {
@@ -59,18 +60,33 @@ final class SequencePresenter<T extends Comparable<T>> {
     }
 
     private final Set<T> definedTags;
+    private final BiFunction<AnnotatorSequence<T>, String, AnnotatorSequence<T>> editPreparer;
     private final SessionProgress progress;
+    /** The sequence with a rejected edit that the next presentation shows, or {@code null}. */
+    private @Nullable AnnotatorSequence<T> rejected;
     private AnnotatorSequence<T> sequence;
     private final TaggingInterface<T> taggingInterface;
     private final Deque<AnnotatorSequence<T>> undoStack = new ArrayDeque<>();
 
+    /**
+     * Creates a presenter for one sequence.
+     *
+     * @param taggingInterface the interface that presents the sequence
+     * @param sequence the sequence as first shown
+     * @param progress the progress to present with it
+     * @param definedTags the tags that a change of tag may use
+     * @param editPreparer prepares an edited text for a sequence, and returns either the new sequence
+     *        or the old one with a {@link RejectedEdit}
+     */
     SequencePresenter(
             TaggingInterface<T> taggingInterface,
             AnnotatorSequence<T> sequence,
             SessionProgress progress,
-            Set<T> definedTags
+            Set<T> definedTags,
+            BiFunction<AnnotatorSequence<T>, String, AnnotatorSequence<T>> editPreparer
     ) {
         this.definedTags = Objects.requireNonNull(definedTags, "definedTags must not be null");
+        this.editPreparer = Objects.requireNonNull(editPreparer, "editPreparer must not be null");
         this.progress = Objects.requireNonNull(progress, "progress must not be null");
         this.sequence = Objects.requireNonNull(sequence, "sequence must not be null");
         this.taggingInterface = Objects.requireNonNull(taggingInterface, "taggingInterface must not be null");
@@ -83,13 +99,17 @@ final class SequencePresenter<T extends Comparable<T>> {
      */
     private @Nullable Decision<T> apply(TaggingAction<T> action) {
         return switch (action.kind()) {
-            case ACCEPT -> new Decision<>(Outcome.ACCEPT, sequence.currentTags());
+            case ACCEPT -> new Decision<>(Outcome.ACCEPT, sequence);
             case CHANGE_TAG -> {
                 changeTag(action.position(), action.tag());
                 yield null;
             }
-            case EXIT -> new Decision<>(Outcome.EXIT, List.<T>of());
-            case SKIP -> new Decision<>(Outcome.SKIP, List.<T>of());
+            case EDIT_TEXT -> {
+                editText(action.text());
+                yield null;
+            }
+            case EXIT -> new Decision<>(Outcome.EXIT, sequence);
+            case SKIP -> new Decision<>(Outcome.SKIP, sequence);
             case UNDO -> {
                 undo();
                 yield null;
@@ -119,6 +139,19 @@ final class SequencePresenter<T extends Comparable<T>> {
         }
     }
 
+    private void editText(String text) {
+        if (text.equals(sequence.surface())) {
+            return;
+        }
+        AnnotatorSequence<T> edited = editPreparer.apply(sequence, text);
+        if (edited.rejectedEdit().isPresent()) {
+            rejected = edited;
+        } else {
+            undoStack.push(sequence);
+            sequence = edited;
+        }
+    }
+
     /**
      * Presents the sequence, and presents it again after each change, until the user finishes with it.
      * Exceptions from the tagging interface propagate unchanged.
@@ -131,9 +164,12 @@ final class SequencePresenter<T extends Comparable<T>> {
     Decision<T> present() {
         Decision<T> decision = null;
         while (decision == null) {
+            // An action on a rejected edit applies to the sequence from before it.
+            AnnotatorSequence<T> presented = rejected != null ? rejected : sequence;
+            rejected = null;
             decision = apply(
                     Objects.requireNonNull(
-                            taggingInterface.present(sequence, progress),
+                            taggingInterface.present(presented, progress),
                             "the tagging interface returned no action"
                     )
             );

@@ -37,6 +37,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -257,6 +258,13 @@ class AnnotatorSequenceTest {
                         "verboseFeatures must have one entry per token, got: verboseFeatures=2, tokens=1"
                 ),
                 new ExceptionParameters(
+                        "tokenization_with_other_tokens",
+                        () -> AnnotatorSequence.builder(tokenization(List.of("a")), EVERY_TAG)
+                                .tokenization(tokenization(List.of("b"))),
+                        IllegalArgumentException.class,
+                        "tokenization must have the same tokens, got: tokenization=[b], tokens=[a]"
+                ),
+                new ExceptionParameters(
                         "initialTags_sizeMismatch",
                         () -> AnnotatorSequence.builder(singleTokenTagging(), EVERY_TAG)
                                 .initialTags(List.of(TestTag.ALPHA, TestTag.BETA))
@@ -462,6 +470,21 @@ class AnnotatorSequenceTest {
         assertEquals(1.0, sequence.probabilityOf(List.of(TestTag.BETA)));
     }
 
+    @Test
+    void builder__tokenizationReplacesTheSurface() {
+        // ARRANGE //
+        AnnotatorSequence.Builder<TestTag> builder = AnnotatorSequence.builder(twoTokenTagging(), EVERY_TAG);
+
+        // ACT //
+        AnnotatorSequence<TestTag> sequence = builder.tokenization(new WhitespaceTokenizer().tokenize("the  fox"))
+                .build();
+
+        // ASSERT //
+        assertEquals("the  fox", sequence.surface());
+        assertEquals("the  fox", sequence.tokenization().surface());
+        assertEquals(1.0, sequence.probabilityOf(sequence.currentTags()));
+    }
+
     record UnscoredStartingTagParameters(String name, AnnotatorSequence.Builder<TestTag> builder) {}
 
     static Stream<UnscoredStartingTagParameters> builder__unscoredStartingTag() {
@@ -591,6 +614,18 @@ class AnnotatorSequenceTest {
                         "different_featureAvailability",
                         baseline,
                         AnnotatorSequence.builder(tagged, EVERY_TAG).features(List.of(Set.of())).build(),
+                        false
+                ),
+                new EqualsAnnotatorSequenceParameters(
+                        "equal_rejectedEdits",
+                        baseline.withRejectedEdit(new RejectedEdit("b", "no")),
+                        baseline.withRejectedEdit(new RejectedEdit("b", "no")),
+                        true
+                ),
+                new EqualsAnnotatorSequenceParameters(
+                        "different_rejectedEdit",
+                        baseline,
+                        baseline.withRejectedEdit(new RejectedEdit("b", "no")),
                         false
                 ),
                 new EqualsAnnotatorSequenceParameters(
@@ -811,6 +846,19 @@ class AnnotatorSequenceTest {
                         List.of(Map.of(TestTag.ALPHA, 1.0), Map.of(TestTag.BETA, 1.0))
                 )
         );
+    }
+
+    @Test
+    void withCurrentTags__dropsTheRejectedEdit() {
+        // ARRANGE //
+        AnnotatorSequence<TestTag> rejected = immutableSequence().withRejectedEdit(new RejectedEdit("b", "no"));
+
+        // ACT //
+        AnnotatorSequence<TestTag> changed = rejected.withCurrentTags(List.of(TestTag.BETA));
+
+        // ASSERT //
+        assertEquals(Optional.of(new RejectedEdit("b", "no")), rejected.rejectedEdit());
+        assertEquals(Optional.empty(), changed.rejectedEdit());
     }
 
     // The null cases pass null on purpose to check the documented contract.
@@ -1063,5 +1111,113 @@ class AnnotatorSequenceTest {
                 List.of(TestTag.BETA, TestTag.GAMMA, TestTag.ALPHA),
                 0.6
         );
+    }
+
+    record WithTagsKeptFromChoicesParameters(
+            String name,
+            AnnotatorSequence<TestTag> previous,
+            TestTagProvider tagProvider,
+            TestTag expectedInitialTag,
+            List<TestTag> expectedChoices
+    ) {}
+
+    static Stream<WithTagsKeptFromChoicesParameters> withTagsKeptFrom__choices() {
+        TestTagProvider withoutGamma = new TestTagProvider(TestTag.ALPHA, TestTag.BETA);
+        TestTagProvider withoutStartingTag = new TestTagProvider(TestTag.BETA, TestTag.GAMMA);
+        return Stream.of(
+                new WithTagsKeptFromChoicesParameters(
+                        "initial_tag_that_was_a_choice_stays_one",
+                        AnnotatorSequence.builder(tokenization(List.of("a")), withoutGamma)
+                                .initialTags(List.of(TestTag.GAMMA))
+                                .build(),
+                        withoutGamma,
+                        TestTag.GAMMA,
+                        List.of(TestTag.ALPHA, TestTag.BETA, TestTag.GAMMA)
+                ),
+                new WithTagsKeptFromChoicesParameters(
+                        "starting_tag_outside_the_tags_does_not_become_a_choice",
+                        AnnotatorSequence.builder(tokenization(List.of("a")), withoutStartingTag).build(),
+                        withoutStartingTag,
+                        TestTag.ALPHA,
+                        List.of(TestTag.BETA, TestTag.GAMMA)
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void withTagsKeptFrom__choices(WithTagsKeptFromChoicesParameters parameters) {
+        // ARRANGE //
+        AnnotatorSequence<TestTag> edited = AnnotatorSequence
+                .builder(tokenization(List.of("a", "b")), parameters.tagProvider())
+                .build();
+
+        // ACT //
+        AnnotatorSequence<TestTag> kept = edited.withTagsKeptFrom(parameters.previous());
+
+        // ASSERT //
+        AnnotatorToken<TestTag> token = kept.tokens().getFirst();
+        assertEquals(parameters.expectedInitialTag(), token.initialTag());
+        assertEquals(parameters.expectedChoices(), List.copyOf(token.alternativeTagScores().keySet()));
+    }
+
+    @Test
+    void withTagsKeptFrom__keepsTagsOutsideTheEditWithTheNewScores() {
+        // ARRANGE //
+        Map<TestTag, Double> previousScores = scoreMap(TestTag.ALPHA, 0.9, TestTag.BETA, 0.1);
+        AnnotatorSequence<TestTag> previous = AnnotatorSequence
+                .builder(
+                        tagging(
+                                new TaggedSequence<>(
+                                        List.of("a", "b", "c"),
+                                        List.of(Set.of(), Set.of(), Set.of()),
+                                        List.of(previousScores, previousScores, previousScores)
+                                )
+                        ),
+                        EVERY_TAG
+                )
+                .initialTags(List.of(TestTag.BETA, TestTag.BETA, TestTag.ALPHA))
+                .build()
+                .withCurrentTags(List.of(TestTag.GAMMA, TestTag.GAMMA, TestTag.BETA))
+                .withRejectedEdit(new RejectedEdit("z", "no"));
+        AnnotatorSequence<TestTag> edited = AnnotatorSequence
+                .builder(
+                        tagging(
+                                new TaggedSequence<>(
+                                        List.of("a", "x", "c"),
+                                        List.of(Set.of(), Set.of(), Set.of()),
+                                        List.of(
+                                                scoreMap(TestTag.ALPHA, 0.6, TestTag.BETA, 0.4),
+                                                scoreMap(TestTag.BETA, 0.8, TestTag.ALPHA, 0.2),
+                                                scoreMap(TestTag.BETA, 0.7, TestTag.ALPHA, 0.3)
+                                        )
+                                )
+                        ),
+                        EVERY_TAG
+                )
+                .features(List.of(Set.of(createFeature("1")), Set.of(createFeature("2")), Set.of(createFeature("3"))))
+                .build();
+
+        // ACT //
+        AnnotatorSequence<TestTag> kept = edited.withTagsKeptFrom(previous);
+
+        // ASSERT //
+        assertEquals(List.of(TestTag.GAMMA, TestTag.BETA, TestTag.BETA), kept.currentTags());
+        assertEquals(
+                List.of(TestTag.BETA, TestTag.BETA, TestTag.ALPHA),
+                kept.tokens().stream().map(AnnotatorToken::initialTag).toList()
+        );
+        assertEquals(List.of(0.4, 0.8, 0.3), kept.tokens().stream().map(AnnotatorToken::initialConfidence).toList());
+        assertEquals(edited.tokens().get(1), kept.tokens().get(1));
+        assertEquals(
+                edited.tokens().stream().map(AnnotatorToken::alternativeTagScores).toList(),
+                kept.tokens().stream().map(AnnotatorToken::alternativeTagScores).toList()
+        );
+        assertEquals(
+                edited.tokens().stream().map(AnnotatorToken::features).toList(),
+                kept.tokens().stream().map(AnnotatorToken::features).toList()
+        );
+        assertEquals("a x c", kept.surface());
+        assertEquals(Optional.empty(), kept.rejectedEdit());
     }
 }

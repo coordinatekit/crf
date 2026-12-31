@@ -53,6 +53,7 @@ import static org.coordinatekit.crf.annotator.terminal.KeyLines.FILTERED_TAG_KEY
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_KEY_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.KEY_ONLY_NONE_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.TAG_KEY_LINE;
+import static org.coordinatekit.crf.annotator.terminal.KeyLines.TEXT_KEY_LINE;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_ALL_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.KeyLines.VERBOSE_ONLY_NONE_VIEW;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenceViewModel;
@@ -732,5 +733,48 @@ class TaggingViewModelsTest {
         // ASSERT //
         assertEquals("DT", sequence.tokens().getFirst().initialTag());
         assertEquals("Current tag: VB", viewModel.currentTagLine());
+    }
+
+    record TextScreenViewModelParameters(String name, @Nullable String reason, @Nullable String expectedNoticeLine) {}
+
+    static Stream<TextScreenViewModelParameters> textScreenViewModel() {
+        return Stream.of(
+                new TextScreenViewModelParameters("without_a_reason", null, null),
+                new TextScreenViewModelParameters(
+                        "with_a_reason",
+                        "The tokenizer found no tokens.",
+                        "Not applied: The tokenizer found no tokens."
+                ),
+                new TextScreenViewModelParameters(
+                        "control_characters_in_the_reason",
+                        "bad\r\ntext\u001b[31m",
+                        "Not applied: bad text [31m"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void textScreenViewModel(TextScreenViewModelParameters parameters) {
+        // ARRANGE //
+        AnnotatorSequence<String> sequence = AnnotatorSequence
+                .builder(new Tokenization(List.of(token("a"), excluded("\n"), token("b"))), TAG_PROVIDER)
+                .build();
+
+        // ACT //
+        TextScreenViewModel viewModel = TaggingViewModels
+                .textScreenViewModel(sequence, ONE_SEQUENCE_PROGRESS, parameters.reason());
+
+        // ASSERT //
+        assertEquals(
+                new TextScreenViewModel(
+                        "Sequence 1 of 1 (0 accepted, 0 skipped, 1 left)",
+                        "a b",
+                        "Edit the text",
+                        parameters.expectedNoticeLine(),
+                        TEXT_KEY_LINE
+                ),
+                viewModel
+        );
     }
 }

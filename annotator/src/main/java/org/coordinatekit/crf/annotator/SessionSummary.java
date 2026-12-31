@@ -24,7 +24,8 @@ import org.jspecify.annotations.NullMarked;
  * Every count except {@code settled} and {@code total} covers this run alone.
  *
  * @param accepted the sequences that the user accepted
- * @param changed the accepted sequences whose tags differ from the ones they were first shown with
+ * @param changed the accepted sequences whose text or tags differ from the ones they were first
+ *        shown with
  * @param failed the sequences that could not be processed
  * @param passedOver the entries that were not selected and so were written as read
  * @param settled the entries that the output now holds, including those of earlier runs

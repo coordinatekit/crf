@@ -120,7 +120,7 @@ A cat sat on the mat
 5   the    Unknown  —
 6   mat    Unknown  —
 
-A accept   # change tag   S skip   U undo   X exit
+A accept   # change tag   E edit text   S skip   U undo   X exit
 >
 ```
 
@@ -188,11 +188,49 @@ tag also shows the full list, under a line such as `No tags match "xyz"`, and a
 number that is not on the screen does nothing. Ctrl-C returns to the sequence
 screen and changes nothing.
 
-Work through the rest the same way. `U` undoes your last tag change if you pick
-the wrong one. `S` skips the whole line: it is written as a
-`<crf:SkippedSequence>` element that holds its text and no tags, and `annotate`
-does not present it again. The `crf revisit` command returns to it. When every
-token is right, the table reads:
+Sometimes the text itself is wrong, such as a typo or two words run together.
+Press `E` on the sequence screen to edit it. The editor shows the line and puts a
+copy of it at the prompt, with the cursor at its end:
+
+```
+Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+A cat sat on the mat
+
+Edit the text
+
+Enter apply   Ctrl-C cancel
+> A cat sat on the mat
+```
+
+Change the text and press enter. `crf` splits the new text into tokens and tags
+it again. The edited part is what remains between the longest common start and
+end of the old and new text. A token outside that part keeps its tag, and a token
+inside it starts from the model's choice, or from the starting tag when there is
+no model. Changing `mat` to `rug`, for example, leaves the tags of the other five
+tokens as they were. Every character is taken as typed, so `!` and `\` have no
+special meaning. Ctrl-C returns to the sequence screen and changes nothing, and
+so does pressing enter on unchanged text. The output holds the edited text, with
+nothing to mark that it was edited.
+
+A text that cannot be prepared, such as an empty line, leaves the editor open
+with the reason and the text as you typed it:
+
+```
+Sequence 1 of 4 (0 accepted, 0 skipped, 4 left)
+A cat sat on the mat
+
+Edit the text
+Not applied: The input sequence `` is invalid with the following reason: `The input string is empty`.
+
+Enter apply   Ctrl-C cancel
+>
+```
+
+Work through the rest the same way. `U` undoes your changes to tags and text,
+the latest first. `S` skips the whole line: it is written as a
+`<crf:SkippedSequence>` element that holds the text from the input, even after an
+edit, and no tags. `annotate` does not present it again, and the `crf revisit`
+command returns to it. When every token is right, the table reads:
 
 ```
 ##  Token  Tag          Confidence
@@ -336,7 +374,7 @@ The quick brown fox jumps over the lazy dog
 
 Total likelihood: 0.1315
 
-A accept   # change tag   S skip   U undo   X exit
+A accept   # change tag   E edit text   S skip   U undo   X exit
 FA show all features
 >
 ```
@@ -412,7 +450,7 @@ The quick brown fox jumps over the lazy dog
 
 Total likelihood: 0.0116
 
-A accept   # change tag   S skip   U undo   X exit
+A accept   # change tag   E edit text   S skip   U undo   X exit
 FA show all features
 >
 ```
@@ -427,11 +465,11 @@ has such a tag. Rows below the threshold are in bold yellow, here `quick`.
 Correct a tag with the same number-then-edit step as before, then accept. Each
 key writes something different:
 
-| Key | What is written                                                                                   |
-| --- | ------------------------------------------------------------------------------------------------- |
-| `A` | The sequence with the tags on screen and its stored spacing. Unchanged tags leave it as stored.   |
-| `S` | A `<crf:SkippedSequence>` entry that holds the text and no tags. The tags stay only in the input. |
-| `X` | Nothing more. The output holds the sequences before this one.                                     |
+| Key | What is written                                                                                            |
+| --- | ---------------------------------------------------------------------------------------------------------- |
+| `A` | The sequence with the text and tags on screen. Without a change to either, it is written as stored.        |
+| `S` | A `<crf:SkippedSequence>` entry that holds the original text and no tags. The tags stay only in the input. |
+| `X` | Nothing more. The output holds the sequences before this one.                                              |
 
 Sequences that are not flagged are copied as stored, as are skipped entries, so
 a completed review holds one entry for each entry of the input, in order. The

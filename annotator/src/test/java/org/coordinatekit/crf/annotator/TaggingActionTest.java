@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 
 import static org.coordinatekit.crf.annotator.TaggingAction.accept;
 import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
+import static org.coordinatekit.crf.annotator.TaggingAction.editText;
 import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.annotator.TaggingAction.skip;
 import static org.coordinatekit.crf.annotator.TaggingAction.undo;
@@ -80,11 +81,13 @@ class TaggingActionTest {
                 new EqualsParameters("same_instance", sameInstance, sameInstance, true),
                 new EqualsParameters("accept", accept(), accept(), true),
                 new EqualsParameters("change_tag", changeTag(0, "NN"), changeTag(0, "NN"), true),
+                new EqualsParameters("edit_text", editText("a b"), editText("a b"), true),
                 new EqualsParameters("exit", exit(), exit(), true),
                 new EqualsParameters("skip", skip(), skip(), true),
                 new EqualsParameters("undo", undo(), undo(), true),
                 new EqualsParameters("change_tag_position", changeTag(0, "NN"), changeTag(1, "NN"), false),
                 new EqualsParameters("change_tag_tag", changeTag(0, "NN"), changeTag(0, "VB"), false),
+                new EqualsParameters("edit_text_text", editText("a b"), editText("a  b"), false),
                 new EqualsParameters("different_kinds", accept(), skip(), false)
         );
     }
@@ -165,6 +168,43 @@ class TaggingActionTest {
     @MethodSource
     @ParameterizedTest
     void tag__exception(ExceptionParameters parameters) {
+        // ACT //
+        Exception exception = assertThrows(parameters.expectedClass(), parameters.action());
+
+        // ASSERT //
+        assertEquals(parameters.expectedMessage(), exception.getMessage());
+    }
+
+    record TextParameters(String name, String text) {}
+
+    static Stream<TextParameters> text() {
+        return Stream.of(new TextParameters("kept_as_given", "  a !! b\\ "), new TextParameters("empty", ""));
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void text(TextParameters parameters) {
+        // ACT //
+        String actual = TaggingAction.<String>editText(parameters.text()).text();
+
+        // ASSERT //
+        assertEquals(parameters.text(), actual);
+    }
+
+    static Stream<ExceptionParameters> text__exception() {
+        return Stream.of(
+                new ExceptionParameters(
+                        "change_tag",
+                        () -> changeTag(0, "NN").text(),
+                        IllegalStateException.class,
+                        "only EDIT_TEXT has a text, not CHANGE_TAG"
+                )
+        );
+    }
+
+    @MethodSource
+    @ParameterizedTest
+    void text__exception(ExceptionParameters parameters) {
         // ACT //
         Exception exception = assertThrows(parameters.expectedClass(), parameters.action());
 

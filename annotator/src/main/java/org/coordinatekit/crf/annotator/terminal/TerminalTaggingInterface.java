@@ -17,6 +17,7 @@ package org.coordinatekit.crf.annotator.terminal;
 
 import org.coordinatekit.crf.annotator.AnnotatorSequence;
 import org.coordinatekit.crf.annotator.AnnotatorToken;
+import org.coordinatekit.crf.annotator.RejectedEdit;
 import org.coordinatekit.crf.annotator.SessionProgress;
 import org.coordinatekit.crf.annotator.TaggingAction;
 import org.coordinatekit.crf.annotator.TaggingInterface;
@@ -32,12 +33,14 @@ import java.util.Objects;
 
 import static org.coordinatekit.crf.annotator.TaggingAction.accept;
 import static org.coordinatekit.crf.annotator.TaggingAction.changeTag;
+import static org.coordinatekit.crf.annotator.TaggingAction.editText;
 import static org.coordinatekit.crf.annotator.TaggingAction.exit;
 import static org.coordinatekit.crf.annotator.TaggingAction.skip;
 import static org.coordinatekit.crf.annotator.TaggingAction.undo;
 import static org.coordinatekit.crf.annotator.terminal.TagSearch.tagSearch;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.sequenceViewModel;
 import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.tagScreen;
+import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.textScreenViewModel;
 
 /**
  * A {@link TaggingInterface} implementation that drives a JLine-backed terminal.
@@ -47,11 +50,12 @@ import static org.coordinatekit.crf.annotator.terminal.TaggingViewModels.tagScre
  * loop over its collaborators until the input asks for a {@link TaggingAction}: a
  * {@link TerminalScreen} owns the terminal I/O, an {@link InputParser} maps input on the sequence
  * screen to a {@link TaggingCommand}, a {@link TagInputParser} maps input on the tag screen to a
- * {@link TagCommand}, a {@link TagSearch} finds tags by name, and a {@link SequenceScreenRenderer}
- * (or {@link TagScreenRenderer}) lays out a view model built by {@link TaggingViewModels}. The tags
- * come from the sequence, and the only state this class keeps between calls is the chosen feature
- * view. The terminal supplied at construction is borrowed for the duration of the call; this class
- * never closes it.
+ * {@link TagCommand}, a {@link TagSearch} finds tags by name, and a {@link SequenceScreenRenderer},
+ * {@link TagScreenRenderer}, or {@link TextScreenRenderer} lays out a view model built by
+ * {@link TaggingViewModels}. The text screen edits the text of the sequence in place, and takes the
+ * line as typed. The text and the tags come from the sequence, and the only state this class keeps
+ * between calls is the chosen feature view. The terminal supplied at construction is borrowed for
+ * the duration of the call; this class never closes it.
  *
  * <p>
  * Instances are constructed via the nested {@link Builder}. The builder validates that the supplied
@@ -194,6 +198,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
     private final TagInputParser tagInputParser;
     private final TagProvider<T> tagProvider;
     private final TagScreenRenderer tagScreenRenderer;
+    private final TextScreenRenderer textScreenRenderer;
     private final double threshold;
 
     /**
@@ -211,6 +216,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
         this.sequenceScreenRenderer = new SequenceScreenRenderer(builder.maxTokenDisplayWidth);
         this.tagInputParser = new TagInputParser();
         this.tagScreenRenderer = new TagScreenRenderer();
+        this.textScreenRenderer = new TextScreenRenderer();
     }
 
     /**
@@ -221,6 +227,26 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
      */
     public static <T extends Comparable<T>> Builder<T> builder() {
         return new Builder<>();
+    }
+
+    /**
+     * Runs the text screen once, with the editor holding {@code initialText}.
+     *
+     * @param sequence the sequence being annotated
+     * @param progress the position of the sequence in the input and the counts of the session
+     * @param initialText the text to edit
+     * @param reason why {@code initialText} was not applied, or {@code null} when it was not rejected
+     * @return the edit to the line read, or {@code null} when the edit was cancelled or the input ended
+     */
+    private @Nullable TaggingAction<T> editSurface(
+            AnnotatorSequence<T> sequence,
+            SessionProgress progress,
+            String initialText,
+            @Nullable String reason
+    ) {
+        screen.render(textScreenRenderer, textScreenViewModel(sequence, progress, reason));
+        String line = screen.readLine(initialText);
+        return line == null ? null : editText(line);
     }
 
     /**
@@ -270,10 +296,15 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
 
     /**
      * Renders the sequence screen for {@code sequence} and processes input until it asks for an action.
-     * {@code A}, {@code S}, and {@code X} accept, skip, and exit, {@code U} undoes the most recent tag
-     * change, and typing a token number opens the tag screen for that token. {@code F} and {@code FA}
-     * toggle the feature sections when the sequence carries features. The toggles, a cancelled edit,
-     * and unrecognized input redraw the screen without returning.
+     * {@code A}, {@code S}, and {@code X} accept, skip, and exit, {@code U} undoes the most recent
+     * change, {@code E} opens the text of the sequence for editing, and typing a token number opens the
+     * tag screen for that token. {@code F} and {@code FA} toggle the feature sections when the sequence
+     * carries features. The toggles, a cancelled edit, and unrecognized input redraw the screen without
+     * returning.
+     *
+     * <p>
+     * A sequence with a {@link AnnotatorSequence#rejectedEdit() rejected edit} opens the editor first,
+     * with the rejected text and the reason. Cancelling it shows the sequence screen.
      *
      * @param sequence the sequence to present
      * @param progress the position of the sequence in the input and the counts of the session
@@ -288,6 +319,13 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
         Double originalTotal = sequence.probabilityOf(initialTags);
         Double currentTotal = sequence.currentTags().equals(initialTags) ? originalTotal
                 : sequence.probabilityOf(sequence.currentTags());
+        RejectedEdit rejectedEdit = sequence.rejectedEdit().orElse(null);
+        if (rejectedEdit != null) {
+            TaggingAction<T> action = editSurface(sequence, progress, rejectedEdit.text(), rejectedEdit.reason());
+            if (action != null) {
+                return action;
+            }
+        }
         while (true) {
             TaggingViewModel viewModel = sequenceViewModel(
                     sequence,
@@ -309,6 +347,7 @@ public final class TerminalTaggingInterface<T extends Comparable<T>> implements 
             TaggingCommand command = inputParser.parse(input, sequence.tokens().size());
             TaggingAction<T> action = switch (command.kind()) {
                 case ACCEPT -> accept();
+                case EDIT_TEXT -> editSurface(sequence, progress, sequence.surface(), null);
                 case EDIT_TOKEN -> editToken(sequence, progress, command.position());
                 case EXIT -> exit();
                 // Unrecognized or empty input: the loop redraws the sequence screen.
